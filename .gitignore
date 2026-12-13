@@ -37,6 +37,7 @@ Thumbs.db
 智能体/
 昔涟.jpeg
 docs/*
+!docs/guide.zh-CN.md
 !docs/workspace-pages-rich-chat.md
 !docs/architecture/
 docs/architecture/*
