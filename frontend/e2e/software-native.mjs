@@ -3,12 +3,13 @@
 import assert from "node:assert/strict";
 import {spawn, execFileSync} from "node:child_process";
 import {createServer} from "node:http";
-import {mkdtemp, mkdir, appendFile, writeFile, readFile, stat} from "node:fs/promises";
+import {mkdtemp, mkdir, appendFile, writeFile, readFile, readdir, stat} from "node:fs/promises";
 import {createHash, randomUUID} from "node:crypto";
 import {join, resolve, basename} from "node:path";
 import {tmpdir} from "node:os";
 import {chromium} from "playwright-core";
 import {connect} from "node:net";
+import {checkDesktopPages} from "./desktop-app-pages.mjs";
 
 assert.equal(process.platform, "win32", "This acceptance suite requires Windows native windows");
 assert.equal(process.env.YILIAN_SOFTWARE_BUILD_CONFIRMED, "1", "Build the current fixture binaries first; never substitute an old/user app");
@@ -18,14 +19,22 @@ assert.equal(basename(application), "yilian-native-browser-fixture.exe");
 assert.equal(basename(targetBinary), "yilian-software-fixture.exe");
 const root = resolve(import.meta.dirname, "../..");
 const isolated = await mkdtemp(join(tmpdir(), "yilian-software-native-"));
-const evidence = join(isolated, "evidence"), workspace = join(isolated, "workspace");
-await Promise.all([mkdir(evidence), mkdir(workspace), mkdir(join(isolated, "data"))]);
+const evidence = process.env.YILIAN_SOFTWARE_EVIDENCE_DIR
+ ? await mkdtemp(join(resolve(process.env.YILIAN_SOFTWARE_EVIDENCE_DIR), "gui-"))
+ : join(isolated, "evidence");
+const workspace = join(isolated, "workspace");
+await Promise.all([mkdir(evidence, {recursive:true}), mkdir(workspace), mkdir(join(isolated, "data"))]);
 console.log(`[software-native] evidence ${evidence}`);
 const backendPort = await freePort(), frontendPort = await freePort(), debugPort = await freePort();
 const base = `http://127.0.0.1:${backendPort}`, frontend = `http://127.0.0.1:${frontendPort}`;
 const children = [], logs = [], checks = [], geometry = [], diagnostics = [], requests = [], modelCalls = [], modelErrors = [], toolEvidence = [], approvalEvidence = [];
 const started = Date.now();
 const acceptanceStage = process.env.YILIAN_SOFTWARE_VERIFY_STAGE || "intermediate-debug";
+const softwareCatalog = acceptanceStage === "software-catalog";
+const mountLifecycle = softwareCatalog || acceptanceStage === "desktop-mount-lifecycle";
+const desktopIsolation = acceptanceStage === "desktop-isolation";
+const backgroundWork = desktopIsolation && process.env.YILIAN_SOFTWARE_TEST_BACKGROUND_WORK === "1";
+const desktopPages = desktopIsolation || mountLifecycle || acceptanceStage === "desktop-app-pages";
 const startupDiagnostic = process.env.YILIAN_SOFTWARE_STARTUP_DIAGNOSTIC === "1";
 const targetAfterApp = startupDiagnostic || process.env.YILIAN_SOFTWARE_TARGET_AFTER_APP === "1";
 const diagnosticComplete = Symbol("startup-diagnostic-complete");
@@ -53,12 +62,13 @@ function launch(command, args, env, label) {
  return child;
 }
 async function startTarget() {
- target = launch(targetBinary, ["--target"], {}, "owned-target");
+ const args = desktopPages ? ["--target", "--matching-dpi"] : ["--target"];
+ target = launch(targetBinary, args, {}, "owned-target");
  let ready = ""; target.stdout.on("data", bytes => {ready += bytes;});
  await until(() => ready, text => /READY:\d+:\d+/.test(text), "owned Win32 target ready");
  const match = ready.match(/READY:(\d+):(\d+)/); targetA = match[1]; targetB = match[2];
 }
-async function ownedMainWindow(captureName) {
+async function ownedMainWindow(captureName, captureTarget = false) {
  if (!app?.pid || app.exitCode !== null) return {unavailable: "Owned application already exited"};
  const script = `
 $ErrorActionPreference='Stop'
@@ -84,22 +94,53 @@ public static class OwnedMainProbe {
  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
+ [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+ public static void CaptureTarget(IntPtr h,uint pid,string path) {
+  SetThreadDpiAwarenessContext(new IntPtr(-4));
+  uint actual; GetWindowThreadProcessId(h,out actual);
+  var cls=new StringBuilder(128); GetClassName(h,cls,cls.Capacity);
+  R rect;
+  if(actual!=pid || cls.ToString()!="YiLianSoftwareOwnedFixture" || !IsWindowVisible(h) ||
+     !GetWindowRect(h,out rect)) throw new Exception("Test HWND unavailable");
+  using(var bitmap=new System.Drawing.Bitmap(rect.Right-rect.Left,rect.Bottom-rect.Top,System.Drawing.Imaging.PixelFormat.Format24bppRgb)) {
+   using(var graphics=System.Drawing.Graphics.FromImage(bitmap)) {
+    // This class does not paint its unused client area. Never sample the screen behind it.
+    graphics.Clear(System.Drawing.SystemColors.Window);
+    var dc=graphics.GetHdc();
+    try {if(!PrintWindow(h,dc,2))throw new Exception("Fixture did not paint its window");}
+    finally {graphics.ReleaseHdc(dc);}
+   }
+   bitmap.Save(path,System.Drawing.Imaging.ImageFormat.Png);
+  }
+ }
  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
  [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent,IntPtr child);
  [DllImport("user32.dll",SetLastError=true)] static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,IntPtr l,uint f,uint t,out UIntPtr r);
  public class Info { public string hwnd,cls,title,parent,nativeParent; public uint pid,dpi; public bool visible,hung,responds,ownsCenter; public int left,top,right,bottom,error; }
  static Info Read(IntPtr h,string parent,bool response) {uint pid;GetWindowThreadProcessId(h,out pid);var cls=new StringBuilder(256);GetClassName(h,cls,cls.Capacity);var title=new StringBuilder(512);GetWindowText(h,title,title.Capacity);R r;GetWindowRect(h,out r);var hit=WindowFromPoint(new P{X=(r.Left+r.Right)/2,Y=(r.Top+r.Bottom)/2});UIntPtr answer=UIntPtr.Zero;var ok=!response||SendMessageTimeout(h,0,IntPtr.Zero,IntPtr.Zero,3,2000,out answer)!=IntPtr.Zero;var error=ok?0:Marshal.GetLastWin32Error();return new Info{hwnd=h.ToInt64().ToString(),cls=cls.ToString(),title=title.ToString(),parent=parent,nativeParent=GetAncestor(h,1).ToInt64().ToString(),pid=pid,dpi=GetDpiForWindow(h),visible=IsWindowVisible(h),hung=IsHungAppWindow(h),responds=ok,ownsCenter=hit==h||IsChild(h,hit),left=r.Left,top=r.Top,right=r.Right,bottom=r.Bottom,error=error};}
- public static Info[] Probe(uint owned) {var list=new List<Info>();EnumWindows((h,p)=>{uint pid;GetWindowThreadProcessId(h,out pid);if(pid!=owned)return true;var top=Read(h,null,true);list.Add(top);EnumChildWindows(h,(child,ignored)=>{if(list.Count<64)list.Add(Read(child,top.hwnd,false));return list.Count<64;},IntPtr.Zero);return list.Count<64;},IntPtr.Zero);return list.ToArray();}
+ public static Info[] Probe(uint owned, uint targetPid, IntPtr target) {var list=new List<Info>();EnumWindows((h,p)=>{uint pid;GetWindowThreadProcessId(h,out pid);if(pid!=owned)return true;var top=Read(h,null,true);list.Add(top);EnumChildWindows(h,(child,ignored)=>{if(list.Count<64)list.Add(Read(child,top.hwnd,false));return list.Count<64;},IntPtr.Zero);return list.Count<64;},IntPtr.Zero);if(target!=IntPtr.Zero) {uint actual;GetWindowThreadProcessId(target,out actual);if(actual!=targetPid)throw new Exception("Unexpected target process");list.Add(Read(target,null,true));}return list.ToArray();}
  public static void Capture(Info[] windows,string path) {foreach(var info in windows){if(info.parent!=null||info.cls!="Tauri Window"||!info.visible)continue;var h=new IntPtr(long.Parse(info.hwnd));using(var bitmap=new System.Drawing.Bitmap(info.right-info.left,info.bottom-info.top)){using(var graphics=System.Drawing.Graphics.FromImage(bitmap)){var dc=graphics.GetHdc();try{if(!PrintWindow(h,dc,2))throw new Exception("Owned PrintWindow failed");}finally{graphics.ReleaseHdc(dc);}}bitmap.Save(path,System.Drawing.Imaging.ImageFormat.Png);}return;}throw new Exception("Owned main window missing");}
 }
 '@
-$windows=@([OwnedMainProbe]::Probe([uint32]$ownedId))
-if($env:YILIAN_OWNED_CAPTURE_PATH){[OwnedMainProbe]::Capture($windows,$env:YILIAN_OWNED_CAPTURE_PATH)}
+$windows=@([OwnedMainProbe]::Probe([uint32]$ownedId,[uint32]$env:YILIAN_OWNED_TARGET_PID,[intptr]([long]$env:YILIAN_OWNED_TARGET_HWND)))
+if($env:YILIAN_OWNED_TARGET_CAPTURE_PATH){
+ $ownedTarget=Get-Process -Id ([int]$env:YILIAN_OWNED_TARGET_PID) -ErrorAction Stop
+ if(-not [string]::Equals($ownedTarget.Path,$env:YILIAN_OWNED_TARGET_BINARY,[StringComparison]::OrdinalIgnoreCase)){throw 'Unexpected test binary'}
+ [OwnedMainProbe]::CaptureTarget([intptr]([long]$env:YILIAN_OWNED_TARGET_HWND),[uint32]$env:YILIAN_OWNED_TARGET_PID,$env:YILIAN_OWNED_TARGET_CAPTURE_PATH)
+} elseif($env:YILIAN_OWNED_CAPTURE_PATH){[OwnedMainProbe]::Capture($windows,$env:YILIAN_OWNED_CAPTURE_PATH)}
 @{pid=$ownedId;windows=$windows}|ConvertTo-Json -Depth 5 -Compress
 `;
- const child = launch("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {YILIAN_OWNED_APP_PID: String(app.pid), YILIAN_OWNED_APP_BINARY: application, YILIAN_OWNED_CAPTURE_PATH: captureName ? join(evidence, captureName) : ""}, "owned-window-probe");
+ const child = launch("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {
+  YILIAN_OWNED_APP_PID: String(app.pid), YILIAN_OWNED_APP_BINARY: application,
+  YILIAN_OWNED_TARGET_PID:String(target?.pid??0),YILIAN_OWNED_TARGET_HWND:targetA??"0",YILIAN_OWNED_TARGET_BINARY:targetBinary,
+  YILIAN_OWNED_TARGET_CAPTURE_PATH:captureTarget?join(evidence,captureName):"",
+  YILIAN_OWNED_CAPTURE_PATH: captureName && !captureTarget ? join(evidence, captureName) : ""}, "owned-window-probe");
  let stdout = "", stderr = ""; child.stdout.on("data", chunk => stdout += chunk); child.stderr.on("data", chunk => stderr += chunk);
- const code = await Promise.race([new Promise((resolve, reject) => {child.once("exit", resolve);child.once("error", reject);}), delay(15000).then(() => {child.kill();throw new Error("Owned window probe timed out");})]);
+ const code = await new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{child.kill();reject(new Error("Owned window probe timed out"));},15000);
+  child.once("exit", code=>{clearTimeout(timer);resolve(code);});
+  child.once("error",error=>{clearTimeout(timer);reject(error);});
+ });
  if (code !== 0) throw new Error(`Owned window probe failed (${code}): ${stderr.slice(0, 1500)}`);
  return JSON.parse(stdout.trim().replace(/^\uFEFF/, ""));
 }
@@ -134,8 +175,8 @@ async function showIndependent() {
 }
 async function refresh() { await click("刷新软件状态"); await delay(150); }
 async function shot(name) { await main.screenshot({path: join(evidence, name), animations: "disabled", timeout: 10000}); }
-async function attachViaUi(hwnd) {
- await click(/^(重新)?连接软件$/);
+async function attachViaUi(hwnd,button=/^(重新)?连接软件$/) {
+ await click(button);
  const dialog = main.getByRole("dialog", {name: "选择已运行窗口"}); await dialog.waitFor();
  const rows = dialog.locator(".software-candidate");
  const ownedRows = rows.filter({hasText: `PID ${target.pid} · YiLianSoftwareOwnedFixture`});
@@ -172,7 +213,22 @@ async function closeOwned(child) {
 }
 async function sourceManifest() {
  const files = ["backend/src/software/model.rs", "backend/src/software/mod.rs", "backend/src/software/store.rs", "backend/src/software/operations.rs", "backend/src/software/actions.rs", "backend/src/software/lifecycle.rs", "backend/src/software/management.rs", "backend/src/api/software.rs", "backend/src/tools/software.rs", "backend/src/safety/descriptor.rs", "backend/src/agent/verifier.rs", "src-tauri/src/software/identity.rs", "src-tauri/src/software/mount.rs", "src-tauri/src/software/automation.rs", "src-tauri/src/software_bridge.rs", "src-tauri/src/bin/software_fixture.rs", "src-tauri/src/main.rs", "frontend/src/api/software.ts", "frontend/src/features/software/SoftwarePage.tsx", "frontend/src/features/software/softwareForm.ts", "frontend/src/features/software/SoftwareRegistrationDialog.tsx", "frontend/e2e/software-native.mjs"];
- const sources = await Promise.all(files.map(async path => ({path, sha256: createHash("sha256").update(await readFile(join(root, path))).digest("hex")})));
+ if (desktopPages) files.push(
+  "src-tauri/src/software/dock.rs", "src-tauri/src/software/geometry.rs", "frontend/src/features/software/softwarePolicy.ts", "frontend/src/features/software/SoftwareDialogs.tsx",
+  "backend/src/software/monitor.rs", "src-tauri/src/workspace_folder.rs", "src-tauri/src/workbench/shortcuts.rs",
+  "frontend/src/surfaces/desktop/DesktopHome.tsx", "frontend/src/surfaces/desktop/DesktopPageTabs.tsx",
+  "frontend/src/features/software/SoftwareSessionPanel.tsx", "frontend/e2e/desktop-app-pages.mjs", "frontend/e2e/desktop-window-probe.py",
+ );
+ if (desktopIsolation) files.push("src-tauri/src/software/desktops.rs","src-tauri/src/software/isolation.rs",
+  "src-tauri/src/software/isolation/visit.rs","src-tauri/src/workbench/bridge.rs","backend/src/software/desktop.rs",
+  "frontend/src/features/software/SoftwareDesktopDialog.tsx","frontend/src/surfaces/desktop/SoftwareDesktopPreview.tsx",
+  "frontend/e2e/software-isolation.mjs","frontend/src/surfaces/desktop/DesktopWidget.tsx","backend/src/tools/software.rs");
+ const directory="frontend/src/features/software";
+ for (const name of (await readdir(join(root,directory))).sort()) {
+  if (/\.(?:tsx?|css)$/.test(name) && !name.includes(".test.")) files.push(directory+"/"+name);
+ }
+ if (softwareCatalog) files.push("frontend/e2e/software-catalog.mjs");
+ const sources = await Promise.all([...new Set(files)].map(async path => ({path, sha256: createHash("sha256").update(await readFile(join(root, path))).digest("hex")})));
  const git = args => execFileSync("git", args, {cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]}).trim();
  return {at: new Date().toISOString(), branch: git(["branch", "--show-current"]), head: git(["rev-parse", "HEAD"]), dirty: Boolean(git(["status", "--porcelain=v1"])), sources};
 }
@@ -191,25 +247,47 @@ async function createModel() {
   try {
    let text = ""; for await (const chunk of request) text += chunk;
    const input = JSON.parse(text);
-   if (!input.stream) {response.writeHead(200, {"Content-Type": "application/json"});response.end(JSON.stringify({choices: [{message: {role: "assistant", content: "Controlled software verification"}, finish_reason: "stop"}], usage: {prompt_tokens: 5, completion_tokens: 5, total_tokens: 10}}));return;}
+   if (!input.stream) {
+    if (desktopIsolation && input.messages?.some(m=>m.role==="system" && m.content?.includes("软件监管提示助手"))) {
+     const observation=JSON.parse(input.messages.find(m=>m.role==="user").content);
+     assert.equal(observation.event,"window_content_changed");
+     assert.ok(observation.window_change && !input.tools?.length);
+     modelCalls.push({scenario:"authorized_monitor",event:observation.event,at:observation.observed_at_ms});
+    }
+    response.writeHead(200, {"Content-Type": "application/json"});
+    response.end(JSON.stringify({id:"local-verified-software",choices: [{index:0,message: {role: "assistant", content: "Controlled software verification"}, finish_reason: "stop"}], usage: {prompt_tokens: 5, completion_tokens: 5, total_tokens: 10}}));
+    return;
+   }
    const previous = input.messages.filter(item => item.role === "tool");
    const users = input.messages.filter(item => item.role === "user").map(item => typeof item.content === "string" ? item.content : JSON.stringify(item.content)).join("\n");
-   const scenario = users.includes("SOFTWARE_NATIVE_UNKNOWN") ? "unknown" : users.includes("SOFTWARE_NATIVE_CANCEL") ? "cancel" : "focus";
+   const scenario = desktopIsolation ? (users.includes("取消勾选") ? "background" : "supervision") : users.includes("SOFTWARE_NATIVE_UNKNOWN") ? "unknown" : users.includes("SOFTWARE_NATIVE_CANCEL") ? "cancel" : "focus";
    let tool;
    if (previous.length === 0) tool = ["software_sessions", {}];
    else if (previous.length === 1) {
     const listing = parseTool(previous[0]); const session = listing.sessions.find(item => item.registration_id === registration.id && item.window.identity.hwnd === targetA);
     assert.ok(session, "Model derives the real authorized software session from listing");
-    tool = ["software_observe", {target: {session_id: session.id, generation: session.generation}}];
+    if (scenario==="supervision") {
+     assert.equal(session.window.mode,"isolated");
+     assert.equal(session.supervision.enabled,true);
+     assert.equal(session.supervision.controls,"watching");
+     assert.equal(session.supervision.last_event.kind,"window_content_changed");
+     assert.equal(session.allow_actions,backgroundWork);
+     toolEvidence.push({scenario,session:session.id,supervision:session.supervision});
+    } else tool = ["software_observe", {target: {session_id: session.id, generation: session.generation}}];
    } else if (previous.length === 2) {
     const observation = parseTool(previous[1]).observation;
     assert.ok(observation?.id && observation.target);
     assert.ok(observation.controls.every(item => !item.is_password));
     assert.ok(!observation.controls.some(item => item.automation_id === "303"));
-    const control = observation.controls.find(item => item.role === "button" && ["Apply", "Applied"].includes(item.name));
+    const control = observation.controls.find(item => scenario==="background" ? item.automation_id==="304" :
+     item.role === "button" && ["Apply", "Applied"].includes(item.name));
     assert.ok(control, "Real UIA observation contains the controlled native button");
     toolEvidence.push({scenario, observation_id: observation.id, target: observation.target, controls: observation.controls});
-    tool = ["software_control", {target: observation.target, observation_id: observation.id, element_id: control.id, action: scenario === "focus" ? "focus" : "invoke", operation_id: randomUUID()}];
+    if (scenario==="background") {
+     assert.ok(observation.background_only && observation.window.mode==="isolated");
+     assert.ok(control.actions.includes("uncheck") && !control.actions.includes("focus"));
+    }
+    tool = ["software_control", {target: observation.target, observation_id: observation.id, element_id: control.id, action: scenario==="background" ? "uncheck" : scenario === "focus" ? "focus" : "invoke", operation_id: randomUUID()}];
    } else if (previous.length === 3 && scenario === "focus") {
     const completed = parseTool(previous[2]);
     assert.equal(completed.session?.window.identity.hwnd, targetA, "Focus completion comes from the original real HWND");
@@ -229,20 +307,38 @@ async function createModel() {
 }
 async function sendChat(conversation, message) {
  const response = await fetch(base + "/api/chat", {method: "POST", signal: AbortSignal.timeout(45000), headers: {"Content-Type": "application/json", "X-Yilian-Control-Session": token}, body: JSON.stringify({conversation_id: conversation.id, workspace_mode: "work", agent_id: "interaction-general", message})});
- assert.equal(response.status, 200, await response.clone().text()); await response.text();
+ assert.equal(response.status, 200, await response.clone().text());
+ const responseBody=await response.text();
+ if(desktopIsolation) await writeFile(join(evidence,"controlled-chat-response.txt"),responseBody);
 }
 async function pendingFor(conversation) {
  return until(async () => (await api("GET", "/api/approvals/pending")).approvals.find(item => item.conversation_id === conversation.id), Boolean, "persisted software Gateway approval");
 }
 async function approve(conversation, expected) {
  const pending = await pendingFor(conversation); assert.equal(pending.tool_name, expected);
+ if (backgroundWork && expected==="software_control") {
+  const requested=modelCalls.find(item=>item.scenario==="background" && item.tool===expected).arguments;
+  const args=pending.arguments ?? pending.args;
+  assert.equal(args.action,"uncheck");
+  assert.equal(args.element_id,requested.element_id);
+  assert.equal(args.observation_id,requested.observation_id);
+  assert.deepEqual(args.target,requested.target);
+ }
  const response = await fetch(`${base}/api/approvals/${pending.approval_id}/approve`, {method: "POST", signal: AbortSignal.timeout(45000), headers: {"Content-Type": "application/json", "X-Yilian-Control-Session": token}, body: JSON.stringify({conversation_id: conversation.id})});
  assert.equal(response.status, 200, await response.clone().text()); await response.text();
  approvalEvidence.push({scenario: phase, tool: expected, approval_id: pending.approval_id, status: "approved"}); return pending;
 }
-async function aiCoverage() {
+async function configureFixtureModel(fullApproval = false) {
  const settings = await api("GET", "/api/settings"), port = await createModel();
- await api("PUT", "/api/settings", {...settings, model: {...settings.model, provider: "openai", name: "controlled-native-software", base_url: `http://127.0.0.1:${port}`, api_key_env: "YILIAN_NATIVE_FIXTURE_KEY", api_key_ref: null, temperature: 0, max_tokens: 2048, invoke_timeout_ms: 10000}, permissions: {...settings.permissions, mode: "full_approval"}});
+ await api("PUT", "/api/settings", {...settings, model: {...settings.model, provider: "openai", name: "controlled-native-software", base_url: `http://127.0.0.1:${port}`, api_key_env: "YILIAN_NATIVE_FIXTURE_KEY", api_key_ref: null, temperature: 0, max_tokens: 2048, invoke_timeout_ms: 10000}, permissions:fullApproval?{...settings.permissions,mode:"full_approval"}:settings.permissions});
+ if(desktopIsolation && process.env.YILIAN_SOFTWARE_TEST_GATEWAY==="1"){
+  const profile=await api("POST","/api/llm/models",{provider:"custom",label:"Isolated software verifier",model:"controlled-native-software",base_url:`http://127.0.0.1:${port}`,api_format:"openai",api_key:"local-test-placeholder",api_key_env:"",temperature:0,max_tokens:2048,invoke_timeout_ms:10000},201);
+  await api("POST",`/api/llm/models/${profile.id}/verify`);
+  await api("POST",`/api/llm/models/${profile.id}/activate`);
+ }
+}
+async function aiCoverage() {
+ await configureFixtureModel(true);
  const allowed = await api("PUT", `/api/software/registrations/${registration.id}`, {revision: registration.revision, config: {name: registration.name, adapter: registration.adapter, executable: registration.executable, workspace_id: project.id, allow_observe: true, allow_actions: true}});
  registration = allowed;
  await refresh(); await attachViaUi(targetA); await showIndependent(); await mode("independent");
@@ -316,13 +412,22 @@ try {
  await writeFile(join(evidence, "ports.json"), JSON.stringify({backendPort, frontendPort, debugPort}));
  launch(process.execPath, [join(root, "frontend/node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", String(frontendPort), "--strictPort"], {VITE_API_BASE: base}, "vite");
  await until(async () => (await fetch(frontend, {signal: AbortSignal.timeout(2000)})).ok, Boolean, "isolated Vite ready");
- if (!targetAfterApp) await startTarget();
+ if (desktopIsolation) {
+  const shell = launch("python",["-X","utf8",join(import.meta.dirname,"desktop-workbench-window.py"),"registered-shell"],{},"private-shell");
+  let ready="";
+  shell.stdout.on("data",bytes=>{ ready+=bytes; });
+  await until(()=>ready, text=>text.includes("iconList"),"registered private shell");
+ } else if (!targetAfterApp) await startTarget();
  app = launch(application, [], {OPENAI_API_KEY: "", YILIAN_NATIVE_FIXTURE_ROOT: isolated, YILIAN_NATIVE_FIXTURE_KEY: "local-controlled-placeholder", YILIAN_DATA_DIR: join(isolated, "data"), YILIAN_WORKSPACE: workspace,
   YILIAN_HOST: `127.0.0.1:${backendPort}`, YILIAN_ALLOWED_ORIGINS: frontend, YILIAN_NATIVE_BROWSER_FRONTEND_URL: frontend,
-  YILIAN_SOFTWARE_FIXTURE_TARGET: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}` + (startupDiagnostic ? ` --enable-logging --v=1 --log-file="${join(evidence,"webview2.log")}"` : "")}, "tauri");
+  WEBVIEW2_USER_DATA_FOLDER:join(isolated,"webview"), YILIAN_SOFTWARE_FIXTURE_TARGET: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}` + (startupDiagnostic ? ` --enable-logging --v=1 --log-file="${join(evidence,"webview2.log")}"` : "")}, "tauri");
  await until(readDebugTargets, list => Array.isArray(list) && list.some(item => item.type === "page" && item.url.startsWith(frontend)), "owned native app WebView2", startupDiagnostic ? 45000 : 90000);
  browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`, {timeout: 45000});
- main = await until(() => browser.contexts().flatMap(item => item.pages()).find(page => page.url().startsWith(frontend)), Boolean, "owned application page");
+ main = await until(async () => {
+  for (const page of browser.contexts().flatMap(item=>item.pages())) {
+   if (page.url().startsWith(frontend) && await page.evaluate(()=>window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label === "main")) return page;
+  }
+ }, Boolean, "owned main application page");
  await main.bringToFront();
  if (startupDiagnostic) {
   await writeFile(join(evidence,"renderer-state.json"), JSON.stringify(await main.evaluate(()=>({url:location.href,ready:document.readyState,title:document.title,width:innerWidth,height:innerHeight,bodyLength:document.body?.textContent?.length??0,ipc:typeof window.__TAURI_INTERNALS__?.invoke})),null,2));
@@ -332,11 +437,49 @@ try {
  main.on("console", message => {if (message.type() === "error") diagnostics.push({type: "console", phase, text: message.text(), url: message.location().url});});
  main.on("requestfailed", request => requests.push({phase, url: request.url(), error: request.failure()?.errorText}));
  await main.evaluate(() => sessionStorage.setItem("yilian.setup.deferred", "true"));
- await main.goto(frontend + "/software", {waitUntil: "domcontentloaded"});
+ await main.goto(frontend + (desktopPages && !softwareCatalog ? "/" : "/software"), {waitUntil: "domcontentloaded"});
  token = await until(() => main.evaluate(() => window.__TAURI_INTERNALS__?.invoke("get_control_session_token")), value => typeof value === "string" && value.length >= 32, "trusted control session");
- if (targetAfterApp) await startTarget();
+ if (targetAfterApp && !desktopIsolation) await startTarget();
  await until(() => snapshot(), value => value.available === true, "actual native software host installed");
  const denied = await fetch(base + "/api/software"); assert.equal(denied.status, 401);
+ if (desktopIsolation) {
+  const {checkSoftwareIsolation} = await import("./software-isolation.mjs");
+  await configureFixtureModel(true);
+  const verifyGateway=process.env.YILIAN_SOFTWARE_TEST_GATEWAY==="1" ? async(record,session)=>{
+   registration=record;targetA=session.window.identity.hwnd;
+   const project=await api("POST","/api/workspaces",{name:"Isolated verification",description:"Synthetic only",root_path:workspace});
+   const chat=await api("POST","/api/conversations",{title:"Controlled isolated supervision",workspace_id:project.id});
+   await api("PUT",`/api/conversations/${chat.id}/workspace`,{workspace_id:project.id});
+   await sendChat(chat,"请调用 software_sessions 工具检查已挂载的隔离验收程序当前是否开启后台监管、是否收到控件变化，仅读取软件状态。");
+   await approve(chat,"software_sessions");
+   await until(()=>toolEvidence,list=>list.some(item=>item.scenario==="supervision"),"scoped monitor report reaches the model");
+   assert.deepEqual(modelErrors,[]);
+   check("the authorized software_sessions service provides the correct live desktop, monitor and event without a control operation");
+  } : undefined;
+  const verifyWork=backgroundWork ? async(record,session)=>{
+   registration=record;targetA=session.window.identity.hwnd;
+   const chat=await api("POST","/api/conversations",{title:"Controlled isolated work"});
+   await sendChat(chat,"请在已挂载的隔离验收程序里取消勾选复选框。先检查会话和控件，再使用软件控件操作。");
+   for(const name of ["software_sessions","software_observe","software_control"]) await approve(chat,name);
+   assert.deepEqual(modelErrors,[]);
+  }:undefined;
+  await checkSoftwareIsolation({main,browser,snapshot,targetBinary,shot,check,until,evidence,api,isolated,verifyGateway,verifyWork});
+  assert.deepEqual(diagnostics, [], "Unexpected WebView2 errors");
+  await writeFile(join(evidence,"final-snapshot.json"),JSON.stringify(await snapshot(),null,2));
+  throw diagnosticComplete;
+ }
+ if (desktopPages) {
+  if (!mountLifecycle) await configureFixtureModel();
+  await checkDesktopPages({main,snapshot,targetBinary,targetA,targetB,app,target,mode,shot,check,release:releaseViaUi,until,evidence,mountLifecycle,softwareCatalog,
+   captureTarget:filename=>ownedMainWindow(filename,true),
+   attach:(record,hwnd,button)=>{registration=record;return attachViaUi(hwnd,button);}});
+  if (mountLifecycle) {
+   assert.deepEqual(diagnostics, [], "Unexpected WebView2 errors during software mounting");
+   assert.equal(target.exitCode, null);
+   await writeFile(join(evidence,"final-snapshot.json"), JSON.stringify(await snapshot(), null, 2));
+  }
+  throw diagnosticComplete;
+ }
  await main.getByRole("heading", {name: "软件挂载", exact: true}).waitFor();
  check("actual isolated Tauri/WebView2, native host and control-session boundary");
 
@@ -433,8 +576,12 @@ try {
  const native = await ownedMainWindow("owned-native-window-embedded.png");
  const hostWindow = native.windows.find(item => item.cls === "Tauri Window" && item.parent === null);
  const embeddedWindow = native.windows.find(item => item.hwnd === targetA && item.pid === target.pid);
- assert.ok(hostWindow && embeddedWindow, "The real target must appear in the owned Tauri native window hierarchy");
- assert.equal(embeddedWindow.nativeParent, hostWindow.hwnd, "Verify physical Win32 parent, independently of API mode");
+ assert.ok(hostWindow && embeddedWindow, "Both the workbench and selected target must exist");
+ assert.equal(embeddedWindow.parent, null, "Docking preserves the target's independent input queue");
+ assert.equal(embeddedWindow.nativeParent, hostWindow.nativeParent, "Host and docked target share the desktop parent");
+ assert.ok(embeddedWindow.left >= hostWindow.left && embeddedWindow.top >= hostWindow.top
+  && embeddedWindow.right <= hostWindow.right && embeddedWindow.bottom <= hostWindow.bottom,
+  "Docked target bounds must fit inside the application window");
  assert.equal(embeddedWindow.visible, true);
  const embeddedProof = (await snapshot()).capability_evidence.find(item => item.session_id === attached.id);
  assert.equal(embeddedProof?.entries.find(item => item.dimension === "display")?.status, "verified");
@@ -517,8 +664,8 @@ try {
  await writeFile(join(evidence, "final-snapshot.json"), JSON.stringify(final, null, 2));
 } catch (error) {
  if (error !== diagnosticComplete) {failure = error; console.error(`[software-native] FAIL ${error.stack || error}`);}
- if (token) await writeFile(join(evidence, "failure-snapshot.json"), JSON.stringify(await snapshot().catch(error => ({error: String(error)})), null, 2));
- if (main && !main.isClosed()) await shot("failure.png").catch(() => {});
+ if (failure && token) await writeFile(join(evidence, "failure-snapshot.json"), JSON.stringify(await snapshot().catch(error => ({error: String(error)})), null, 2));
+ if (failure && main && !main.isClosed()) await shot("failure.png").catch(() => {});
 } finally {
  phase = "cleanup";
  if(startupDiagnostic) {try {await writeFile(join(evidence,"owned-window-state.json"),JSON.stringify(await ownedMainWindow(),null,2));}catch(error){await writeFile(join(evidence,"owned-window-probe-error.txt"),String(error.stack||error));}}
@@ -537,7 +684,9 @@ try {
   acceptanceStage,
   startupDiagnostic,
   targetTiming: targetAfterApp ? "after-application-ready" : "before-application-start",
-  boundary: "Actual isolated Tauri/WebView2 with real Rust HTTP/SQLite, Gateway approvals, deterministic loopback model and self-created Win32 windows. No real WeChat, accounts, chats or paid model.",
+  boundary: desktopIsolation ? "Private Win32 shell, separate hidden desktop, real WebView2 and owned Win32 target, loopback model. No user desktop switch. "+(backgroundWork?"Single approved checkbox operation.":"Control observation only.") :
+   mountLifecycle ? "Private Win32 desktop, real WebView2, temporary SQLite, local Win32 fixture windows and no AI permissions or model calls." :
+   "Actual isolated Tauri/WebView2 with real Rust HTTP/SQLite, Gateway approvals, deterministic loopback model and self-created Win32 windows. No real WeChat, accounts, chats or paid model.",
   cleanup: cleanup.map(item => ({status: item.status, reason: item.status === "rejected" ? String(item.reason) : null})), portChecks, ports: {backendPort, frontendPort, debugPort}};
  await writeFile(join(evidence, "result.json"), JSON.stringify(result, null, 2));
  await writeFile(join(evidence, "source-end.json"), JSON.stringify(await sourceManifest(), null, 2));

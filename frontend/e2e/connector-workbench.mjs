@@ -18,8 +18,11 @@ export async function connectorWorkbench({page,frontendPort,backendPort,controlT
  const resources=(await api("GET","/api/connectors/resources")).resources;
  for(const kind of ["tool","skill"]){const resource=resources.find(r=>r.kind===kind);if(resource)await api("POST",`/api/connectors/${a.canvas_id}/bindings`,{kind:"agent_capability",source_id:`agent:${agent.id}`,target_id:resource.id});}
  await page.goto(`${origin}/more`);await page.getByRole("heading",{name:"更多",exact:true}).waitFor();
- assert.equal(await page.locator(".nav-rail a").filter({hasText:"搜索"}).count(),0);
- assert.equal(await page.locator(".nav-rail a").filter({hasText:"工作流"}).count(),0);
+ await page.getByRole("navigation", {name:"桌面任务栏"}).getByRole("button",{name:"应用",exact:true}).click();
+ const launcher=page.getByRole("dialog",{name:"应用启动器"});
+ await launcher.getByRole("button",{name:"画布",exact:true}).waitFor();
+ for(const name of ["搜索","工作流"]) assert.equal(await launcher.getByRole("button",{name,exact:true}).count(),0);
+ await page.keyboard.press("Escape");
  const order=await page.locator(".navigation-card-grid .navigation-entry").evaluateAll(nodes=>nodes.map(n=>({title:n.querySelector("h3")?.textContent,x:n.getBoundingClientRect().x,y:n.getBoundingClientRect().y})));
  assert.ok(order.length>=6);assert.ok(order[0].x<order[1].x&&order[1].x<order[2].x);assert.equal(order[3].x,order[0].x);assert.ok(order[3].y>order[0].y);
  await page.waitForTimeout(250);await page.screenshot({path:join(evidenceDir,"more.png")});

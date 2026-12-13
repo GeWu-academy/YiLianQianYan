@@ -126,7 +126,7 @@ export async function collectGeometry(page) {
       return { x:r.x, y:r.y, width:r.width, height:r.height, font:parseFloat(s.fontSize), scrollWidth:el.scrollWidth, clientWidth:el.clientWidth, offsetWidth:el.offsetWidth,offsetHeight:el.offsetHeight,disabled:!!el.disabled,hit:!!hit && (el===hit||el.contains(hit)) };
     };
     const selectors = {
-      body:"body", nav:".nav-rail", navLabel:".nav-rail-item-label", header:".page-header, .workspace-region h2, .glass-header", description:".page-description",
+      body:"body", nav:".desktop-taskbar", navLabel:".desk-apps-trigger", header:".page-header, .workspace-region h2, .glass-header", description:".page-description",
       voice:'[data-testid="voice-pill"]', composer:".composer-card", message:".conversation-message-user", reading:".message-column",
       canvas:".task-world-canvas", node:".task-world-node", nodeTitle:".task-world-node-title", nodeSummary:".task-world-node-summary", nodeMeta:".task-world-node-execution",
       trail:".task-world-trail-item button", inspector:".task-world-inspector", toolbar:'[aria-label="画布视图工具"]', cameraToolbar:'[aria-label="画布布局与镜头"]', controls:".react-flow__controls", form:".settings-form", input:'input:not([type="checkbox"]):not([type="hidden"])',

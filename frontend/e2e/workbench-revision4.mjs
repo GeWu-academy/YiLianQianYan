@@ -11,7 +11,7 @@ export async function workbenchRevision4({page,frontendPort,backendPort,controlT
  async function api(method,path,body){const r=await fetch(base+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});const raw=await r.text();assert.ok(r.ok,`${method} ${path} ${r.status} ${raw.slice(0,300)}`);return raw?JSON.parse(raw):null;}
  async function eventually(read,valid,label,ms=20000){const end=Date.now()+ms;let value;do{value=await read();if(valid(value))return value;await new Promise(r=>setTimeout(r,100));}while(Date.now()<end);assert.fail(`${label}: ${JSON.stringify(value)}`);}
  const shot=async name=>{await page.waitForTimeout(450);return page.screenshot({path:join(evidenceDir,`revision4-${name}.png`)});};
- const navigate=async path=>{await page.goto(origin+path);await page.locator(".nav-rail").waitFor();};
+ const navigate=async path=>{await page.goto(origin+path);await page.getByRole("navigation", { name: "桌面任务栏" }).waitFor();};
  let requestSequence=0;
  const provider=createServer(async(req,res)=>{
   let raw="";for await(const c of req)raw+=c;const body=JSON.parse(raw);
@@ -35,7 +35,13 @@ export async function workbenchRevision4({page,frontendPort,backendPort,controlT
   await api("POST",`/api/llm/models/${defaultModel.id}/activate`);
   await navigate("/settings?section=appearance");await page.getByRole("radio",{name:/白天/}).click();
   await navigate("/chat");
-  const labels=await page.locator(".nav-rail a").allTextContents();assert.ok(labels[0].includes("主页"));assert.ok(labels.some(v=>v.includes("画布")));facts.checks.push("homepage_first_canvas_renamed");
+  const bar = page.getByRole("navigation", {name:"桌面任务栏"});
+  await bar.getByRole("button", {name:"显示管理台"}).waitFor();
+  await bar.getByRole("button", {name:"应用", exact:true}).click();
+  const launcher = page.getByRole("dialog", {name:"应用启动器"});
+  for (const name of ["对话", "画布"]) await launcher.getByRole("button", {name, exact:true}).waitFor();
+  await page.keyboard.press("Escape");
+  facts.checks.push("desktop_chat_canvas_navigation");
   async function setMode(mode){await page.getByRole("combobox",{name:"审批模式",exact:true}).selectOption(mode);await eventually(()=>api("GET","/api/security/approval-mode"),v=>v.mode===mode,"approval mode saved");}
   await setMode("full_approval");
   await page.getByRole("combobox",{name:"对话模型",exact:true}).selectOption(model.id);
@@ -44,7 +50,7 @@ export async function workbenchRevision4({page,frontendPort,backendPort,controlT
   const id=await send("切换页面验证");
   await page.getByRole("button",{name:"查看待确认",exact:true}).waitFor();
   await page.getByRole("link",{name:"能力",exact:true}).click();
-  await page.getByRole("link",{name:"主页",exact:true}).click();
+  await page.getByRole("link",{name:"对话",exact:true}).click();
   await page.locator(".conversation-row").getByRole("button",{name:"切换页面验证",exact:true}).click();
   await page.getByRole("button",{name:"查看待确认",exact:true}).click();
   await page.getByRole("button",{name:"允许此次工具操作",exact:true}).waitFor();

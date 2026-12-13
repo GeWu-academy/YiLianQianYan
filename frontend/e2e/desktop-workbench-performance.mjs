@@ -3,6 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { enterEdit } from "./desktop-mode-checks.mjs";
 
 const exec = promisify(execFile);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -70,9 +71,9 @@ export async function measureDesktop(host, legacy, invoke, until) {
   await delay(1500);
   phases.idle = await inspect(host, widget);
   if (!legacy) {
-    await widget.getByRole("button", { name: "编辑布局", exact: true }).first().click();
+    await enterEdit(widget);
     phases.editing = await inspect(host, widget);
-    const grip = widget.locator(".dw-grip").first();
+    const grip = widget.locator(".dw-drag-surface").first();
     const box = await grip.boundingBox();
     assert.ok(box);
     const x = box.x + box.width / 2,

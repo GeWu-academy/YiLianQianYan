@@ -77,6 +77,8 @@ YiLianQianYan_Sprint01_AI_Coding_Modification_Guide.md
 
 .superpowers
 .worktrees/
+__pycache__/
+*.pyc
 
 !docs/pid/
 !docs/pid/**

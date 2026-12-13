@@ -49,7 +49,7 @@ export async function runWorkbenchRevision6({ page, frontendPort, backendPort, c
   }
   async function navigate(path) {
     await page.goto(origin + path);
-    await page.locator(".nav-rail").waitFor();
+    await page.getByRole("navigation", { name: "桌面任务栏" }).waitFor();
   }
   async function screenshot(name) {
     const path = join(evidenceDir, `revision6-${name}.png`);

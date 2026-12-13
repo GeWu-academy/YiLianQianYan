@@ -236,7 +236,7 @@ try {
   await nodeDetails.getByRole("link", { name: "查看引用记忆" }).click();
   const detail = page.getByRole("dialog", { name: "引用记忆与来源" });
   await detail.locator(".memory-detail-body").getByText(memoryText, { exact: true }).waitFor();
-  await detail.getByText("工作空间 · 产品迭代演示", { exact: true }).waitFor();
+  await detail.getByText("空间 · 产品迭代演示", { exact: true }).waitFor();
   assert.equal(await detail.getByRole("link", { name: "打开来源对话" }).getAttribute("href"), `/chat/${source.id}`);
   await page.screenshot({ path: join(evidence, "03-memory-source.png"), animations: "disabled" });
   await detail.screenshot({ path: join(evidence, "03-memory-detail.png"), animations: "disabled" });

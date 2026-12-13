@@ -171,7 +171,7 @@ export async function proofloop({ page, frontendPort, backendPort, controlToken,
     if (process.env.YILIAN_E2E_IDENTIFIERS === '1') {
       await verifyIdentifierPresentation(page, 'artifact', artifact);
       const downloaded = page.waitForEvent('download');
-      await page.getByRole('button', { name: '打开产物', exact: false }).first().click();
+      await page.getByRole('button', { name: '下载产物', exact: false }).first().click();
       assert.equal((await downloaded).suggestedFilename(), `ART-${artifact.slice(0, 8).toUpperCase()}.md`);
       steps.push('artifact_code_full_copy_and_download_verified');
     }

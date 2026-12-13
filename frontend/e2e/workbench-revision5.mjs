@@ -11,7 +11,7 @@ export async function workbenchRevision5({page,frontendPort,backendPort,controlT
  const facts={status:"PASS",checks:[],requests:[],composer:{}};
  async function api(method,path,body){const response=await fetch(base+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});const raw=await response.text();assert.ok(response.ok,`${method} ${path} ${response.status} ${raw.slice(0,300)}`);return raw?JSON.parse(raw):null;}
  async function eventually(read,valid,label,timeout=20000){let value;const end=Date.now()+timeout;do{value=await read();if(valid(value))return value;await new Promise(r=>setTimeout(r,100));}while(Date.now()<end);assert.fail(`${label}: ${JSON.stringify(value)}`);}
- const navigate=async path=>{await page.goto(origin+path);await page.locator(".nav-rail").waitFor();};
+ const navigate=async path=>{await page.goto(origin+path);await page.getByRole("navigation", { name: "桌面任务栏" }).waitFor();};
  const shot=async name=>{await page.waitForTimeout(400);await page.screenshot({path:join(evidenceDir,`revision5-${name}.png`)});};
  const git=(...args)=>execFileSync("git",args,{cwd:workspace,encoding:"utf8",windowsHide:true});
  git("init","-b","qa-workbench");

@@ -226,6 +226,7 @@ async function openGraph() {
   await tab("长期记忆").click();
   await button("关系图谱").click();
   await graph().waitFor();
+  await graph().getByRole("combobox",{name:"记忆布局"}).selectOption("network");
 }
 
 async function backupDatabase(source, destination) {

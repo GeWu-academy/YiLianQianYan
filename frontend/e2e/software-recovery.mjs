@@ -52,7 +52,19 @@ await page.route("**/api/**",async route=>{
 });
 await page.route("**/src/api/controlSession.ts*",route=>route.fulfill({contentType:"application/javascript",body:'export const CONTROL_SESSION_HEADER="X-Yilian-Control-Session";export async function initializeControlSession(){};export function controlSessionHeaders(){return {[CONTROL_SESSION_HEADER]:"controlled-recovery-fixture-placeholder"};}'}));
 try{
- await page.goto((process.env.YILIAN_SOFTWARE_FRONTEND||"http://localhost:1420")+"/software",{waitUntil:"commit"});
+ await page.goto((process.env.YILIAN_SOFTWARE_FRONTEND||"http://localhost:1420")+"/",{waitUntil:"commit"});
+ await page.getByRole("heading",{name:"桌面管理台",exact:true}).waitFor();
+ const iconBoard=page.locator(".desktop-icon-board");
+ await iconBoard.getByRole("link",{name:registration.name,exact:true}).waitFor();
+ assert.equal(new URL(page.url()).pathname,"/desktop");
+ assert.ok(calls.every(call=>call.method==="GET"),"Opening the desktop must not start a connection or observation");
+ await page.screenshot({path:join(evidence,"desktop-icons.png"),animations:"disabled"});
+ await iconBoard.getByRole("link",{name:registration.name,exact:true}).click();
+ await page.getByRole("heading",{name:registration.name,exact:true,level:1}).waitFor();
+ await page.getByText("原窗口已失效",{exact:true}).waitFor();
+ await page.getByRole("link",{name:"图标页",exact:true}).click();
+ await iconBoard.getByRole("link",{name:"管理应用",exact:true}).click();
+ check("normal startup shows software icons, opens the selected application page, returns to the desktop, and reaches existing software management without More");
  await page.getByRole("button",{name:"重新连接软件",exact:true}).waitFor();
  const viewport=page.getByLabel("软件原生显示区域",{exact:true});
  assert.equal(await viewport.getAttribute("data-native-mode"),"none");

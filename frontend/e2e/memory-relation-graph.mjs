@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -27,6 +28,7 @@ function launch(command, args, env, cwd = root) {
   const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => logs.push(String(chunk)));
   children.push(child);
+  return child;
 }
 
 async function ready(url) {
@@ -50,10 +52,11 @@ async function api(method, path, body) {
 }
 
 try {
-  launch(process.env.YILIAN_E2E_SERVER || join(root, "target/debug/yilian-server.exe"), [], {
+  const startBackend = () => launch(process.env.YILIAN_E2E_SERVER || join(root, "target/debug/yilian-server.exe"), [], {
     YILIAN_HOST: new URL(base).host, YILIAN_WORKSPACE: isolated, YILIAN_DATA_DIR: join(isolated, "state"),
     YILIAN_ALLOWED_ORIGINS: front, YILIAN_CONTROL_SESSION_TOKEN: token,
   });
+  let backend = startBackend();
   launch(process.execPath, [join(root, "frontend/node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", String(frontendPort), "--strictPort"],
     { VITE_API_BASE: base, VITE_CONTROL_SESSION_TOKEN: token }, join(root, "frontend"));
   await Promise.all([ready(`${base}/api/health`), ready(front)]);
@@ -64,6 +67,18 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => sessionStorage.setItem("yilian.setup.deferred", "true"));
+  if(process.env.YILIAN_MEMORY_ATLAS==="1"){
+    const {reviewMemoryAtlas}=await import("./memory-atlas-review.mjs");
+    const restartBackend = async () => {
+      const stopped = once(backend,"exit");
+      backend.kill();
+      await stopped;
+      backend = startBackend();
+      await ready(base+"/api/health");
+    };
+    await reviewMemoryAtlas({page,api,base,front,headers,evidence,restartBackend});
+    assert.deepEqual(errors, []);
+  }else{
   await page.goto(`${front}/memory`);
   await page.getByRole("button", { name: "添加记忆", exact: true }).click();
   const add = page.getByRole("dialog", { name: "添加记忆", exact: true });
@@ -111,8 +126,7 @@ try {
     topic: "水文", title: "岷江径流结论", summary: "资料中提到需要核对站点原文。",
     sources: [{ document_id: document.id, version: original.version, start_char: 0, end_char: [...content].length }],
   });
-  await page.getByRole("tab", { name: "知识引用", exact: true }).click();
-  await page.getByRole("button", { name: "引用关系图", exact: true }).click();
+  await page.goto(front+"/knowledge?view=graph");
   const knowledge = page.getByRole("region", { name: "知识引用关系图" });
   await knowledge.getByRole("button", { name: "知识条目 岷江径流结论", exact: true }).click();
   await knowledge.getByRole("button", { name: "资料原文 岷江水文.txt", exact: true }).waitFor();
@@ -131,6 +145,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ savedKinship: true, inferred: true, memoryPurged: true, exactKnowledgeAnchor: true, removedSourceUnlinked: true, evidence }));
+  }
 } catch (error) {
   console.error(error, logs.slice(-6).join("").slice(-3000));
   process.exitCode = 1;

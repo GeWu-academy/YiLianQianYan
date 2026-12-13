@@ -88,6 +88,106 @@ fn put(scope: &Value, rev: i64, layout: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn surface_icons_and_pixel_offsets_round_trip_in_one_revision() {
+    let fixture = Fixture::new();
+    let routes = build_router(fixture.server());
+    let initial = ok(&routes, "GET", "", Value::Null).await;
+    let scope = &initial["scope"];
+    let mut layout = initial["layout"].clone();
+    layout["pages"][0]["cards"] = json!([
+        {"id":"win-4-0123456789abcdef","kind":"application","resource_id":"4-0123456789abcdef","x":0,"y":0,"w":1,"h":1},
+        {"id":"group","kind":"grid","x":2,"y":1,"w":2,"h":2,"shortcuts":["4-000000000000000a"],
+         "display":{"offset_x":17,"offset_y":-11}}
+    ]);
+    ok(&routes, "PUT", "", put(scope, 0, &layout)).await;
+    let reopened = ok(&routes, "GET", "", Value::Null).await;
+    let cards = &reopened["layout"]["pages"][0]["cards"];
+    assert_eq!(cards[0]["resource_id"], "4-0123456789abcdef");
+    assert_eq!(cards[1]["shortcuts"][0], "4-000000000000000a");
+    assert_eq!(cards[1]["display"]["offset_x"], 17);
+    assert_eq!(cards[1]["display"]["offset_y"], -11);
+    layout["pages"][0]["cards"][1]["display"]["offset_x"] = 1000.into();
+    assert!(!call(&routes, "PUT", "", put(scope, 1, &layout))
+        .await
+        .0
+        .is_success());
+    assert_eq!(ok(&routes, "GET", "", Value::Null).await["revision"], 1);
+}
+
+#[tokio::test]
+async fn editable_grids_round_trip_and_folder_creation_commits_with_the_layout() {
+    let fixture = Fixture::new();
+    let routes = build_router(fixture.server());
+    let initial = ok(&routes, "GET", "", Value::Null).await;
+    let scope = &initial["scope"];
+    let mut layout = initial["layout"].clone();
+    let shortcut = "0-0123456789abcdef";
+    layout["pages"][0]["cards"] = json!([
+        {"id":"grid-one","kind":"grid","x":0,"y":0,"w":2,"h":2,"shortcuts":[shortcut],"display":{"no_glow":true}},
+        {"id":"folder-one","kind":"folder","x":2,"y":0,"w":2,"h":2,"new_folder_name":"资料夹"}
+    ]);
+    let mut invalid = layout.clone();
+    invalid["pages"][0]["cards"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"bad","kind":"workspace","x":4,"y":0,"w":1,"h":1,"resource_id":"missing"
+        }));
+    assert!(!call(&routes, "PUT", "", put(scope, 0, &invalid))
+        .await
+        .0
+        .is_success());
+    let unchanged = ok(&routes, "GET", "", Value::Null).await;
+    assert_eq!(unchanged["revision"], 0);
+    assert_eq!(unchanged["catalog"]["folders"].as_array().unwrap().len(), 0);
+    let saved = ok(&routes, "PUT", "", put(scope, 0, &layout)).await;
+    assert_eq!(saved["layout"]["version"], 3);
+    assert_eq!(saved["catalog"]["folders"][0]["title"], "资料夹");
+    let folder = &saved["layout"]["pages"][0]["cards"][1];
+    assert_eq!(folder["resource_id"], saved["catalog"]["folders"][0]["id"]);
+    assert!(folder.get("new_folder_name").is_none());
+    let template = ok(
+        &routes,
+        "POST",
+        "/templates",
+        json!({"scope":scope,"name":"分格","layout":saved["layout"]}),
+    )
+    .await;
+    let portable = &template["layout"]["pages"][0]["cards"][0];
+    assert!(portable.get("shortcuts").is_none());
+    assert_eq!(portable["display"]["no_glow"], true);
+    for ids in [json!([shortcut, shortcut]), json!(["not-a-link-id"])] {
+        let mut bad = layout.clone();
+        bad["pages"][0]["cards"][0]["shortcuts"] = ids;
+        assert!(!call(&routes, "PUT", "", put(scope, 1, &bad))
+            .await
+            .0
+            .is_success());
+    }
+    let mut positioned = saved["layout"].clone();
+    positioned["pages"][0]["cards"][0]["shortcut_slots"] = json!({(shortcut): 3});
+    let arranged = ok(&routes, "PUT", "", put(scope, 1, &positioned)).await;
+    assert_eq!(arranged["layout"]["version"], 4);
+    assert_eq!(
+        arranged["layout"]["pages"][0]["cards"][0]["shortcut_slots"][shortcut],
+        3
+    );
+    let template = ok(
+        &routes,
+        "POST",
+        "/templates",
+        json!({"scope":scope,"name":"格子样式","layout":arranged["layout"]}),
+    )
+    .await;
+    assert!(template["layout"]["pages"][0]["cards"][0]
+        .get("shortcut_slots")
+        .is_none());
+    drop(routes);
+    let reopened = ok(&build_router(fixture.server()), "GET", "", Value::Null).await;
+    assert_eq!(reopened["layout"], arranged["layout"]);
+}
+
+#[tokio::test]
 async fn user_named_desktop_pages_can_grow_past_the_old_limit() {
     let fixture = Fixture::new();
     let routes = build_router(fixture.server());

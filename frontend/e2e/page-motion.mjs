@@ -32,10 +32,10 @@ export async function runPageMotion({page, backendPort, frontendPort, controlTok
   await api("POST", "/api/knowledge/collections", {name:"测试集合，包含一段主要用来检查省略和固定位置的长标题"});
 
   await go("/workspaces");
-  const states = page.getByRole("tablist", {name:"工作空间状态"});
+  const states = page.getByRole("tablist", {name:"空间状态"});
   const active = states.getByRole("tab", {name:"使用中"});
   const archive = states.getByRole("tab", {name:"已归档"});
-  const workspaceSearch = page.getByRole("textbox", {name:"搜索工作空间"});
+  const workspaceSearch = page.getByRole("textbox", {name:"搜索空间"});
   const workspaceScroll = page.locator(".workspace-overview-scroll");
   await page.getByText("动效样例 32", {exact:true}).waitFor();
   await waitForIndicator(states);

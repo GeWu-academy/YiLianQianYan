@@ -25,6 +25,11 @@ import { connectorRevision2 } from "./connector-revision2.mjs";
 import { connectorWorkbench } from "./connector-workbench.mjs";
 import { runRichWorkspace } from "./rich-workspace.mjs";
 import { runConversationSidebar } from "./conversation-sidebar.mjs";
+import { runDesktopShellBrowser } from "./desktop-shell-browser.mjs";
+import { runDesktopProduct } from "./desktop-product.mjs";
+import { runLogDirectory } from "./log-directory.mjs";
+import { runAnswerQuality } from "./answer-quality.mjs";
+import { runInteractiveReplies } from "./chat-interactive-delivery.mjs";
 import { runPageMotion } from "./page-motion.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "..", "..");
@@ -65,6 +70,11 @@ const uiStage = process.env.YILIAN_E2E_UI_MATRIX;
 const workbenchRevision5Stage=process.argv.includes("--workbench-revision5");
 const workbenchRevision7Stage=process.argv.includes("--workbench-revision7");
 const richWorkspaceStage=process.argv.includes("--rich-workspace");
+const desktopShellBrowserStage = process.argv.includes("--desktop-shell-browser");
+const desktopProductStage = process.argv.includes("--desktop-product");
+const logDirectoryStage = process.argv.includes("--log-directory");
+const answerQualityStage = process.argv.includes("--answer-quality");
+const interactiveReplyStage = process.argv.includes("--interactive-replies");
 const sidebarStage=process.argv.includes("--conversation-sidebar");
 const pageMotionStage=process.argv.includes("--page-motion");
 const upgradeStage=process.argv.includes("--capability-upgrade");
@@ -74,7 +84,7 @@ const settingsRevision3Stage=process.argv.includes("--settings-revision3");
 const connectorRevision2Stage=process.argv.includes("--connector-revision2");
 const connectorStage = workbenchRevision7Stage || workbenchRevision6Stage || workbenchRevision5Stage || workbenchRevision4Stage || settingsRevision3Stage || connectorRevision2Stage || process.argv.includes("--connectors") || process.env.YILIAN_E2E_CONNECTORS === "1";
 const childEnvironment = { ...process.env };
-  if (connectorStage || upgradeStage || richWorkspaceStage || sidebarStage || pageMotionStage) {
+if (desktopShellBrowserStage || answerQualityStage || connectorStage || upgradeStage || richWorkspaceStage || sidebarStage || pageMotionStage || interactiveReplyStage || logDirectoryStage || desktopProductStage) {
   for (const name of Object.keys(childEnvironment)) {
     if (/KEY|TOKEN|SECRET|PASSWORD/i.test(name)) delete childEnvironment[name];
   }
@@ -203,41 +213,50 @@ try {
     if (url.pathname.startsWith("/api/task-world/") || (connectorStage && url.pathname.startsWith("/api/") && response.status()>=400)) networkLog.push({ path: url.pathname, method: response.request().method(), status: response.status() });
   });
   const browserErrors = [];
+  if (answerQualityStage || interactiveReplyStage || logDirectoryStage) page.on("requestfailed", req => networkLog.push({path:new URL(req.url()).pathname,error:req.failure()?.errorText}));
   page.on("pageerror", (error) => { browserErrors.push(error.message); browserLog.push({ type: "pageerror", message: error.message }); });
   page.on("console", (message) => {
-    browserLog.push({ type: message.type(), message: message.text() });
+    browserLog.push({ type: message.type(), message: message.text(), url: message.location().url });
     if (message.type() === "error") browserErrors.push(message.text());
   });
 
-  await page.addInitScript(origin => {
-    if (window.location.origin === origin) window.sessionStorage.setItem("yilian.setup.deferred", "true");
-  }, `http://127.0.0.1:${frontendPort}`);
+  if (!desktopShellBrowserStage) {
+    await page.addInitScript(origin => {
+      if (window.location.origin === origin) window.sessionStorage.setItem("yilian.setup.deferred", "true");
+    }, `http://127.0.0.1:${frontendPort}`);
 
-  // Revision 7 waits for the workspace UI while its event connections stay open.
-  const initialWait = workbenchRevision7Stage || upgradeStage || richWorkspaceStage || sidebarStage || pageMotionStage ? "domcontentloaded" : "networkidle";
-  await page.goto(`http://127.0.0.1:${frontendPort}/tasks`, { waitUntil: initialWait });
-  if (page.url().includes("/setup")) {
-    const deferButton = page.locator("button.setup-defer");
-    if (await deferButton.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await deferButton.click();
-      await page.waitForURL(/\/chat/);
-    }
+    // Revision 7 waits for the workspace UI while its event connections stay open.
+    const initialWait = answerQualityStage || workbenchRevision7Stage || upgradeStage || richWorkspaceStage || sidebarStage || pageMotionStage || interactiveReplyStage || logDirectoryStage || desktopProductStage ? "domcontentloaded" : "networkidle";
     await page.goto(`http://127.0.0.1:${frontendPort}/tasks`, { waitUntil: initialWait });
+    if (page.url().includes("/setup")) {
+      const deferButton = page.locator("button.setup-defer");
+      if (await deferButton.isVisible({ timeout: 2000 }).catch(() => false)) {
+        await deferButton.click();
+        await page.waitForURL(/\/chat/);
+      }
+      await page.goto(`http://127.0.0.1:${frontendPort}/tasks`, { waitUntil: initialWait });
+    }
+    if ((!connectorStage || workbenchRevision7Stage) && !richWorkspaceStage && !sidebarStage && !pageMotionStage && !answerQualityStage && !interactiveReplyStage && !logDirectoryStage && !desktopProductStage) {
+      await page.getByRole("tab", { name: "任务画布", selected: true }).waitFor();
+    }
+    const finishSetup = page.getByRole("button", { name: "确认并保存" });
+    if (await finishSetup.isVisible()) {
+      await finishSetup.click();
+      await finishSetup.waitFor({ state: "hidden" });
+    }
+    const laterSetup = page.getByRole("button", { name: "稍后设置" });
+    if (await laterSetup.isVisible()) {
+      await laterSetup.click();
+      await laterSetup.waitFor({ state: "hidden" });
+    }
   }
-  if ((!connectorStage || workbenchRevision7Stage) && !richWorkspaceStage && !sidebarStage && !pageMotionStage) {
-    await page.getByRole("tab", { name: "任务画布", selected: true }).waitFor();
-  }
-  const finishSetup = page.getByRole("button", { name: "确认并保存" });
-  if (await finishSetup.isVisible()) {
-    await finishSetup.click();
-    await finishSetup.waitFor({ state: "hidden" });
-  }
-  const laterSetup = page.getByRole("button", { name: "稍后设置" });
-  if (await laterSetup.isVisible()) {
-    await laterSetup.click();
-    await laterSetup.waitFor({ state: "hidden" });
-  }
-  if (upgradeStage) {
+  if (desktopShellBrowserStage) {
+    const result = await runDesktopShellBrowser({page, frontendPort, backendPort, controlToken, evidenceDir});
+    if (browserErrors.length) throw new Error(browserErrors.join(" | "));
+    await writeFile(join(evidenceDir, "result.json"), JSON.stringify({...result, browser: browser.version()}, null, 2));
+    process.stdout.write(JSON.stringify(result) + "\n");
+    testExitCode = 0;
+  } else if (upgradeStage) {
     const result=await capabilityUpgrade({page,backendPort,frontendPort,controlToken,evidenceDir});
     if(browserErrors.length)throw new Error(browserErrors.join(" | "));
     await writeFile(join(evidenceDir,"result.json"),JSON.stringify(result,null,2));
@@ -298,6 +317,24 @@ try {
     const result = await uiFoundation({ page, backendPort, frontendPort, controlToken, evidenceDir, stage: uiStage, zoomWorker });
     if (browserErrors.length) throw new Error(`UI browser errors: ${browserErrors.join(" | ")}`);
     await writeFile(join(evidenceDir, "result.json"), JSON.stringify({status:"passed",browser:executablePath,real_backend:true, ...result}, null, 2));
+    process.stdout.write(JSON.stringify(result) + "\n");
+    testExitCode = 0;
+  } else if (desktopProductStage) {
+    const result = await runDesktopProduct({page,frontendPort,backendPort,controlToken,evidenceDir,restartBackend});
+    if (browserErrors.length) throw new Error(browserErrors.join(" | "));
+    await writeFile(join(evidenceDir,"result.json"),JSON.stringify(result,null,2));
+    process.stdout.write(JSON.stringify(result) + "\n"); testExitCode = 0;
+  } else if (answerQualityStage) {
+    const result = await runAnswerQuality({page, frontendPort, backendPort, controlToken, evidenceDir, restartBackend});
+    await writeFile(join(evidenceDir, "result.json"), JSON.stringify(result, null, 2));
+    if (browserErrors.length) throw new Error(browserErrors.join(" | "));
+    process.stdout.write(JSON.stringify(result) + "\n");
+    testExitCode = result.scenarios.every(item => item.meets_criterion) ? 0 : 1;
+    process.exitCode = testExitCode;
+  } else if (interactiveReplyStage || logDirectoryStage) {
+    const result = await (logDirectoryStage ? runLogDirectory : runInteractiveReplies)({page, frontendPort, backendPort, controlToken, evidenceDir});
+    if (browserErrors.length) throw new Error(browserErrors.join(" | "));
+    await writeFile(join(evidenceDir, "result.json"), JSON.stringify(result, null, 2));
     process.stdout.write(JSON.stringify(result) + "\n");
     testExitCode = 0;
   } else if (pageMotionStage) {

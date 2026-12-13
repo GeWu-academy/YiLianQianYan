@@ -382,7 +382,7 @@ export async function runPersonalProductChecks(context) {
         || (await api("GET", "/api/automations")).automations.find(item => item.name === "本地个人助手验收");
       await list(task); await rowFor(task).locator("summary").click();
       await rowFor(task).getByRole("button", { name: `编辑 ${task.name}`, exact: true }).click();
-      await dialog().getByLabel("工作空间上下文", { exact: true }).selectOption(other.id);
+      await dialog().getByLabel("空间上下文", { exact: true }).selectOption(other.id);
       assert.ok((await dialog().innerText()).includes(newRoot));
       assert.equal(await dialog().getByLabel("允许查找授权目录中的资料", { exact: false }).isChecked(), false);
       assert.equal(await dialog().getByLabel("允许在授权目录创建新文件", { exact: false }).isChecked(), false);
@@ -391,7 +391,7 @@ export async function runPersonalProductChecks(context) {
       await page.getByRole("button", { name: "新建任务", exact: true }).first().click();
       await dialog().getByLabel("任务类型", { exact: true }).selectOption("personal_assistant");
       await dialog().getByLabel("持续跟进的目标", { exact: true }).fill("MANAGEMENT_VALIDATION: keep input on rejected configuration");
-      await dialog().getByLabel("工作空间上下文", { exact: true }).selectOption(ws.id);
+      await dialog().getByLabel("空间上下文", { exact: true }).selectOption(ws.id);
       const save = dialog().getByRole("button", { name: "保存任务", exact: true });
       assert.equal(await save.isEnabled(), false);
       await dialog().getByLabel("任务名称", { exact: true }).fill("管理配置保留验收");

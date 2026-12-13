@@ -39,7 +39,7 @@ export async function capabilityUpgrade({ page, backendPort, frontendPort, contr
   await next();
   await page.getByRole("heading", { name: "设备与模型" }).waitFor();
   await next();
-  await page.getByLabel("默认工作空间").waitFor();
+  await page.getByLabel("默认空间").waitFor();
   await next();
   await page.getByRole("button", { name: "保存并开始使用" }).click();
   await page.waitForURL("**/chat");

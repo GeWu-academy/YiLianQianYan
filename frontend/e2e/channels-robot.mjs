@@ -699,7 +699,7 @@ export async function channelsRobot({ page, frontendPort, evidenceDir }) {
   await page.getByRole("combobox", { name: "执行频率", exact: true }).selectOption("weekly");
   await page.getByRole("checkbox", { name: "周一" }).check();
   await page.getByLabel("执行时间", { exact: true }).fill("09:30");
-  await page.locator(".channel-schedule-form").getByRole("combobox", { name: "工作空间" }).selectOption("workspace-1");
+  await page.locator(".channel-schedule-form").getByRole("combobox", { name: "空间" }).selectOption("workspace-1");
   await page.getByRole("button", { name: "保存计划任务", exact: true }).click();
   assert.equal(automation.workflow_graph_id, "");
   assert.deepEqual(automation.target, { kind: "agent_turn", mission_id: "mission-1" });

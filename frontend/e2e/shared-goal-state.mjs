@@ -185,7 +185,7 @@ try {
   const downloaded = join(evidenceDir, "shared-goal-downloaded-artifact.md"); await download.saveAs(downloaded);
   assert.ok((await readFile(downloaded, "utf8")).includes("Verified local fixture artifact"));
   await page.getByRole("button", { name: "关闭任务详情与成果", exact: true }).click();
-  await completedChat.getByRole("link", { name: "工作空间", exact: true }).click();
+  await completedChat.getByRole("link", { name: "空间", exact: true }).click();
   await phase(goal.graph_id, "completed");
   assert.equal(await page.getByLabel("目标任务", { exact: true }).inputValue(), goal.graph_id);
   steps.push("chat_canvas_workspace_share_graph_and_download_real_result");

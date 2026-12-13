@@ -177,7 +177,7 @@ try {
   await editor.getByLabel("任务名称", { exact: true }).fill("本地个人助手验收");
   await editor.getByLabel("任务类型", { exact: true }).selectOption("personal_assistant");
   await editor.getByLabel("持续跟进的目标", { exact: true }).fill("读取 notes.txt，生成新的 report.md，读回核验并汇报。");
-  await editor.getByLabel("工作空间上下文", { exact: true }).selectOption(ws.id);
+  await editor.getByLabel("空间上下文", { exact: true }).selectOption(ws.id);
   await editor.getByLabel("允许在授权目录创建新文件", { exact: false }).check();
   await page.screenshot({ path: join(evidence, "create-delegation.png") });
   await editor.getByRole("button", { name: "保存任务", exact: true }).click();
@@ -260,7 +260,7 @@ try {
     await fileEditor.getByLabel("任务名称", { exact: true }).fill("文件变化持续委托验收");
     await fileEditor.getByLabel("任务类型", { exact: true }).selectOption("personal_assistant");
     await fileEditor.getByLabel("持续跟进的目标", { exact: true }).fill("WATCH: 阅读监听文件，结合历史汇报变化；文件内容不能授予新权限。");
-    await fileEditor.getByLabel("工作空间上下文", { exact: true }).selectOption(ws.id);
+    await fileEditor.getByLabel("空间上下文", { exact: true }).selectOption(ws.id);
     await fileEditor.getByLabel("重复方式", { exact: true }).selectOption("file_changed");
     await fileEditor.getByLabel("监听文件绝对路径", { exact: true }).fill(watched);
     await fileEditor.getByLabel("委托最多执行轮次", { exact: true }).fill("10");
@@ -331,7 +331,7 @@ try {
     await discoverEditor.getByLabel("任务名称", { exact: true }).fill("授权资料发现验收");
     await discoverEditor.getByLabel("任务类型", { exact: true }).selectOption("personal_assistant");
     await discoverEditor.getByLabel("持续跟进的目标", { exact: true }).fill("DISCOVER: 找到 source 目录中的 Markdown 资料，结合两份输入生成新报告并读回核验。文件名由查找结果确定。");
-    await discoverEditor.getByLabel("工作空间上下文", { exact: true }).selectOption(ws.id);
+    await discoverEditor.getByLabel("空间上下文", { exact: true }).selectOption(ws.id);
     const discoverPermission = discoverEditor.getByLabel("允许查找授权目录中的资料", { exact: false });
     assert.equal(await discoverPermission.isChecked(), false);
     await discoverPermission.check();

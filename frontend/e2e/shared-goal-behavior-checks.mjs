@@ -52,7 +52,7 @@ export async function runSharedGoalBehavior(context) {
   // The reminder's action intentionally points directly to the existing approval center.
   await page.waitForURL(/\/system\?card=approvals$/); await page.goBack();
   await phase(goal.graph_id, "waiting_approval");
-  await summary(goal.graph_id).getByRole("link", { name: "工作空间", exact: true }).click(); await phase(goal.graph_id, "waiting_approval");
+  await summary(goal.graph_id).getByRole("link", { name: "空间", exact: true }).click(); await phase(goal.graph_id, "waiting_approval");
   await summary(goal.graph_id).getByRole("link", { name: "打开任务画布", exact: true }).click(); await phase(goal.graph_id, "waiting_approval");
   for (let index = 0; index < 2; index++) await summary(goal.graph_id).getByRole("button", { name: "刷新状态", exact: true }).click();
   await quiesce();

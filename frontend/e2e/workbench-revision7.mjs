@@ -51,7 +51,7 @@ export async function runWorkbenchRevision7({ page, frontendPort, backendPort, c
   }
   async function navigate(path) {
     await page.goto(origin + path);
-    await page.locator(".nav-rail").waitFor();
+    await page.getByRole("navigation", { name: "桌面任务栏" }).waitFor();
   }
   async function screenshot(name) {
     const path = join(evidenceDir, `revision7-${name}.png`);
@@ -183,11 +183,11 @@ export async function runWorkbenchRevision7({ page, frontendPort, backendPort, c
     await screenshot("chat-no-right-gap");
     const gitRequests=[];const trackGit=request=>{if(new URL(request.url()).pathname==="/api/workspace-git")gitRequests.push(request.url());};page.on("request",trackGit);
     await gitToggle.click();
-    await page.getByText("选择你要查看的本地工作空间。",{exact:true}).waitFor();
+    await page.getByText("选择你要查看的本地空间。",{exact:true}).waitFor();
     assert.equal(gitRequests.length,0);
-    const choices=await page.getByRole("combobox",{name:"Git 工作空间",exact:true}).locator("option").allTextContents();
+    const choices=await page.getByRole("combobox",{name:"Git 空间",exact:true}).locator("option").allTextContents();
     assert.ok(!choices.some(value=>value.includes("应用工作目录")||value.includes("没有本地目录的项目")||value.includes("归档项目")));
-    await page.getByRole("combobox",{name:"Git 工作空间",exact:true}).selectOption(registeredWorkspace.id);
+    await page.getByRole("combobox",{name:"Git 空间",exact:true}).selectOption(registeredWorkspace.id);
     await eventually(()=>gitRequests.length,v=>v>0,"explicit Git workspace request");
     assert.ok(gitRequests.every(value=>new URL(value).searchParams.get("workspace_id")===registeredWorkspace.id));page.off("request",trackGit);
     facts.checks.push("git_only_reads_explicit_workspace_and_starts_without_selection");
