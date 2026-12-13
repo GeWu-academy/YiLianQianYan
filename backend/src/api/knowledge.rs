@@ -9,6 +9,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
+mod semantic;
 type Error = (StatusCode, Json<Value>);
 fn error(status: StatusCode, message: impl Into<String>) -> Error {
     (status, Json(json!({"error":message.into()})))
@@ -19,6 +20,14 @@ pub fn router() -> Router<Arc<AppServer>> {
         .route("/api/knowledge/documents/:id", get(detail).delete(remove))
         .route("/api/knowledge/documents/:id/chunks", get(chunk_page))
         .route("/api/knowledge/search", get(search))
+        .route(
+            "/api/knowledge/semantic-index",
+            get(semantic::config).post(semantic::index),
+        )
+        .route(
+            "/api/knowledge/documents/:id/visibility",
+            axum::routing::put(set_visibility),
+        )
         .route("/api/knowledge/entries", get(entries).post(create_entry))
         .route(
             "/api/knowledge/entries/:id",
@@ -153,7 +162,7 @@ async fn detail(
         .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let version = knowledge_text_version(&text);
     Ok(Json(
-        json!({"document":document,"chunks":chunks,"text":text,"version":version,"build_id":build_id,"memberships":server.db.knowledge_memberships(Some(&id)).map_err(|e|error(StatusCode::INTERNAL_SERVER_ERROR,e))?}),
+        json!({"visibility":server.db.knowledge_visibility(&id).map_err(|e|error(StatusCode::INTERNAL_SERVER_ERROR,e))?,"document":document,"chunks":chunks,"text":text,"version":version,"build_id":build_id,"memberships":server.db.knowledge_memberships(Some(&id)).map_err(|e|error(StatusCode::INTERNAL_SERVER_ERROR,e))?}),
     ))
 }
 
@@ -189,6 +198,8 @@ async fn chunk_page(
 #[derive(Deserialize)]
 struct Search {
     q: String,
+    mode: Option<String>,
+    module: Option<String>,
     collection_id: Option<String>,
 }
 async fn search(
@@ -196,12 +207,62 @@ async fn search(
     Query(query): Query<Search>,
 ) -> Result<Json<Value>, Error> {
     let text = query.q.trim();
+    if query.mode.as_deref() == Some("semantic") && !text.is_empty() {
+        return semantic::search(
+            &server,
+            text,
+            query.collection_id.as_deref(),
+            query.module.as_deref().unwrap_or("library"),
+        )
+        .await;
+    }
     if text.is_empty() {
         return Ok(Json(json!({"hits":[]})));
     }
-    Ok(Json(
-        json!({"hits":server.db.search_knowledge_in_collection(text,query.collection_id.as_deref()).map_err(|e|error(StatusCode::INTERNAL_SERVER_ERROR,e))?}),
-    ))
+    let module = query.module.unwrap_or_else(|| "library".into());
+    if !matches!(module.as_str(), "library" | "chat" | "task") {
+        return Err(error(StatusCode::BAD_REQUEST, "资料模块无效"));
+    }
+    let db = server.db.clone_connection();
+    let hits = tokio::task::spawn_blocking(move || {
+        if query.mode.as_deref() == Some("vector") {
+            db.search_knowledge_vectors_for_module(
+                query.q.trim(),
+                query.collection_id.as_deref(),
+                &module,
+            )
+        } else {
+            db.search_knowledge_for_module(query.q.trim(), query.collection_id.as_deref(), &module)
+        }
+    })
+    .await
+    .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(json!({"hits":hits})))
+}
+#[derive(Deserialize)]
+struct Visibility {
+    visibility: String,
+}
+async fn set_visibility(
+    State(server): State<Arc<AppServer>>,
+    Path(id): Path<String>,
+    Json(input): Json<Visibility>,
+) -> Result<Json<Value>, Error> {
+    if !matches!(
+        input.visibility.as_str(),
+        "library" | "chat" | "task" | "shared"
+    ) {
+        return Err(error(StatusCode::BAD_REQUEST, "未知资料可见范围"));
+    }
+    if !server
+        .db
+        .set_knowledge_visibility(&id, &input.visibility)
+        .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    {
+        return Err(error(StatusCode::NOT_FOUND, "资料不存在"));
+    }
+    Ok(Json(json!({"visibility":input.visibility})))
 }
 async fn remove(
     State(server): State<Arc<AppServer>>,

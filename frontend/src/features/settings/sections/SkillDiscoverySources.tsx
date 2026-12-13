@@ -42,7 +42,7 @@ export default function SkillDiscoverySources({ onRefreshed }: { onRefreshed?: (
     <details className="u2-disclosure">
       <summary>发现来源与说明</summary>
       <div className="space-y-3 pt-2">
-        <p className="settings-help">会扫描工作空间、用户目录和插件缓存中的 Codex、Claude Code、通用 Agent、GitHub / VS Code 与 Copilot 技能目录。外部技能只读，脚本和参考资料从原目录读取。</p>
+        <p className="settings-help">会扫描空间、用户目录和插件缓存中的 Codex、Claude Code、通用 Agent、GitHub / VS Code 与 Copilot 技能目录。外部技能只读，脚本和参考资料从原目录读取。</p>
         <p className="settings-help">缺少插件宿主工具的技能可在技能页查看和适配。</p>
         {report && <SkillSourceList sources={report.sources} />}
       </div>

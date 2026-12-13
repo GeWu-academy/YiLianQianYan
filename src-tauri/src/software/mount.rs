@@ -1,7 +1,8 @@
 use super::{
-    automation, dock,
+    automation, desktops, dock,
     geometry::physical_viewport,
     identity::{self, error},
+    isolation,
 };
 use std::{
     collections::HashMap,
@@ -12,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, RECT},
     UI::{
         HiDpi::{AreDpiAwarenessContextsEqual, GetWindowDpiAwarenessContext},
         WindowsAndMessaging::*,
@@ -28,7 +29,33 @@ struct Original {
     identity: WindowIdentity,
     placement: WINDOWPLACEMENT,
     visible: bool,
+    behind_host: bool,
     dock_viewport: Viewport,
+}
+
+impl Original {
+    fn align(&self, parent: HWND, hwnd: HWND, reveal: bool) -> Result<RECT, SoftwareError> {
+        let (bounds, staged) = dock::align(parent, hwnd, self.dock_viewport, reveal)?;
+        if staged {
+            // The target has its own input queue. Wait for the relative move to
+            // arrive before lowering our host past precisely that one window.
+            if !wait_for_window_state(&self.identity, |window| {
+                (unsafe { GetWindow(parent, GW_HWNDNEXT).ok() == Some(window) })
+                    || dock::above_host(parent, window)
+                    || (!reveal && dock::in_background(window))
+            })? {
+                return Err(error(
+                    "window_position_failed",
+                    "尚未确认软件窗口的显示顺序",
+                ));
+            }
+            let window = identity::verify(&self.identity)?;
+            if !dock::in_background(window) {
+                dock::swap_adjacent(parent, window)?;
+            }
+        }
+        Ok(bounds)
+    }
 }
 pub struct NativeSoftwareHost {
     parent: AtomicU64,
@@ -138,12 +165,11 @@ impl NativeSoftwareHost {
                 return;
             }
             for original in mounts.values() {
-                let viewport = original.dock_viewport;
                 if let Ok(hwnd) = identity::verify(&original.identity) {
-                    if unsafe { IsIconic(hwnd).as_bool() } {
+                    if dock::in_background(hwnd) {
                         continue;
                     }
-                    if let Err(e) = dock::align(parent, hwnd, viewport, false) {
+                    if let Err(e) = original.align(parent, hwnd, false) {
                         tracing::debug!(%e, "Dock alignment deferred");
                     }
                 }
@@ -234,6 +260,23 @@ impl NativeSoftwareHost {
         let owned_popup = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } & WS_CHILD.0 as isize == 0
             && unsafe { GetWindow(hwnd, GW_OWNER).is_ok() };
         let supported = same_dpi && !foreign_child && !owned_popup;
+        let isolated = isolation::isolated(hwnd);
+        if isolated
+            || (!embedded
+                && self
+                    .parent()
+                    .is_ok_and(|parent| desktops::away(parent, hwnd)))
+        {
+            return Ok(WindowState {
+                identity: target.clone(),
+                mode: if isolated { "isolated" } else { "virtual" }.into(),
+                visible: unsafe { IsWindowVisible(hwnd).as_bool() },
+                focused: unsafe { GetForegroundWindow() == hwnd },
+                minimized: unsafe { IsIconic(hwnd).as_bool() },
+                embedding_supported: false,
+                reason,
+            });
+        }
         Ok(WindowState { identity: target.clone(), mode: if embedded { "embedded" } else { "independent" }.into(),
             visible: unsafe { IsWindowVisible(hwnd).as_bool() }, focused: unsafe { GetForegroundWindow() == hwnd }, minimized: unsafe { IsIconic(hwnd).as_bool() },
             embedding_supported: supported,
@@ -241,6 +284,11 @@ impl NativeSoftwareHost {
     }
     fn restore(&self, original: &Original) -> Result<(), SoftwareError> {
         let hwnd = identity::verify(&original.identity)?;
+        if original.behind_host && !dock::in_background(hwnd) {
+            if let Ok(parent) = self.parent() {
+                dock::swap_adjacent(hwnd, parent)?;
+            }
+        }
         dock::restore(hwnd, &original.placement, original.visible)?;
         if wait_for_window_state(&original.identity, |hwnd| {
             dock::restored(hwnd, &original.placement, original.visible)
@@ -263,10 +311,41 @@ impl SoftwareHost for NativeSoftwareHost {
         !self.closing.load(Ordering::SeqCst)
     }
     fn discover(&self, registration: &Registration) -> Result<Vec<WindowCandidate>, SoftwareError> {
-        identity::discover(
+        let mut windows = identity::discover(
             &registration.config.executable,
             registration.config.adapter == "wechat",
-        )
+        )?;
+        windows.extend(isolation::discover(registration)?);
+        Ok(windows)
+    }
+    fn launch_isolated(
+        &self,
+        registration: &Registration,
+    ) -> Result<WindowCandidate, SoftwareError> {
+        let _change = self.begin_change()?;
+        isolation::launch(registration)
+    }
+    fn desktops(
+        &self,
+        target: &WindowIdentity,
+    ) -> Result<yilian_backend::software::SoftwareDesktops, SoftwareError> {
+        desktops::locations(self.parent()?, target)
+    }
+    fn move_desktop(
+        &self,
+        target: &WindowIdentity,
+        desktop: &str,
+    ) -> Result<WindowState, SoftwareError> {
+        let _change = self.begin_change()?;
+        let parent = self.parent()?;
+        if self.verify(target)?.mode == "embedded" {
+            return Err(error("software_mounted", "移动桌面前请先解除嵌入"));
+        }
+        desktops::move_to(parent, target, desktop)?;
+        self.state(target, None)
+    }
+    fn preview_png(&self, target: &WindowIdentity) -> Result<Vec<u8>, SoftwareError> {
+        isolation::for_target(target, || super::chat_capture::preview(target))
     }
     fn launch(&self, registration: &Registration) -> Result<WindowCandidate, SoftwareError> {
         let _change = self.begin_change()?;
@@ -335,7 +414,7 @@ impl SoftwareHost for NativeSoftwareHost {
         Err(SoftwareError::unknown("Launch returned but no unique window was identified; the process may still be running. Inspect before retrying."))
     }
     fn verify(&self, target: &WindowIdentity) -> Result<WindowState, SoftwareError> {
-        self.state(target, None)
+        isolation::for_target(target, || self.state(target, None))
     }
     fn monitor_process_alive(&self, target: &WindowIdentity) -> Result<bool, SoftwareError> {
         identity::process_alive(target)
@@ -344,6 +423,9 @@ impl SoftwareHost for NativeSoftwareHost {
         &self,
         target: &WindowIdentity,
     ) -> yilian_backend::software::SoftwareNotificationSnapshot {
+        if isolation::is_target(target).unwrap_or(true) {
+            return yilian_backend::software::SoftwareNotificationSnapshot::Unavailable;
+        }
         super::notifications::snapshot(&target.executable)
     }
     fn monitor_window_events(
@@ -360,12 +442,27 @@ impl SoftwareHost for NativeSoftwareHost {
         mode: &str,
         viewport: Option<Viewport>,
     ) -> Result<WindowState, SoftwareError> {
+        if mode == "visit_isolated" {
+            let _change = self.begin_change()?;
+            isolation::enter(self.parent()?, target)?;
+            return self.verify(target);
+        }
         let hwnd = identity::verify(target)?;
         if matches!(mode, "independent" | "detached") {
             self.release(target)?;
             return self.state(target, None);
         }
         let _change = self.begin_change()?;
+        if isolation::isolated(hwnd)
+            || self
+                .parent()
+                .is_ok_and(|parent| desktops::away(parent, hwnd))
+        {
+            return Err(error(
+                "software_on_another_desktop",
+                "请先在“桌面位置”中打开原桌面，或将窗口移回此桌面",
+            ));
+        }
         if mode == "focus" {
             self.release(target)?;
             let hwnd = identity::verify(target)?;
@@ -440,7 +537,8 @@ impl SoftwareHost for NativeSoftwareHost {
                 "The main window is hidden or minimizing; independent mode is retained",
             ));
         }
-        if !mounted.contains_key(&target.hwnd) {
+        let first_mount = !mounted.contains_key(&target.hwnd);
+        if first_mount {
             let mut placement = WINDOWPLACEMENT {
                 length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
                 ..Default::default()
@@ -460,6 +558,7 @@ impl SoftwareHost for NativeSoftwareHost {
                 identity: target.clone(),
                 placement,
                 visible: unsafe { IsWindowVisible(hwnd).as_bool() },
+                behind_host: !dock::above_host(parent, hwnd),
                 dock_viewport: viewport,
             };
             mounted.insert(target.hwnd.clone(), original);
@@ -472,14 +571,25 @@ impl SoftwareHost for NativeSoftwareHost {
             ));
         }
         original.dock_viewport = viewport;
-        if unsafe { IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() } {
+        // Resize or scroll notifications can predate the next session snapshot.
+        // Only the initial mount may reveal a minimized or tray-hidden window.
+        if !first_mount && dock::in_background(hwnd) {
+            drop(mounted);
+            return self.state(target, None);
+        }
+        if unsafe { (first_mount && IsIconic(hwnd).as_bool()) || IsZoomed(hwnd).as_bool() } {
             unsafe {
                 let _ = ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
             }
         }
-        let aligned = dock::align(parent, hwnd, viewport, true).and_then(|bounds| {
-            wait_for_window_state(target, |window| dock::at_bounds(window, bounds))
-        });
+        let aligned = original
+            .align(parent, hwnd, first_mount)
+            .and_then(|bounds| {
+                wait_for_window_state(target, |window| {
+                    (!first_mount && dock::in_background(window))
+                        || dock::at_bounds(parent, window, bounds)
+                })
+            });
         let reason = match aligned {
             Ok(true) => None,
             Ok(false) => Some("窗口无法适应当前挂载区域，可放大工作台或选择独立显示。".into()),
@@ -499,15 +609,26 @@ impl SoftwareHost for NativeSoftwareHost {
             .mounted
             .lock()
             .map_err(|_| error("state_unavailable", "Mount state unavailable"))?;
-        if let Some(original) = mounted.get(&target.hwnd).cloned() {
+        if let Some(mut original) = mounted.get(&target.hwnd).cloned() {
             if &original.identity != target {
                 return Err(error(
                     "target_changed",
                     "Mount belongs to a different process lifetime",
                 ));
             }
-            if let Err(e) = identity::verify(target) {
-                if matches!(e.code.as_str(), "window_closed" | "target_changed") {
+            match identity::verify(target) {
+                Ok(hwnd) => unsafe {
+                    // Recover the pre-dock position without undoing a later minimize or
+                    // tray hide. Explicit focus can still bring it back independently.
+                    original.visible &= IsWindowVisible(hwnd).as_bool();
+                    if IsIconic(hwnd).as_bool() {
+                        if original.placement.showCmd == SW_SHOWMAXIMIZED.0 as u32 {
+                            original.placement.flags |= WPF_RESTORETOMAXIMIZED;
+                        }
+                        original.placement.showCmd = SW_SHOWMINIMIZED.0 as u32;
+                    }
+                },
+                Err(e) if matches!(e.code.as_str(), "window_closed" | "target_changed") => {
                     mounted.remove(&target.hwnd);
                     return Err(error(
                         "window_closed",
@@ -515,12 +636,43 @@ impl SoftwareHost for NativeSoftwareHost {
                     ));
                 }
                 // Access loss is not proof of disappearance: retain restoration ownership.
-                return Err(e);
+                Err(e) => return Err(e),
             }
             self.restore(&original)?;
             mounted.remove(&target.hwnd);
         }
         Ok(())
+    }
+    fn send_wechat_message(
+        &self,
+        target: &WindowIdentity,
+        recipient: &str,
+        text: &str,
+        cancel: &AtomicBool,
+    ) -> Result<yilian_backend::software::WechatSendReceipt, SoftwareError> {
+        let _change = self.begin_change()?;
+        isolation::for_target(target, || {
+            if isolation::isolated(identity::verify(target)?) {
+                return Err(error(
+                    "wechat_not_interactive",
+                    "隔离桌面仅可观察，请先在原桌面打开微信",
+                ));
+            }
+            automation::wechat::send(target, recipient, text, cancel, &self.closing, &|| {
+                self.before_dispatch()
+            })
+        })
+    }
+    fn find_controls(
+        &self,
+        target: &WindowIdentity,
+        nonce: &str,
+        read_content: bool,
+        query: &str,
+    ) -> Result<Vec<SoftwareControl>, SoftwareError> {
+        isolation::for_target(target, || {
+            automation::find_controls(target, nonce, read_content, query)
+        })
     }
     fn write_wechat_draft(
         &self,
@@ -531,10 +683,12 @@ impl SoftwareHost for NativeSoftwareHost {
         cancel: &AtomicBool,
     ) -> Result<(), SoftwareError> {
         let _change = self.begin_change()?;
-        super::chat_draft::write(target, group, text, replace, cancel, &self.closing)
+        isolation::for_target(target, || {
+            super::chat_draft::write(target, group, text, replace, cancel, &self.closing)
+        })
     }
     fn recognize_window(&self, target: &WindowIdentity) -> Result<String, SoftwareError> {
-        let bytes = super::chat_capture::capture(target).map_err(|e| {
+        let bytes = self.wechat_frame_png(target).map_err(|e| {
             if e.code == "wechat_capture_failed" {
                 error("window_capture_failed", "无法读取这个窗口的画面")
             } else {
@@ -546,13 +700,13 @@ impl SoftwareHost for NativeSoftwareHost {
         super::chat_capture::recognize_image(image).map_err(|e| error("window_text_unavailable", e))
     }
     fn wechat_frame_png(&self, target: &WindowIdentity) -> Result<Vec<u8>, SoftwareError> {
-        super::chat_capture::capture(target)
+        isolation::for_target(target, || super::chat_capture::capture(target))
     }
     fn wechat_conversation(
         &self,
         target: &WindowIdentity,
     ) -> Result<yilian_backend::software::WechatConversation, SoftwareError> {
-        automation::wechat::read(target)
+        isolation::for_target(target, || automation::wechat::read(target))
     }
     fn observe(
         &self,
@@ -560,8 +714,9 @@ impl SoftwareHost for NativeSoftwareHost {
         observation_id: &str,
         read_content: bool,
     ) -> Result<Vec<SoftwareControl>, SoftwareError> {
-        identity::verify(target)?;
-        automation::observe(target, observation_id, read_content)
+        isolation::for_target(target, || {
+            automation::observe(target, observation_id, read_content)
+        })
     }
     fn control(
         &self,
@@ -572,18 +727,22 @@ impl SoftwareHost for NativeSoftwareHost {
         cancellation: &AtomicBool,
     ) -> Result<(), SoftwareError> {
         let _change = self.begin_change()?;
-        identity::verify(target)?;
-        automation::control(
-            target,
-            control,
-            action,
-            value,
-            cancellation,
-            &self.closing,
-            &|| self.before_dispatch(),
-        )
+        isolation::for_target(target, || {
+            automation::control(
+                target,
+                control,
+                action,
+                value,
+                cancellation,
+                &self.closing,
+                &|| self.before_dispatch(),
+            )
+        })
     }
     fn shutdown(&self) -> Result<(), SoftwareError> {
+        if isolation::visiting() {
+            return Err(error("desktop_busy", "请先返回主桌面再退出"));
+        }
         self.closing.store(true, Ordering::SeqCst);
         if self.active_changes.load(Ordering::SeqCst) != 0 {
             return Err(error("native_work_in_progress", "Native software work is still finishing; do not destroy the parent window, retry restoration after completion"));
@@ -592,6 +751,10 @@ impl SoftwareHost for NativeSoftwareHost {
             .map_err(|e| error("restore_failed", e))
     }
 }
+#[cfg(test)]
+#[path = "mount_tests.rs"]
+mod mount_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

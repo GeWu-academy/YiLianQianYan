@@ -51,7 +51,7 @@ describe("route loading contract", () => {
     expect(workspaceSurfaceSource).not.toContain("RouteLoadingSurface");
     expect(shellSource).toContain("Suspense");
     expect(shellSource).toContain("RouteLoadingSurface");
-    expect(shellSource).toContain("<Outlet />");
+    expect(shellSource).toMatch(/<Outlet\s*\/>/);
   });
 
   it("avoids a page-wide entrance flash and delays the loading placeholder", () => {

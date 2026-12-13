@@ -111,7 +111,7 @@ describe("AcceptancePanel", () => {
     expect(html).toContain("质量与人工复核");
     expect(html).toContain("crit_artifact");
     expect(html).toContain("已生成有效产物报告并匹配 SHA-256");
-    expect(html).toContain("打开产物");
+    expect(html).toContain("下载产物");
     expect(html).toContain("https://tauri.app/v2/docs");
   });
 

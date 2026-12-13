@@ -30,7 +30,7 @@ describe("conversation Markdown line endings", () => {
 
   it("keeps a link a single interactive element when the final word crosses it", () => {
     const html = renderToStaticMarkup(<ConversationMarkdown text="请阅读[运行结](https://example.com)果。" />);
-    expect(html).toContain('<span class="markdown-line-tail"><a href="https://example.com" target="_blank" rel="noreferrer">运行结</a>果。</span>');
+    expect(html).toContain('<span class="markdown-line-tail"><a href="https://example.com" target="_blank" rel="noreferrer" title="预览网页">运行结</a>果。</span>');
   });
 
   it("offers previews only for cited links from a successful search in the same reply", () => {
@@ -84,5 +84,23 @@ describe("streaming conversation Markdown", () => {
       expect(html).toContain("const result = 10;");
       expect(html).not.toContain("stream-letter");
     }
+  });
+});
+
+describe("interactive reply previews", () => {
+  it("exposes a runnable local page for a completed HTML block", () => {
+    const html = renderToStaticMarkup(<ConversationMarkdown text={'```html\n<button>计数</button>\n```'} />);
+    expect(html).toContain("运行网页");
+  });
+
+  it("offers an explicit online preview without loading the site on render", () => {
+    const html = renderToStaticMarkup(<ConversationMarkdown text="[演示](https://example.org/demo)" />);
+    expect(html).toContain("预览网页");
+    expect(html).not.toContain("<iframe");
+  });
+
+  it("keeps a partial HTML block inert while tokens arrive", () => {
+    const html = renderToStaticMarkup(<ConversationMarkdown text={'```html\n<button>计数'} streaming />);
+    expect(html).not.toContain("运行网页");
   });
 });

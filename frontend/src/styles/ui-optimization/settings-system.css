@@ -420,3 +420,6 @@
 .settings-node-editor-compact .u2-disclosure > summary {
   min-height: 24px;
 }
+
+.settings-search-row { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; max-width: 560px; }
+.settings-overview-entry small { display: block; margin-top: 3px; color: var(--text-secondary); font-size: 13px; font-weight: 400; }

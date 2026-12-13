@@ -1,6 +1,7 @@
 import type { ToolCallRecord } from "../../types";
 import ToolCallCard from "./ToolCallCard";
 import { formatToolActivity } from "./toolDisplay";
+import { wechatOutcome } from "../../features/software/wechatAction";
 
 interface AgentProgressCardProps {
   toolCalls: ToolCallRecord[];
@@ -12,7 +13,8 @@ export default function AgentProgressCard({
   if (toolCalls.length === 0) return null;
   const pending = toolCalls.find((call) => call.approvalStatus === "pending" || call.status === "blocked");
   const running = [...toolCalls].reverse().find((call) => call.status === "running");
-  const label = pending ? "等待你的确认" : running ? formatToolActivity(running.name, running.args) : "执行记录";
+  const last = wechatOutcome(toolCalls[toolCalls.length - 1]);
+  const label = pending ? "等待你的确认" : running ? formatToolActivity(running.name, running.args) : last?.title ?? "执行记录";
 
   return (
     <details

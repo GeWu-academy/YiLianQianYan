@@ -9,6 +9,7 @@ export type MemoryGraphMode = "network" | "relations" | "people" | "event" | "pr
 export type GraphNodeKind = "category" | "memory" | "person" | "conversation" | "event" | "project" | "concept" | "preference" | "knowledge" | "document";
 export type GraphNode = {
   id: string; label: string; kind: GraphNodeKind; href?: string; recordId?: string; status?: string;
+  sourceGroup?: string; sourceTitle?: string; savedAt?: number; participants?: string;
   preview?: string; caption?: string; changes?: number; revision?: number; category?: string; pending?: boolean;
 };
 export type GraphEvidence = { type: "memory"; id: string; time: number }
@@ -70,7 +71,7 @@ export function buildMemoryGraph(memories: readonly MemoryRecord[], mode: Memory
   return { nodes, edges, overview: [...overview] };
 }
 
-export function projectMemoryGraph(snapshot: MemoryGraphSnapshot, mode: MemoryGraphMode, showPending = false): MemoryGraph {
+export function projectMemoryGraph(snapshot: MemoryGraphSnapshot, mode: MemoryGraphMode, showPending = false, conversationNames:ReadonlyMap<string,string>=new Map()): MemoryGraph {
   const records = snapshot.memories.filter(memory =>
     showPending || readMemoryRelationship(memory)?.certainty !== "inferred");
   if (mode !== "network") {
@@ -104,6 +105,16 @@ export function projectMemoryGraph(snapshot: MemoryGraphSnapshot, mode: MemoryGr
     node.preview = split ? truncateMemoryContent(split[2].trim().replace(/\s+/g, " "), 96) : undefined;
     node.caption = getMemoryCategoryPresentation(memory.category).label;
     node.category = memory.category;
+    const relationship=readMemoryRelationship(memory);
+    node.participants=relationship ? `${relationship.subject} · ${relationship.label} · ${relationship.object}` : undefined;
+    node.savedAt=memory.created_at;
+    node.sourceGroup=memory.source_conversation_id && !memory.source_removed ? `conversation:${memory.source_conversation_id}` : `origin:${memory.source_removed?"removed":memory.source}`;
+    node.sourceTitle=memory.source_removed?"已移除来源":memory.source_conversation_id ? conversationNames.get(memory.source_conversation_id)??"来源对话" :
+      memory.source==="manual"?"手动记录":memory.source==="auto"?"自动提取":"其他来源";
+    const group=base.nodes.get(node.sourceGroup);
+    if(group){group.label=node.sourceTitle;group.caption="来源对话";}
+    else base.nodes.set(node.sourceGroup,{id:node.sourceGroup,label:node.sourceTitle,kind:"category",caption:"来源"});
+
     const effective = snapshot.current_version_ids?.[memory.id];
     const version = snapshot.histories[memory.id]?.find(item => item.version_id === effective);
     node.changes = version?.layer;

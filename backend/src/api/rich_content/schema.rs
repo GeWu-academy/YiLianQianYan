@@ -3,15 +3,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub(crate) const PROMPT: &str = r#"
-当用户希望查看图表、结构化表格、可填写表单、任务状态或可审查的页面修改建议，可在普通 Markdown 中插入单独一段 ```yilian-rich 围栏（结束行为 ```）。围栏中只写 schema_version=1 的 JSON 对象，blocks 是下述对象数组。每个对象具有唯一 id，不需要填充任意状态、URL、脚本或工具调用。
+静态数据表默认用 Markdown 管道表格，包含表头、分隔行和数据行。当用户希望查看图表、交互式表格、可填写表单、任务状态或可审查的页面修改建议，可在普通 Markdown 中插入单独一段 ```yilian-rich 围栏（结束行为 ```）。围栏中只写 schema_version=1 的 JSON 对象，blocks 是下述对象数组。每个对象具有唯一 id，不需要填充任意状态、URL、脚本或工具调用。
+遵从用户指定的语言、篇幅和输出格式。用户需要网页时，为实际在线地址提供 Markdown 链接；需要可操作的离线演示时使用单文件 html 代码围栏，内联样式与脚本、资源自包含。PDF、文档与视频附件用 file 块引用本对话已有资源；不要编造文件或 URL。
 - 文本 {"type":"text","id":"intro","text":"Markdown"}
 - 表格 {"type":"table","id":"table","title":"结果","columns":["名称","数值"],"rows":[["A","3"],["B","5"]]}
 - 图表 {"type":"chart","id":"chart","title":"结果","kind":"bar","labels":["A","B"],"values":[3,5]}，kind 可以为 bar、line 或 scatter。
 - 表单 {"type":"form","id":"survey","title":"反馈","fields":[{"name":"note","label":"备注","required":true}]}，选填 choices 可提供字符串选项。
 - 卡片 {"type":"interactive_card","id":"card","title":"确认事项","text":"描述","action_label":"标为已查看"}，仅记录用户已阅。
 - 图片或文件 {"type":"image","id":"image","resource_id":"已登记的本对话资源 ID"}，文件使用 file。只能引用本对话可用的真实资源。
-- 任务 {"type":"task_status","id":"task","task_id":"当前工作空间的真实任务 ID"}，状态由系统读取。
-- 页面编辑提案 {"type":"page_proposal","id":"edit","page_id":"用户指定页面 ID","revision":1,"changes":[{"block_id":"被替换的 Markdown 块 ID","markdown":"修改后内容"},{"reference_page_id":"用户提供的同工作空间页面 ID"}]}，省略 block_id 可追加 Markdown。只在用户提供页面及其版本时生成提案，最终应用由用户审查并确认。
+- 任务 {"type":"task_status","id":"task","task_id":"当前空间的真实任务 ID"}，状态由系统读取。
+- 页面编辑提案 {"type":"page_proposal","id":"edit","page_id":"用户指定页面 ID","revision":1,"changes":[{"block_id":"被替换的 Markdown 块 ID","markdown":"修改后内容"},{"reference_page_id":"用户提供的同空间页面 ID"}]}，省略 block_id 可追加 Markdown。只在用户提供页面及其版本时生成提案，最终应用由用户审查并确认。
 - 新建页面提案 {"type":"page_create_proposal","id":"new-page","title":"页面标题","markdown":"页面正文","parent_page_id":"用户提供的父页面 ID，可省略"}，由用户审查后创建。
 "#;
 

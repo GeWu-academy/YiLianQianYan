@@ -57,6 +57,7 @@ pub(crate) struct MonitorStatus {
     state: &'static str,
     notification_state: &'static str,
     content_state: &'static str,
+    checked_at: Option<i64>,
     latest: Option<Alert>,
     latest_lifecycle: Option<Alert>,
     latest_notification: Option<Alert>,
@@ -69,6 +70,35 @@ pub(super) struct MonitorEntry {
 }
 
 impl SoftwareRuntime {
+    pub(super) fn end_session_monitor(&self, session_id: &str) {
+        self.monitors.lock().retain(|_, entry| {
+            if entry.status.session_id != session_id {
+                return true;
+            }
+            entry.cancel.cancel();
+            false
+        });
+    }
+
+    // Called by software_sessions after its existing conversation and permission filter.
+    // Never expose raw UI data, notifications or generated explanations through discovery.
+    pub(crate) fn supervision_status(&self, session: &Session) -> serde_json::Value {
+        let entries = self.monitors.lock();
+        let Some(status) = entries
+            .get(&session.registration_id)
+            .map(|entry| &entry.status)
+            .filter(|status| {
+                status.session_id == session.id && status.target == session.window.identity
+            })
+        else {
+            return json!({"enabled":false});
+        };
+        json!({"enabled":true, "state":status.state, "controls":status.content_state,
+            "notifications":status.notification_state, "checked_at":status.checked_at,
+            "last_event":status.latest.as_ref().map(|alert| json!({"id":alert.id,
+                "kind":alert.kind,"observed_at":alert.observed_at}))})
+    }
+
     pub(crate) fn monitor_statuses(&self) -> Vec<MonitorStatus> {
         self.monitors
             .lock()
@@ -179,6 +209,7 @@ pub(crate) fn set_enabled(
                 state: "watching",
                 notification_state: "checking",
                 content_state: "checking",
+                checked_at: None,
                 latest: None,
                 latest_lifecycle: None,
                 latest_notification: None,
@@ -432,6 +463,7 @@ async fn watch(
                 break;
             };
             entry.status.state = status;
+            entry.status.checked_at = Some(chrono::Utc::now().timestamp_millis());
             entry.status.target = target.clone();
             if let Some(state) = notification_state {
                 entry.status.notification_state = state;

@@ -35,13 +35,13 @@ export function readWorkspaceFile(workspaceId: string, path: string) {
 export async function getWorkspaceFilePreview(workspaceId: string, path: string, signal?: AbortSignal): Promise<ResourcePreview> {
   const query = new URLSearchParams({ path });
   const response = await fetch(`${API_BASE}/api/workspaces/${encodeURIComponent(workspaceId)}/file/preview?${query}`, { headers: controlSessionHeaders(), signal });
-  if (!response.ok) throw new Error("工作空间文件预览暂不可用，请重试");
+  if (!response.ok) throw new Error("空间文件预览暂不可用，请重试");
   return response.json() as Promise<ResourcePreview>;
 }
 
 export async function getWorkspaceFileContent(workspaceId: string, path: string, signal?: AbortSignal): Promise<Blob> {
   const query = new URLSearchParams({ path });
   const response = await fetch(`${API_BASE}/api/workspaces/${encodeURIComponent(workspaceId)}/file/content?${query}`, { headers: controlSessionHeaders(), signal });
-  if (!response.ok) throw new Error("工作空间文件内容暂不可用，请重试");
+  if (!response.ok) throw new Error("空间文件内容暂不可用，请重试");
   return response.blob();
 }

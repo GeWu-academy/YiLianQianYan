@@ -13,7 +13,7 @@ const detail: TaskGraphDetail = {
   nodes: [{
     id: "collect", kind: "work", title: "提取材料", status: "succeeded",
     state: { status: "succeeded", attempts: 1, result_summary: "已提取三份材料", error: null, started_at: 1, finished_at: 2, updated_at: 2 },
-    executor_ref: "capability://collect", instruction_summary: "读取工作空间的材料", acceptance_criteria: [],
+    executor_ref: "capability://collect", instruction_summary: "读取空间的材料", acceptance_criteria: [],
     resources: [], validation: { status: "accepted", issues: [] }, result_summary: "已提取三份材料",
   }],
   edges: [], revisions: [], checkpoints: [],

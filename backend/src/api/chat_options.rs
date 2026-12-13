@@ -13,6 +13,9 @@ pub struct ChatRequestOptions {
     pub workspace_mode: Option<crate::db::conversation_modes::WorkspaceMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
+    /// Saved with the resolved agent to distinguish a pinned choice from automatic routing.
+    #[serde(default)]
+    pub user_selected_agent: bool,
     #[serde(default)]
     pub model_profile_id: Option<String>,
     #[serde(default)]
@@ -179,6 +182,7 @@ mod tests {
         let options = ChatRequestOptions {
             workspace_mode: None,
             agent_id: None,
+            user_selected_agent: false,
             model_profile_id: Some("chosen-profile".into()),
             thinking_mode: ThinkingMode::Thinking,
         };

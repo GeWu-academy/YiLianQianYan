@@ -25,6 +25,7 @@ fn bad(message: String) -> (StatusCode, Json<Value>) {
 
 pub fn router() -> Router<Arc<AppServer>> {
     Router::new()
+        .route("/api/conversations/history", get(history))
         .route("/api/message-canvas", get(overview))
         .route("/api/message-canvas/layout", put(overview_layout))
         .route("/api/message-canvas/branches", post(overview_branch))
@@ -40,6 +41,18 @@ pub fn router() -> Router<Arc<AppServer>> {
         )
         .route("/api/connectors/:canvas/messages/:root/layout", put(layout))
         .route("/api/connectors/:canvas/messages/:root/turns", post(turn))
+}
+
+async fn history(State(server): State<Arc<AppServer>>) -> ApiResult<Json<Value>> {
+    let origins = server.db.conversation_origins().map_err(bad)?;
+    let mut rows = server.db.chat_history_summaries().map_err(bad)?;
+    for row in &mut rows {
+        row["origin"] = origins
+            .get(row["id"].as_str().unwrap_or_default())
+            .cloned()
+            .unwrap_or_else(|| json!({"kind": "desktop"}));
+    }
+    Ok(Json(json!({ "conversations": rows })))
 }
 
 async fn overview(State(server): State<Arc<AppServer>>) -> ApiResult<Json<Value>> {

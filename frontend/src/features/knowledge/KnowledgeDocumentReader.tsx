@@ -46,13 +46,13 @@ export default function KnowledgeDocumentReader({ detail, anchor }: { detail: Kn
         { id: "document", label: <><FileText size={15} />全文</>, panelId: false },
         { id: "chunks", label: <><Layers3 size={15} />切片</>, panelId: false },
       ]} />
-      <span className="knowledge-library-hint">{detail.document.char_count.toLocaleString()} 字符 · {detail.document.chunk_count} 个切片</span>
+      <span className="knowledge-library-hint">{detail.document.char_count.toLocaleString()} 字符 · {detail.document.chunk_count} 个切片 · 正文版本 {detail.version.slice(0, 12)}</span>
     </div>
     <div ref={readingPane}>
     {view === "document" ? <>
       {detail.memberships.map(membership => <p className="knowledge-document-folders" key={`${membership.collection_id}:${membership.relative_path}`}>{membership.collection_name} · {membership.relative_path}</p>)}
       {currentAnchor && <p className="knowledge-library-hint" role="status">
-        {anchored ? `已定位原文第 ${currentAnchor.start_char + 1}–${currentAnchor.end_char} 个字符` : "引用所对应的正文版本或位置已失效。下方显示当前正文。"}
+        {anchored ? `已定位原文第 ${currentAnchor.start_char + 1}–${currentAnchor.end_char} 个字符 · 引用版本 ${currentAnchor.version.slice(0, 12)}` : `引用版本 ${currentAnchor.version.slice(0, 12)} 的正文或位置已失效。下方显示当前版本。`}
       </p>}
       <pre className="knowledge-document-text" aria-label="知识文档全文">{anchored
         ? <>{anchored.before}<mark className="knowledge-source-highlight" ref={highlight}>{anchored.excerpt}</mark>{anchored.after}</>

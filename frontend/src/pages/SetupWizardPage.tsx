@@ -17,7 +17,7 @@ const titles = [
   "你希望怎样交流",
   "权限与记忆",
   "设备与模型",
-  "外观与工作空间",
+  "外观与空间",
   "确认个人设置",
 ];
 const identity = {
@@ -245,7 +245,7 @@ export default function SetupWizardPage() {
                 <fieldset className="profile-step" disabled={busy || setup.stage !== null}>
                   {step === 0 && (
                     <p>
-                      资料、对话和工作空间保存在当前账号的本地数据库。使用外部模型时，会将本轮对话和所选上下文发送给服务商。你可以跳过个人资料，也可以随时在设置中回来修改。
+                      资料、对话和空间保存在当前账号的本地数据库。使用外部模型时，会将本轮对话和所选上下文发送给服务商。你可以跳过个人资料，也可以随时在设置中回来修改。
                     </p>
                   )}
                   {(step === 1 || step === 2) &&
@@ -310,7 +310,7 @@ export default function SetupWizardPage() {
                         </select>
                       </label>
                       <label>
-                        默认工作空间
+                        默认空间
                         <select
                           value={workspace}
                           onChange={(e) => {
@@ -318,7 +318,7 @@ export default function SetupWizardPage() {
                             setWorkspace(e.target.value);
                           }}
                         >
-                          <option value="">保留当前工作空间</option>
+                          <option value="">保留当前空间</option>
                           {workspaces.map((w) => (
                             <option key={w.id} value={w.id}>
                               {w.name}

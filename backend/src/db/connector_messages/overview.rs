@@ -87,6 +87,26 @@ impl Database {
         self.apply_product_migration(&BRANCH_SCHEMA)
     }
 
+    pub fn chat_history_summaries(&self) -> Result<Vec<serde_json::Value>, String> {
+        let conn = self.conn();
+        let mut query = conn.prepare(
+            "WITH parents AS (
+               SELECT b.conversation_id AS child, m.conversation_id AS parent FROM message_canvas_branches b JOIN messages m ON m.id=b.parent_node_id
+               UNION ALL
+               SELECT b.conversation_id, m.conversation_id FROM connector_message_runs b JOIN messages m ON m.id=b.parent_node_id
+                 WHERE b.conversation_id<>b.root_conversation_id AND NOT EXISTS (SELECT 1 FROM message_canvas_branches p WHERE p.conversation_id=b.conversation_id)
+             )
+             SELECT c.id,c.title,c.run_status,c.created_at,c.updated_at,parents.parent
+               FROM conversations c LEFT JOIN parents ON parents.child=c.id ORDER BY c.created_at,c.id"
+        ).map_err(err)?;
+        let rows = query.query_map([], |row| Ok(serde_json::json!({
+            "id":row.get::<_,String>(0)?, "title":row.get::<_,String>(1)?,
+            "status":row.get::<_,String>(2)?, "created_at":row.get::<_,i64>(3)?,
+            "updated_at":row.get::<_,i64>(4)?, "parent_conversation_id":row.get::<_,Option<String>>(5)?
+        }))).map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
     /// Opening the canvas does not create graphs, conversations, or agent bindings.
     pub fn message_canvas_overview(&self) -> Result<MessageCanvasOverview, String> {
         let conn = self.conn();

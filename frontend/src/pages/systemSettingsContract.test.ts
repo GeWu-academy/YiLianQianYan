@@ -14,7 +14,8 @@ import skillPathSettingsSource from "../features/settings/sections/SkillPathSett
 import voiceSettingsSource from "../features/settings/sections/VoiceSettings.tsx?raw";
 import modelManagerSource from "../features/llm/ModelManagerPanel.tsx?raw";
 import moduleSetupSource from "../components/system/ModuleSetup.tsx?raw";
-import firstRunSource from "../features/setup/FirstRunSetup.tsx?raw";
+import workspaceSurfaceSource from "../surfaces/workspace/WorkspaceSurface.tsx?raw";
+import { searchDesktopApps } from "../components/layout/desktopApps";
 import quickFormSource from "../features/setup/QuickModelForm.tsx?raw";
 import appShellSource from "../components/layout/AppShell.tsx?raw";
 import setupWizardSource from "./SetupWizardPage.tsx?raw";
@@ -147,9 +148,11 @@ describe("Settings contract", () => {
     expect(modelManagerSource).toContain("clear_api_key: true");
   });
 
-  it("routes first-run setup to one guided wizard without requiring voice", () => {
-    expect(appShellSource).toContain("<FirstRunSetup><Outlet /></FirstRunSetup>");
-    expect(firstRunSource).toContain('<Navigate to="/setup" replace />');
+  it("starts on the desktop and keeps the optional setup wizard discoverable", () => {
+    expect(workspaceSurfaceSource).toMatch(/<Route index element=\{<Navigate to="\/desktop" replace/);
+    expect(workspaceSurfaceSource).toContain('path="setup"');
+    expect(appShellSource).not.toContain("FirstRunSetup");
+    expect(searchDesktopApps("首次使用").map(app => app.to)).toContain("/setup");
     expect(moduleSetupSource).not.toContain('navigate("/setup")');
     expect(setupWizardSource).toContain("连接你的第一个模型");
     expect(quickFormSource).toContain("保存并测试连接");

@@ -196,6 +196,12 @@ pub(super) fn apply_remote_entity(
             }
         }
         "memory" => {
+            // Older peers synced imported document chunks with the memory entity type.
+            if json_text(&payload, "category") == Some("knowledge")
+                && json_text(&payload, "source") == Some("document")
+            {
+                return Ok(());
+            }
             let content = json_text(&payload, "content").ok_or_else(|| {
                 rusqlite::Error::InvalidParameterName("missing required content in memory".into())
             })?;

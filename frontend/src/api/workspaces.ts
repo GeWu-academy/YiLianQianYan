@@ -7,6 +7,15 @@
 import { requestResult } from "../core/api/http";
 import type { ApiResult } from "../core/api/http";
 
+export const SPACE_CATEGORIES = {
+  project: "项目",
+  documents: "文档",
+  learning: "学习",
+  personal: "个人",
+} as const;
+export type SpaceCategory = keyof typeof SPACE_CATEGORIES;
+export const spaceCategoryOptions = Object.entries(SPACE_CATEGORIES).map(([value, label]) => ({ value, label }));
+
 export type WorkspaceStatus = "active" | "archived";
 export const WORKSPACE_PROJECT_STAGES = {
   planning: "规划中",
@@ -32,6 +41,7 @@ export interface Workspace {
   updated_at: number;
   active_tasks?: number;
   is_default?: boolean;
+  category?: SpaceCategory;
   project?: WorkspaceProject;
 }
 
@@ -44,6 +54,7 @@ export async function createWorkspace(data: {
   name: string;
   description?: string;
   root_path?: string;
+  category?: SpaceCategory;
   project?: WorkspaceProject;
 }) {
   return requestResult<Workspace>("POST", "/api/workspaces", data);
@@ -55,7 +66,7 @@ export async function getWorkspace(id: string) {
 
 export async function updateWorkspace(
   id: string,
-  data: { name?: string; description?: string; root_path?: string; project?: WorkspaceProject }
+  data: { name?: string; description?: string; root_path?: string; project?: WorkspaceProject; category?: SpaceCategory }
 ) {
   return requestResult<Workspace>("PUT", `/api/workspaces/${id}`, data);
 }

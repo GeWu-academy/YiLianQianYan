@@ -26,7 +26,16 @@
 
 .memory-space-controls { top: 0; }
 .memory-network-camera-toolbar { flex: 1 1 570px; min-width: 0; }
-.memory-chronicle .memory-space-controls.is-docked { position: static; background: none; padding: 0; min-height: 32px; }
+.memory-chronicle .memory-space-controls.is-docked {
+  position: static;
+  background: none;
+  padding: 0;
+  min-height: 32px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.memory-space-controls.is-docked > span { display: none; }
+.memory-space-controls.is-docked > div { flex: none; flex-wrap: nowrap; }
 .memory-space-caption { bottom: 0; pointer-events: none; }
 .memory-space-workspace:not([data-space-phase="active"]) .memory-space-controls { pointer-events: none; }
 
@@ -103,3 +112,6 @@
 @container (max-width: 600px) {
   .memory-space-controls, .memory-space-caption { gap: 3px 6px; padding-inline: 6px; }
 }
+
+
+.memory-space-version-range { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }

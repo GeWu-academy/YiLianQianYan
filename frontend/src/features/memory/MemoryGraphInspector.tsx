@@ -50,7 +50,7 @@ export function MemoryGraphInspector({ memory, head, history, graph, onBack, onO
   const node = graph.nodes.get(id);
   const edges = graph.edges.filter(edge => edge.source === id || edge.target === id);
   const category = getMemoryCategoryPresentation(memory.category).label;
-  const scope = head?.scope === "profile" ? "当前档案" : head?.scope.startsWith("workspace:") ? "工作空间" : head?.scope.startsWith("conversation:") ? "来源对话" : "范围未记录";
+  const scope = head?.scope === "profile" ? "当前档案" : head?.scope.startsWith("workspace:") ? "空间" : head?.scope.startsWith("conversation:") ? "来源对话" : "范围未记录";
   return <aside className="memory-graph-inspector" aria-label="选中记忆详情">
     <div className="memory-inspector-heading">
       <strong>{node?.label ?? memory.content}</strong>
@@ -62,6 +62,12 @@ export function MemoryGraphInspector({ memory, head, history, graph, onBack, onO
       {tab === "current" && <>
         <div className="memory-inspector-badges"><Badge>{category}</Badge><Badge>{head ? "当前有效" : "无当前有效版本"}</Badge><Badge>{scope}</Badge></div>
         <p>{head?.content ?? memory.content}</p>
+        <small>{node?.sourceTitle} · {formatMemoryTime(head?.recorded_at ?? memory.updated_at)}</small>
+        {node?.participants && <p>{node.participants}</p>}
+        {edges.some(edge=>edge.kind==="correspondence")&&<div className="memory-inspector-context">
+          {edges.filter(edge=>edge.kind==="correspondence").slice(0,3).map(edge=><button key={edge.id} type="button" onClick={()=>onEvidence(edge)}>
+            {edge.label} · 查看依据</button>)}
+        </div>}
         <VersionOrRecordSource memory={memory} version={head} />
       </>}
       {tab === "history" && (history.length ? <ol>

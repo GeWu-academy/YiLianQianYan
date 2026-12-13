@@ -3,8 +3,10 @@ import presets from "../canvas/settingPresets.json";
 
 export const settingLabels = new Map(presets.map(({ id, label }) => [id, label]));
 export const workspaceServicesSection = "workspace-services";
-settingLabels.set(workspaceServicesSection, "工作空间模型覆盖");
+settingLabels.set(workspaceServicesSection, "空间模型");
 settingLabels.set("resource-policy","运行资源");
+
+settingLabels.set("learning-review", "任务自优化");
 
 const sectionAliases = new Map([
   ["permission", "permissions"],

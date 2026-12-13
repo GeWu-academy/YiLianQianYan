@@ -307,12 +307,36 @@ async fn open(State(s): State<Server>, Json(body): Json<Open>) -> Result<Json<De
                     Kind::Workspace => format!("/workspaces/{encoded}"),
                     Kind::Conversation => format!("/chat/{encoded}"),
                     Kind::Approval => format!("/system?card=approvals&approval={encoded}"),
-                    Kind::Clock | Kind::Application | Kind::Game => return Err(Error::Missing),
+                    Kind::Clock | Kind::Grid | Kind::Application | Kind::Game | Kind::Folder => {
+                        return Err(Error::Missing)
+                    }
                 }
             }
             _ => return Err(Error::Missing),
         };
         Ok(Json(Destination { scope, route }))
+    })
+}
+
+async fn folder(
+    State(s): State<Server>,
+    Path(id): Path<String>,
+    Query(q): Query<ScopeQuery>,
+) -> Result<Json<Vec<Choice>>, Error> {
+    in_profile(&s, q.scope.as_deref(), |_| {
+        let conn = s.db.conn();
+        if !catalog::exists(&conn, Kind::Folder, &id, &[])? {
+            return Err(Error::Missing);
+        }
+        let mut query = conn.prepare("SELECT id,title,target_kind FROM desktop_virtual_references WHERE folder_id=?1 ORDER BY position,id")?;
+        let rows = query.query_map([id], |row| {
+            Ok(Choice {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                status: row.get(2)?,
+            })
+        })?;
+        Ok(Json(rows.collect::<Result<Vec<_>, _>>()?))
     })
 }
 
@@ -368,5 +392,6 @@ pub(crate) fn router() -> Router<Server> {
         )
         .route("/api/desktop/workbench/templates/:id", get(template))
         .route("/api/desktop/workbench/open", post(open))
+        .route("/api/desktop/workbench/folders/:id", get(folder))
         .route("/api/desktop/workbench/cover/:id", get(cover))
 }

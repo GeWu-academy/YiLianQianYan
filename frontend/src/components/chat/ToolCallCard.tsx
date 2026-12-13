@@ -15,6 +15,7 @@ import {
   Keyboard,
   ListTodo,
   LoaderCircle,
+  MessageSquareText,
   MousePointer,
   Pencil,
   Search,
@@ -23,6 +24,8 @@ import {
 } from "lucide-react";
 import type { ToolCallRecord } from "../../types";
 import { presentExecutionError } from "./errorDisplay";
+import { wechatDraft, wechatOutcome, wechatSend } from "../../features/software/wechatAction";
+import { softwareAccessIssue } from "../../features/software/softwareAccess";
 import {
   formatElapsed,
   formatToolActivity,
@@ -47,6 +50,8 @@ interface ToolCallCardProps {
 }
 
 const TOOL_ICONS: Record<string, React.ReactNode> = {
+  [wechatSend]: <MessageSquareText className="h-4 w-4" />,
+  [wechatDraft]: <Pencil className="h-4 w-4" />,
   bash: <Terminal className="h-4 w-4" />,
   powershell: <Terminal className="h-4 w-4" />,
   read_file: <FileText className="h-4 w-4" />,
@@ -145,6 +150,10 @@ export default function ToolCallCard({
   const label = formatToolDisplayName(name);
   const isBlocked = status === "blocked" || approvalStatus === "pending";
   const effectiveStatus = isBlocked ? "blocked" : status;
+  const outcome = wechatOutcome({name, result, status, approvalStatus, verificationStatus, args});
+  const accessIssue = effectiveStatus === "error" && result ? softwareAccessIssue(name, args, result) : undefined;
+  const uncertain = outcome?.state === "unconfirmed";
+  const visualStatus = uncertain ? "blocked" : effectiveStatus;
   const technicalArgs = formatValue(args);
   const elapsed =
     startedAt !== undefined && finishedAt !== undefined
@@ -166,11 +175,12 @@ export default function ToolCallCard({
   return (
     <article
       className={
-        "conversation-tool-card tool-card-status-" + effectiveStatus +
+        "conversation-tool-card tool-card-status-" + visualStatus +
         " overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--surface-solid)] " +
         (compact ? "tool-card-compact !mb-0 !rounded-none !border-0 !bg-transparent !shadow-none" : "mb-3")
       }
-      data-status={verificationStatus === "failed" ? "failed" : effectiveStatus}
+      data-status={uncertain ? "unconfirmed" : verificationStatus === "failed" ? "failed" : effectiveStatus}
+      data-wechat-outcome={outcome?.state}
     >
       <button
         type="button"
@@ -183,17 +193,17 @@ export default function ToolCallCard({
         {!compact && <span className="tool-card-icon-well shrink-0">
           {TOOL_ICONS[name] || <Terminal className="h-4 w-4" />}
         </span>}
-        <span className={"tool-card-status-icon mt-0.5 shrink-0 " + statusTone(effectiveStatus, verificationStatus)}>
-          {statusIcon(effectiveStatus, verificationStatus)}
+        <span className={"tool-card-status-icon mt-0.5 shrink-0 " + (uncertain ? statusTone("blocked") : statusTone(effectiveStatus, verificationStatus))}>
+          {uncertain ? statusIcon("blocked") : statusIcon(effectiveStatus, verificationStatus)}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={(compact ? "text-xs font-normal" : "text-sm font-medium") + " text-[var(--text-primary)]"}>
-              {effectiveStatus === "error" ? formatToolStatus(effectiveStatus) : verificationStatus === "failed" ? "验证失败" : formatToolStatus(effectiveStatus)}
+              {outcome?.title ?? (effectiveStatus === "error" ? formatToolStatus(effectiveStatus) : verificationStatus === "failed" ? "验证失败" : formatToolStatus(effectiveStatus))}
             </span>
-            <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            {(!outcome || outcome.state === "waiting" || outcome.state === "running") && <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
               {label}
-            </span>
+            </span>}
             {(riskLevel === "high" || riskLevel === "critical") && (
               <ShieldAlert
                 className="h-3.5 w-3.5 text-[var(--accent-gold)]"
@@ -201,8 +211,11 @@ export default function ToolCallCard({
               />
             )}
           </span>
-          <span className={"tool-card-summary block text-xs text-[var(--text-secondary)] " + (errorPresentation ? "tool-card-error-summary " : "truncate ") + (compact ? "mt-0.5" : "mt-1")}>
-            {errorPresentation ? errorPresentation.message : verificationStatus === "failed"
+          <span className={"tool-card-summary block text-xs text-[var(--text-secondary)] " + (outcome ? "whitespace-normal [overflow-wrap:anywhere] " : errorPresentation ? "tool-card-error-summary " : "truncate ") + (compact ? "mt-0.5" : "mt-1")}>
+            {accessIssue ? accessIssue.message : outcome ? <>
+              {name === wechatSend && typeof args.recipient === "string" && <bdi className="block">收件人　{args.recipient}</bdi>}
+              {outcome.description}
+            </> : errorPresentation ? errorPresentation.message : verificationStatus === "failed"
               ? verificationReason
                 ? `验证失败：${verificationReason}`
                 : "操作执行完毕，但结果未能通过验证"
@@ -225,6 +238,7 @@ export default function ToolCallCard({
         </span>
       </button>
 
+      {accessIssue && <div className="tool-card-guidance"><Link to="/software" state={{softwareAccess:accessIssue.request}}><Cog className="h-3.5 w-3.5"/>查看软件许可</Link></div>}
       {errorPresentation?.action && <div className="tool-card-guidance"><Link to={errorPresentation.action.href}><Cog className="h-3.5 w-3.5"/>{errorPresentation.action.label}</Link></div>}
 
       {expanded && (

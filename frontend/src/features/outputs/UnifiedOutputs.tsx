@@ -23,7 +23,7 @@ export default function UnifiedOutputs({ workspaceId, limit = 50, embeddedPrevie
     return () => { active = false; };
   }, [workspaceId, limit, revision]);
   if (selected && embeddedPreview) return <section className="min-w-0" aria-label="统一成果预览"><Button variant="secondary" size="sm" onClick={() => setSelected(null)}><ArrowLeft size={14} />返回成果列表</Button><OutputPreviewContent key={`${selected.kind}:${selected.id}:${selected.source.id}`} output={selected} workspaceId={workspaceId} onClose={() => setSelected(null)} /></section>;
-  return <section className="workspace-artifacts min-w-0" aria-label={workspaceId ? "工作空间统一成果" : "统一成果列表"}>
+  return <section className="workspace-artifacts min-w-0" aria-label={workspaceId ? "空间统一成果" : "统一成果列表"}>
     <div className="workspace-section-heading"><h2>{title ?? (workspaceId ? "空间成果" : "全部成果")}</h2><Button variant="ghost" size="sm" iconOnly aria-label="刷新成果" title="刷新成果" onClick={() => setRevision(value => value + 1)}><RefreshCw size={15} /></Button></div>
     <p className="mb-3 text-xs text-[var(--text-secondary)]">汇总任务、对话和个人助手的真实成果。来源记录、文件是否写入与交付核验分别保留；预览时重新检查当前权限和文件。</p>
     {error && <ErrorState title="成果列表读取失败" description={`${error}${outputs ? "；保留上次结果，可能不是最新状态。" : ""}`} onRetry={() => setRevision(value => value + 1)} />}

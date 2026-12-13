@@ -45,7 +45,7 @@ fn reset_default_on(conn: &rusqlite::Connection, root: &str) -> Result<String, S
         let path = std::path::absolute(root).map_err(|error| error.to_string())?;
         let workspace = Workspace::new(
             WorkspaceId::generate(),
-            "默认工作空间".into(),
+            "默认空间".into(),
             String::new(),
             Some(path.to_string_lossy().into_owned()),
             chrono::Utc::now().timestamp_millis(),
@@ -110,7 +110,7 @@ impl Database {
     ) -> Result<Option<Workspace>, String> {
         self.conn()
             .query_row(
-                "SELECT id, name, description, root_path, status, created_at, updated_at, project_json
+                "SELECT id, name, description, root_path, status, created_at, updated_at, project_json, category
                  FROM workspaces WHERE id=?1",
                 [id.as_str()],
                 map_workspace_row,
@@ -123,7 +123,7 @@ impl Database {
         let conn = self.conn();
         let mut stmt = conn
             .prepare(
-                "SELECT id, name, description, root_path, status, created_at, updated_at, project_json
+                "SELECT id, name, description, root_path, status, created_at, updated_at, project_json, category
                  FROM workspaces WHERE status!='deleted' ORDER BY updated_at DESC, id DESC",
             )
             .map_err(|error| error.to_string())?;
@@ -135,13 +135,22 @@ impl Database {
     }
 
     pub fn update_workspace(&self, workspace: &Workspace) -> Result<(), String> {
-        self.update_workspace_with_project(workspace, false)
+        self.update_workspace_metadata(workspace, false, None)
     }
 
     pub fn update_workspace_with_project(
         &self,
         workspace: &Workspace,
         update_project: bool,
+    ) -> Result<(), String> {
+        self.update_workspace_metadata(workspace, update_project, None)
+    }
+
+    pub fn update_workspace_metadata(
+        &self,
+        workspace: &Workspace,
+        update_project: bool,
+        category: Option<crate::workspace::SpaceCategory>,
     ) -> Result<(), String> {
         let conn = self.conn();
         let project = update_project
@@ -150,7 +159,7 @@ impl Database {
             .map_err(|error| error.to_string())?;
         conn.execute(
             "UPDATE workspaces SET name=?2, description=?3, root_path=?4, updated_at=?5,
-                 project_json=COALESCE(?6, project_json)
+                 project_json=COALESCE(?6, project_json), category=COALESCE(?7, category)
              WHERE id=?1 AND status!='deleted'",
             rusqlite::params![
                 workspace.id.as_str(),
@@ -159,6 +168,7 @@ impl Database {
                 workspace.root_path,
                 workspace.updated_at,
                 project,
+                category.map(|value| value.as_str()),
             ],
         )
         .map_err(|error| error.to_string())?;
@@ -228,11 +238,11 @@ impl Database {
 fn insert_workspace(conn: &rusqlite::Connection, workspace: &Workspace) -> Result<(), String> {
     let project = serde_json::to_string(&workspace.project).map_err(|error| error.to_string())?;
     conn.execute(
-        "INSERT INTO workspaces (id, name, description, root_path, status, created_at, updated_at, project_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO workspaces (id, name, description, root_path, status, created_at, updated_at, project_json, category)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         rusqlite::params![
             workspace.id.as_str(), workspace.name, workspace.description, workspace.root_path,
-            workspace.status.to_string(), workspace.created_at, workspace.updated_at, project,
+            workspace.status.to_string(), workspace.created_at, workspace.updated_at, project, workspace.category.as_str(),
         ],
     )
     .map_err(|error| error.to_string())?;
@@ -265,6 +275,15 @@ fn map_workspace_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Workspace> {
         description: row.get(2)?,
         root_path: row.get(3)?,
         status,
+        category: serde_json::from_value(serde_json::Value::String(row.get(8)?)).map_err(
+            |error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    8,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            },
+        )?,
         project: serde_json::from_str(&row.get::<_, String>(7)?).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
                 7,

@@ -3,19 +3,15 @@ import workspaceSurfaceSource from "../surfaces/workspace/WorkspaceSurface.tsx?r
 import skillsSource from "./SkillsPage.tsx?raw";
 import agentsSource from "./AgentsPage.tsx?raw";
 import capabilitiesSource from "../features/capabilities/CapabilityRegistry.tsx?raw";
-// @ts-expect-error -- Node file access is test-only and not bundled.
-import { readFileSync } from "node:fs";
-
-const desktopWorkspaceStyles = readFileSync(new URL("../styles/desktop-workspace.css", import.meta.url), "utf8");
+import { DESKTOP_APPS } from "../components/layout/desktopApps";
 
 describe("Capability Center freeze and responsive contract", () => {
-  it("keeps capability and agent routes with compact NavRail, removes standalone editors", () => {
+  it("keeps capability and agent routes in the desktop launcher and removes standalone editors", () => {
     expect(workspaceSurfaceSource).not.toContain('path="skills"');
     expect(workspaceSurfaceSource).not.toContain('path="plugins"');
     expect(workspaceSurfaceSource).toContain('path="agents"');
     expect(workspaceSurfaceSource).toContain('path="capabilities"');
-    expect(desktopWorkspaceStyles).toMatch(/\.app-shell \.nav-rail\s*\{\s*width: 62px;/);
-    expect(desktopWorkspaceStyles).toMatch(/@media \(max-width: 959px\)\s*\{\s*\.app-shell \.nav-rail\s*\{\s*width: 50px;/);
+    expect(DESKTOP_APPS.map(app => app.to)).toEqual(expect.arrayContaining(["/agents", "/capabilities"]));
   });
 
   it("defines token-based capability surfaces with responsive internal scrolling", () => {

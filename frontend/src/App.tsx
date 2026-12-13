@@ -3,6 +3,7 @@ import { BrowserRouter, useLocation } from "react-router-dom";
 import { ThemeProvider } from "./theme";
 
 import RouteErrorBoundary from "./components/layout/RouteErrorBoundary";
+import "./styles/desktopFloatingGlass.css";
 
 const MainSurface = lazy(() => import("./surfaces/AppRoot"));
 const DesktopWorkbench = lazy(() => import("./surfaces/desktop/DesktopWidget"));

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Crosshair, Maximize, Mouse, Rotate3D, RotateCcw } from "lucide-react";
-import { Button, EmptyState } from "../../components/ui";
+import { Button, EmptyState, Select } from "../../components/ui";
 import {
   compileMemorySpace, composeMemorySpace, fitMemorySpace, flatMemoryCamera, frameMemorySpaceOrbit, frameMemorySpaceTransition, frontSpaceCamera,
   interpolateMemoryCamera, keepMemorySpaceInFrame, memorySpaceReveal, memoryVersionRadius, orbitMemorySpace, projectMemorySpace,
@@ -10,6 +10,7 @@ import {
 import { memorySpaceLineClearance, placeMemorySpaceEdgeLabel, placeMemorySpaceLabels } from "./memorySpaceLabels";
 import { sampleMemorySpatialCurve } from "./memorySpatialCurve";
 import MemorySpaceMeshes from "./MemorySpaceMeshes";
+import { memorySpaceDrag, visibleMemorySpaceItems, type MemoryDepthView } from "./memorySpaceInput";
 import "./memorySpaceView.css";
 
 export type SpaceVersion = {
@@ -77,6 +78,7 @@ export default function MemorySpaceView({
   const canvas = useRef<SVGSVGElement>(null);
   const drag = useRef<{ pointer: number; x: number; y: number; mask: number; moved: boolean; mode: "orbit" | "pan"; bounds: DOMRect } | null>(null);
   const suppressClick = useRef(false);
+  const spaceHeld = useRef(false);
   const initial = useRef(initialViewport);
   const [size, setSize] = useState({ width: 1, height: 1 });
   const [hud, setHud] = useState<[number, number]>([0, 0]);
@@ -87,12 +89,14 @@ export default function MemorySpaceView({
   const [cameraOverride, setCamera] = useState<CameraOverride | null>(null);
   const [orbiting, setOrbiting] = useState(false);
   const [panning, setPanning] = useState(false);
-  const [dragToOrbit, setDragToOrbit] = useState(false);
+  const [dragToOrbit, setDragToOrbit] = useState(true);
+  const [depthView, setDepthView] = useState<MemoryDepthView>("recent");
   const [hoveredVersion, setHoveredVersion] = useState<string | null>(null);
   const [keyFocusedVersion, setKeyFocusedVersion] = useState<string | null>(null);
   const [meshReady, setMeshReady] = useState<boolean | null>(null);
   const previousLabels = useRef<ReturnType<typeof placeMemorySpaceLabels>>(new Map());
-  const scene = useMemo(() => compileMemorySpace(items, edges), [items, edges]);
+  const visibleVersions = useMemo(() => visibleMemorySpaceItems(items, depthView), [items, depthView]);
+  const scene = useMemo(() => compileMemorySpace(visibleVersions.items, edges), [visibleVersions, edges]);
   const byWorldId = useMemo(() => new Map(scene.points.map(point => [point.id, point])), [scene]);
   const itemById = useMemo(() => new Map(items.map(item => [item.id, item])), [items]);
   const edgeById = useMemo(() => new Map(edges.map(edge => [edge.id, edge])), [edges]);
@@ -179,14 +183,18 @@ export default function MemorySpaceView({
       setPanning(false);
     };
     const beforeWindowHidden = () => { if (document.hidden) finish(); };
+    const releaseSpace = (event: KeyboardEvent) => { if (event.code === "Space") spaceHeld.current = false; };
+    const stopInput = () => { spaceHeld.current = false; finish(); };
     stopOrbit.current = finish;
-    window.addEventListener("blur", finish);
+    window.addEventListener("blur", stopInput);
+    window.addEventListener("keyup", releaseSpace);
     document.addEventListener("visibilitychange", beforeWindowHidden);
     return () => {
       stopOrbit.current = null;
-      window.removeEventListener("blur", finish);
+      window.removeEventListener("blur", stopInput);
+      window.removeEventListener("keyup", releaseSpace);
       document.removeEventListener("visibilitychange", beforeWindowHidden);
-      finish();
+      stopInput();
     };
   }, [hasPoints]);
 
@@ -209,21 +217,30 @@ export default function MemorySpaceView({
     setCamera(current => ({ preferred: orbitMemorySpace(current?.preferred ?? fittedCamera, dx, dy), frameOrbit: true }));
   }
 
+  function panCamera(dx: number, dy: number) {
+    setCamera(current => {
+      const base = resolveCamera(current);
+      return { preferred: { ...base, panX: base.panX + dx, panY: base.panY + dy } };
+    });
+  }
+
   function pointerDown(event: ReactPointerEvent<SVGSVGElement>) {
     if (!canInteract) return;
     suppressClick.current = false;
-    const object = event.target instanceof Element && event.target.closest(".memory-space-marker,.memory-space-link");
-    const mode = event.button === 1 || (event.button === 0 && dragToOrbit)
-      ? "orbit" : event.button === 0 && !object ? "pan" : null;
-    if (!mode) return;
-    if (event.button === 1) {
+    const object = event.target instanceof Element && Boolean(event.target.closest(".memory-space-marker,.memory-space-link"));
+    const gesture = memorySpaceDrag(event.button, spaceHeld.current, object, dragToOrbit);
+    if (!gesture) return;
+    if (event.button !== 0) {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
+    } else {
+      event.currentTarget.focus({ preventScroll: true });
+      suppressClick.current = spaceHeld.current && object;
     }
     event.stopPropagation();
     drag.current = {
       pointer: event.pointerId, x: event.clientX, y: event.clientY,
-      mask: event.button === 1 ? 4 : 1, mode, moved: false, bounds: event.currentTarget.getBoundingClientRect(),
+      ...gesture, moved: false, bounds: event.currentTarget.getBoundingClientRect(),
     };
   }
 
@@ -248,10 +265,7 @@ export default function MemorySpaceView({
     active.y = event.clientY;
     if (!dx && !dy) return;
     if (active.mode === "orbit") rotateCamera(dx, dy);
-    else setCamera(current => {
-      const base = resolveCamera(current);
-      return { preferred: { ...base, panX: base.panX + dx, panY: base.panY + dy } };
-    });
+    else panCamera(dx, dy);
   }
 
   function pointerFinish(event: ReactPointerEvent<SVGSVGElement>) {
@@ -302,16 +316,22 @@ export default function MemorySpaceView({
 
   if (!hasPoints) return <EmptyState title="暂无可查看的记忆版本" description="保存记忆后，可以在立体视图中查看它的版本层。" />;
 
+  const selectedTrack = items.find(item => item.id === focusedId && item.versions.length > 1);
+  const firstVersion = selectedTrack?.versions.find(version => version.layer === 0);
+  const currentVersion = selectedTrack?.versions.find(version => version.version_id === selectedTrack.currentVersionId);
   const cameraControls = <div className={`memory-space-controls${cameraToolbar ? " is-docked" : ""}`} ref={controls}
     style={{ opacity: depthOpacity }} aria-hidden={!canInteract}>
-      <span><Mouse size={16} aria-hidden="true" /> {dragToOrbit ? "拖动旋转 · 滚轮缩放" : "中键旋转 · 空白拖动平移 · 滚轮缩放"}</span>
+      <span><Mouse size={16} aria-hidden="true" /> {dragToOrbit ? "空白拖动旋转 · 空格加拖动或右键平移 · 滚轮缩放" : "中键旋转 · 空白拖动或右键平移 · 滚轮缩放"}</span>
       <div>
         <Button size="sm" variant={dragToOrbit ? "secondary" : "ghost"} disabled={!canInteract} aria-pressed={dragToOrbit}
-          title="没有鼠标中键时，打开后可用左键或触控拖动；画布聚焦后也可用方向键旋转"
+          title="切换空白处左键拖动的动作。画布聚焦时，方向键旋转、Shift 加方向键平移。"
           onClick={() => setDragToOrbit(value => !value)}><Rotate3D size={14} aria-hidden="true" />拖动旋转</Button>
         <Button size="sm" variant="ghost" disabled={!canInteract} onClick={() => setCamera({ preferred: fitMemorySpace(scene, frontSpaceCamera, size, hud) })}><Crosshair size={14} aria-hidden="true" />俯视</Button>
         <Button size="sm" variant="ghost" disabled={!canInteract} onClick={() => setCamera({ preferred: keepMemorySpaceInFrame(scene, fitMemorySpace(scene, camera, size, hud), size, hud, 1) })}><Maximize size={14} aria-hidden="true" />适合画面</Button>
         <Button size="sm" variant="ghost" disabled={!canInteract} onClick={() => setCamera(null)}><RotateCcw size={14} aria-hidden="true" />恢复倾角</Button>
+        <Select size="sm" aria-label="可见版本层" value={depthView} disabled={!canInteract}
+          onChange={event => { setDepthView(event.target.value as MemoryDepthView); setCamera(null); }}
+          options={[{value:"recent",label:"基准与近期版本"},{value:"core",label:"基准与当前版本"}]} />
       </div>
     </div>;
 
@@ -325,14 +345,19 @@ export default function MemorySpaceView({
       <MemorySpaceMeshes scene={scene} camera={camera} size={size} edges={edges} progress={progress}
         focusedId={focusedId} onStatus={setMeshReady} />
       {meshReady === false && <div className="memory-space-unavailable" role="status">当前环境无法绘制三维模型，可返回二维查看记忆。</div>}
-      <svg className="memory-space-canvas" ref={canvas} viewBox={`0 0 ${size.width} ${size.height}`} aria-label="三维版本画布：方向键旋转"
+      <svg className="memory-space-canvas" ref={canvas} viewBox={`0 0 ${size.width} ${size.height}`} aria-label="三维版本画布：方向键旋转，Shift 加方向键平移，空格加拖动平移"
         style={meshReady === false ? {visibility:"hidden"} : undefined}
         tabIndex={canInteract ? 0 : -1}
         onKeyDown={event => {
           if (!canInteract || event.target !== event.currentTarget) return;
+          if (event.code === "Space" || event.key === " ") { event.preventDefault(); spaceHeld.current = true; return; }
           const arrows: Record<string, [number, number]> = { ArrowLeft: [-23, 0], ArrowRight: [23, 0], ArrowUp: [0, -23], ArrowDown: [0, 23] };
           const delta = arrows[event.key];
-          if (delta) { event.preventDefault(); rotateCamera(...delta); }
+          if (delta) {
+            event.preventDefault();
+            if (event.shiftKey) panCamera(...delta);
+            else rotateCamera(...delta);
+          }
         }}
         onClickCapture={event => {
           if (!suppressClick.current || event.detail === 0) return;
@@ -342,6 +367,7 @@ export default function MemorySpaceView({
         }}
         onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerFinish} onPointerCancel={pointerFinish}
         onLostPointerCapture={pointerFinish} onPointerLeave={pointerFinish}
+        onContextMenu={event => { if (canInteract) event.preventDefault(); }}
         onAuxClick={event => { if (event.button === 1) event.preventDefault(); }}>
         {relationLines.map(({ line, from, to, edge }) => {
           const distance = Math.hypot(to.x - from.x, to.y - from.y);
@@ -431,7 +457,10 @@ export default function MemorySpaceView({
       </svg>
     </div>
     <div className="memory-space-caption" ref={caption} style={{ opacity: depthOpacity }} aria-hidden={!canInteract}>
-      <span>{memoryCount} 条记忆 · {scene.points.filter(point => !point.auxiliary).length} 个版本</span>
+      <span>{memoryCount} 条记忆 · {scene.points.filter(point => !point.auxiliary).length} 个版本{visibleVersions.hiddenVersions > 0 && ` · 折叠 ${visibleVersions.hiddenVersions} 个历史版本，可在二维详情查看`}</span>
+      {selectedTrack && firstVersion && currentVersion && <span className="memory-space-version-range">
+        {selectedTrack.label} · {firstVersion.baseline ? "迁移基线" : "起始版本"} V{firstVersion.revision} → 当前 V{currentVersion.revision}
+      </span>}
       <span className="memory-space-legend">
         <span><i className="memory-space-key-dot" /> 当前有效版本</span>
         <span><i className="memory-space-key-dot is-base" /> 基准层记录</span>

@@ -155,7 +155,7 @@ export default function ProviderCatalogEditor({ data, account, focusedModel, onB
     }
   }
 
-  return <SettingsDialogLayout title={existingAccount ? `配置模型 · ${existingAccount.label}` : "添加厂商账户"} size="xl"
+  return <SettingsDialogLayout title={existingAccount ? `配置模型 · ${existingAccount.label}` : "添加厂商账户"}
     onClose={saving ? () => {} : onClose} closeDisabled={saving} error={saveError}
     secondaryActions={<Button variant="ghost" onClick={onBack} disabled={saving}><ArrowLeft size={15} />返回已配置模型</Button>}
     notice={changes.length ? `${changes.length} 个模型的用途待保存` : undefined}

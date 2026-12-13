@@ -14,6 +14,7 @@ import type { AgentRunState } from "../../features/execution/model";
 import { Badge } from "../ui";
 import { ComposerPopover } from "./ComposerPopover";
 import { ComposerOption } from "./ComposerOption";
+import { AGENT_STATUS_LABELS } from "./agentStatus";
 
 interface ChatHeaderProps {
   title: string;
@@ -69,7 +70,7 @@ export default function ChatHeader({
   const connectionMeta = CONNECTION_META[connection];
   const connectionNeedsAttention = connection === "error" || connection === "interrupted" || connection === "connecting";
   const statusMeta = finished && !connectionNeedsAttention
-    ? { label: "已经处理好了", color: "bg-[var(--success)]" }
+    ? { label: AGENT_STATUS_LABELS.finished, color: "bg-[var(--text-faint)]" }
     : connectionMeta;
 
   return (

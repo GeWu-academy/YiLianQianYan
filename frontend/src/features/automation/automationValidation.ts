@@ -27,7 +27,7 @@ export function validateAutomationDraft(draft: AutomationDraft, workspaces: Work
   const errors: string[] = [];
   if (!draft.name.trim()) errors.push("请输入任务名称");
   else if ([...draft.name.trim()].length > 120) errors.push("任务名称最多 120 个字符");
-  if (!workspaces.some(item => item.id === draft.workspaceId && item.status === "active")) errors.push("请选择一个有效且未归档的工作空间");
+  if (!workspaces.some(item => item.id === draft.workspaceId && item.status === "active")) errors.push("请选择一个有效且未归档的空间");
   if (!draft.timezone.trim()) errors.push("请输入 IANA 时区");
   else {
     try { new Intl.DateTimeFormat("zh-CN", { timeZone: draft.timezone.trim() }).format(0); }

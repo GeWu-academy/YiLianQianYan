@@ -294,7 +294,7 @@ export default function ConversationSidebar({
         <button type="button" role="menuitem" onClick={() => openOperation("rename", menuTarget)}><Pencil size={14} />重命名</button>
         <button type="button" role="menuitem" onClick={() => openOperation("delete", menuTarget)}><Trash2 size={14} />删除对话</button>
       </div>}
-      {operation?.type === "rename" && <Modal open title="重命名对话" size="sm" closeDisabled={saving} returnFocusRef={opener}
+      {operation?.type === "rename" && <Modal open title="重命名对话" layout="editor" closeDisabled={saving} returnFocusRef={opener}
         onClose={() => setOperation(null)}>
         <form className="space-y-4" onSubmit={saveTitle}>
           <Input label="对话名称" value={titleDraft} onChange={event => setTitleDraft(event.target.value)} autoFocus disabled={saving} />

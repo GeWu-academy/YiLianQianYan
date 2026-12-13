@@ -148,13 +148,17 @@ pub(super) fn project(
         |(item, proof)| {
             observed_window(
                 "display",
-                if proof.is_background() {
+                if !proof.visible || proof.minimized {
                     "unavailable"
+                } else if proof.on_other_desktop() {
+                    "partial"
                 } else {
                     "verified"
                 },
-                if proof.is_background() {
+                if !proof.visible || proof.minimized {
                     "window_hidden_or_minimized"
+                } else if proof.on_other_desktop() {
+                    "window_on_other_desktop"
                 } else {
                     "window_verified"
                 },

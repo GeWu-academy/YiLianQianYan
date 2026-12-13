@@ -115,8 +115,24 @@ impl SoftwareRuntime {
         expected_executable: &str,
         operation_id: &str,
     ) -> Result<Session, SoftwareError> {
+        self.launch_on_desktop(id, revision, expected_executable, operation_id, false)
+    }
+
+    pub fn launch_on_desktop(
+        &self,
+        id: &str,
+        revision: u64,
+        expected_executable: &str,
+        operation_id: &str,
+        isolated: bool,
+    ) -> Result<Session, SoftwareError> {
         let registration = self.registration(id)?;
-        self.run_operation(operation_id,id,None,"launch",serde_json::json!({"revision":revision,"expected_executable":expected_executable}),|token|{
+        let mut args =
+            serde_json::json!({"revision":revision,"expected_executable":expected_executable});
+        if isolated {
+            args["isolated"] = true.into();
+        }
+        self.run_operation(operation_id,id,None,"launch",args,|token|{
             Self::check_cancel(token)?;
             let current=self.registration(id)?;
             if current.revision!=revision||current.config.executable!=expected_executable||current!=registration{return Err(SoftwareError::new("stale_software_launch","The registered executable changed after confirmation; inspect the new launch details"))}
@@ -124,7 +140,7 @@ impl SoftwareRuntime {
             let host=self.host()?;
             if !host.discover(&registration)?.is_empty(){return Err(SoftwareError::new("software_existing_windows","Existing windows were found; select a specific window instead of starting another process"))}
             Self::check_cancel(token)?;
-            let candidate=host.launch(&registration)?;
+            let candidate=if isolated { host.launch_isolated(&registration)? } else { host.launch(&registration)? };
             if token.load(Ordering::Acquire){return Err(SoftwareError::unknown("Launch may have succeeded after cancellation; discover windows rather than launching again"))}
             self.attach_candidate(&registration,candidate,true,token)
         })
@@ -136,7 +152,10 @@ impl SoftwareRuntime {
         viewport: Option<Viewport>,
         operation_id: &str,
     ) -> Result<Session, SoftwareError> {
-        if !matches!(mode, "embedded" | "independent" | "focus") {
+        if !matches!(
+            mode,
+            "embedded" | "independent" | "focus" | "visit_isolated"
+        ) {
             return Err(SoftwareError::new(
                 "invalid_software_presentation",
                 "Choose embedded or independent presentation",
@@ -185,7 +204,9 @@ impl SoftwareRuntime {
                 } else {
                     self.session(&target)?.0
                 };
-                if session.state == "result_unknown" && mode == "embedded" {
+                if session.state == "result_unknown"
+                    && matches!(mode, "embedded" | "visit_isolated")
+                {
                     return Err(SoftwareError::new(
                         "result_unknown",
                         "Inspect the existing window before embedding again",
@@ -290,14 +311,27 @@ impl SoftwareRuntime {
                 let session = self.cleanup_session(&target)?;
                 Self::check_cancel(token)?;
                 let host = self.host()?;
-                if let Err(error) = host.release(&session.window.identity) {
-                    if !matches!(error.code.as_str(), "window_closed" | "target_changed") {
-                        return Err(error);
+                let mut window = session.window;
+                match host.release(&window.identity) {
+                    Ok(()) => {
+                        // Restoring a saved placement can change both visibility and
+                        // minimization. Released sessions will not be polled again.
+                        if let Ok(actual) = host.verify(&window.identity) {
+                            if actual.identity == window.identity {
+                                window = actual;
+                            }
+                        }
                     }
                     // Never modify a replacement HWND after the original closed.
+                    Err(error)
+                        if matches!(error.code.as_str(), "window_closed" | "target_changed") => {}
+                    Err(error) => return Err(error),
                 }
-                let mut window = session.window;
-                window.mode = "independent".into();
+                if window.mode != "isolated" {
+                    window.mode = "independent".into();
+                }
+                self.unpin_preview(&target.session_id);
+                self.end_session_monitor(&target.session_id);
                 self.replace_window(&target, window, Some("released"), true, token)
             },
         )

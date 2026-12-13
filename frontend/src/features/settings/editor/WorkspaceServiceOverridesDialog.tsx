@@ -80,15 +80,15 @@ export default function WorkspaceServiceOverridesDialog({ initialWorkspace, onCl
     ? <Button variant="secondary" onClick={() => setReload(value => value + 1)}>重新加载</Button>
     : adding && <Button variant="secondary" onClick={() => setAdding(false)}>返回</Button>;
 
-  return <SettingsDialogLayout title="工作空间模型覆盖" onClose={onClose} returnFocusRef={returnFocusRef} error={error} action={action} secondaryActions={secondaryActions}>
+  return <SettingsDialogLayout title="空间模型覆盖" onClose={onClose} returnFocusRef={returnFocusRef} error={error} action={action} secondaryActions={secondaryActions}>
     {adding ? (
-      choices?.length ? <Select label="工作空间" value={selectedId} onChange={event => setSelectedId(event.target.value)}
-        options={[{ value: "", label: "请选择工作空间" }, ...choices.map(item => ({ value: item.id, label: item.name }))]} />
-        : choices ? <p className="settings-help">没有可配置的工作空间。</p>
-        : !error && <p className="settings-help" role="status">正在读取工作空间…</p>
+      choices?.length ? <Select label="空间" value={selectedId} onChange={event => setSelectedId(event.target.value)}
+        options={[{ value: "", label: "请选择空间" }, ...choices.map(item => ({ value: item.id, label: item.name }))]} />
+        : choices ? <p className="settings-help">没有可配置的空间。</p>
+        : !error && <p className="settings-help" role="status">正在读取空间…</p>
     ) : (
       <>
-        <p className="settings-help">工作空间默认继承全局对话、图像理解和图像生成模型。</p>
+        <p className="settings-help">空间默认继承全局对话、图像理解和图像生成模型。</p>
         {overrides?.length ? <ul className="settings-overview-list">
           {overrides.map(item => <li key={item.workspace_id} className="border-b border-[var(--border-soft)] last:border-b-0">
             <button className="settings-overview-entry" type="button" onClick={() => openWorkspace(workspaceFromOverride(item))}>
@@ -98,7 +98,7 @@ export default function WorkspaceServiceOverridesDialog({ initialWorkspace, onCl
               </span>
             </button>
           </li>)}
-        </ul> : overrides ? <p className="settings-help">暂无工作空间覆盖。</p>
+        </ul> : overrides ? <p className="settings-help">暂无空间覆盖。</p>
           : !error && <p className="settings-help" role="status">正在读取模型覆盖…</p>}
       </>
     )}
@@ -178,20 +178,20 @@ function WorkspaceServiceEditor({ workspace, onClose, onBack, returnFocusRef }: 
       setNotice(changed === null ? "已恢复继承全局设置。" : "已保存覆盖，下次调用生效。");
     } else {
       setNeedsReload(true);
-      setError(`已保存，刷新工作空间配置失败。${latest.error}`);
+      setError(`已保存，刷新空间配置失败。${latest.error}`);
     }
     setBusy(false);
   }
 
   const dirty = Object.keys(draft).length > 0;
-  return <SettingsDialogLayout title="工作空间模型覆盖" onClose={onClose} closeDisabled={busy} returnFocusRef={returnFocusRef} unsaved={dirty} error={error} notice={notice}
+  return <SettingsDialogLayout title="空间模型覆盖" onClose={onClose} closeDisabled={busy} returnFocusRef={returnFocusRef} unsaved={dirty} error={error} notice={notice}
     secondaryActions={<>
       {onBack && <Button variant="secondary" disabled={busy || dirty} onClick={onBack}>返回覆盖列表</Button>}
       {needsReload && <Button variant="secondary" disabled={busy} onClick={() => void refresh()}>重新加载</Button>}
     </>}>
     <div className="min-w-0 break-words">
       <h3 className="text-sm font-semibold">{workspace.name}</h3>
-      <p className="settings-help">适用于这个工作空间的对话、识图和生图，变更在下次调用时生效。单次对话选择和智能体单独配置的模型优先。</p>
+      <p className="settings-help">适用于这个空间的对话、识图和生图，变更在下次调用时生效。单次对话选择和智能体单独配置的模型优先。</p>
       <p className="settings-help">语音使用全局会话设置；向量模型由统一资料索引管理。</p>
     </div>
     {!settings || !catalog ? (!error && <p className="settings-help" role="status">正在读取模型配置…</p>) : workspaceServiceKinds.map(kind => {
@@ -202,7 +202,7 @@ function WorkspaceServiceEditor({ workspace, onClose, onBack, returnFocusRef }: 
       const options = serviceChoices(kind, catalog);
       const unavailable = selected && !options.some(item => item.value === selected);
       const effectiveLabel = current.effective
-        ? `${current.effective.label}（${current.effective.scope === "workspace" ? "工作空间覆盖" : "继承全局"}）`
+        ? `${current.effective.label}（${current.effective.scope === "workspace" ? "空间覆盖" : "继承全局"}）`
         : current.override ? "当前覆盖不可用，请选择其他来源或恢复继承" : "全局来源未配置或不可用";
       return <section key={kind} aria-label={label} className="space-y-2 rounded-md border border-[var(--border-soft)] p-3">
         <div className="space-y-1 break-words text-sm">

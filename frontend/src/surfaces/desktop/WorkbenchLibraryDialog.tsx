@@ -6,13 +6,13 @@ import { choices, describeCard, widgets } from "./workbenchGrid";
 
 export function portableLayout(layout: Layout): Layout {
   return {
-    version: 1,
+    version: layout.version,
     pages: layout.pages.map((page) => ({
       id: page.id,
       name: page.name,
       density: page.density ?? "comfortable",
       groups: page.groups.map(({ id, name }) => ({ id, name })),
-      cards: page.cards.map(({ id, kind, group_id, x, y, w, h }) => ({ id, kind, group_id: group_id ?? null, x, y, w, h })),
+      cards: page.cards.map(({ id, kind, group_id, x, y, w, h, display }) => ({ id, kind, group_id: group_id ?? null, x, y, w, h, ...(display ? {display} : {}) })),
     })),
   };
 }
@@ -63,7 +63,7 @@ function LayoutPreview({
     );
   }
   const unbound = layout.pages.flatMap((item) =>
-    item.cards.filter((card) => card.kind !== "clock").map((card) => ({ name: item.name, card })),
+    item.cards.filter((card) => card.kind !== "clock" && card.kind !== "grid").map((card) => ({ name: item.name, card })),
   );
   return (
     <>
@@ -215,7 +215,7 @@ export default function WorkbenchLibraryDialog({
     const data = JSON.parse(await file.text());
     if (
       data?.format !== "yilian.desktop.template" ||
-      data.layout?.version !== 1 ||
+      ![1,2,3,4].includes(data.layout?.version) ||
       !Array.isArray(data.layout.pages) ||
       typeof data.name !== "string" ||
       !data.name.trim()
@@ -253,7 +253,7 @@ export default function WorkbenchLibraryDialog({
   }
   const stale = snapshot.revision !== expected;
   return (
-    <Modal
+    <Modal layout={history ? "viewer" : "editor"}
       open
       title={history ? "布局历史" : "本地模板"}
       onClose={onClose}

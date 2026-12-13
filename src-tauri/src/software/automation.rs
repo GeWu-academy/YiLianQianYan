@@ -73,6 +73,8 @@ impl Drop for Apartment {
 }
 mod helpers;
 mod patterns;
+mod search;
+pub(super) use search::find_controls;
 pub(super) mod wechat;
 use helpers::{optional_child, optional_pattern};
 use patterns::{describe_patterns, read_visible_text, set_pattern_state, verify_readback};
@@ -405,6 +407,11 @@ pub(super) fn observe(
                                 {
                                     continue
                                 }
+                                // Some Win32 providers expose a non-root item with an empty
+                                // runtime ID. Omit that item and continue observing its siblings.
+                                Err(e) if siblings && e.code == "control_identity_unavailable" => {
+                                    continue
+                                }
                                 Err(e) => return Err(e),
                             };
                         if read_content
@@ -485,7 +492,7 @@ pub(super) fn control(
         let walker = automation
             .ControlViewWalker()
             .map_err(|e| error("uia_unavailable", e))?;
-        if expected.path.len() > 16 {
+        if expected.path.len() > search::MAX_DEPTH {
             return Err(error(
                 "stale_observation",
                 "Control path is outside observation bounds",
@@ -493,7 +500,7 @@ pub(super) fn control(
         }
         for index in &expected.path {
             budget.check("control_path_step")?;
-            if *index >= 64 {
+            if *index >= search::MAX_SIBLINGS {
                 return Err(error(
                     "stale_observation",
                     "Control path is outside observation bounds",

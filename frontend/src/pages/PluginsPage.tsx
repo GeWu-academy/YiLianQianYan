@@ -825,7 +825,7 @@ function ResourcePreviewModal({
   const { resource, result, loading, error } = state;
 
   return (
-    <Modal open onClose={onClose} title={`资源预览 · ${resource.name}`}>
+    <Modal open onClose={onClose} title={`资源预览 · ${resource.name}`} layout="viewer">
       <div className="space-y-3">
         <p className="text-[10px] text-[var(--text-faint)] font-mono break-all">{resource.uri}</p>
         {loading && (
@@ -890,7 +890,7 @@ function PromptPreviewModal({
   const { prompt, formValues, result, loading, error } = state;
 
   return (
-    <Modal open onClose={onClose} title={`Prompt 预览 · ${prompt.title || prompt.name}`}>
+    <Modal open onClose={onClose} title={`Prompt 预览 · ${prompt.title || prompt.name}`} layout="viewer">
       <div className="space-y-3">
         <div className="rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-2">
           <p className="text-xs text-[var(--warning)]">{EXTERNAL_PROMPT_WARNING}</p>

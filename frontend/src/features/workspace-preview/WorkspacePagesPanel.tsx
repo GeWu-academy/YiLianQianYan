@@ -260,7 +260,7 @@ export default function WorkspacePagesPanel({ workspace, renderResource, onTaskC
   };
 
   return <div className="workspace-pages" data-mobile-tree={mobileTree || undefined}>
-    <aside className="workspace-pages-tree" aria-label="工作空间页面树">
+    <aside className="workspace-pages-tree" aria-label="空间页面树">
       <header>
         <div className="workspace-page-toolbar">
           {pageId && <Button size="sm" variant="ghost" className="workspace-pages-mobile-nav" onClick={() => setMobileTree(false)}>返回编辑</Button>}
@@ -341,7 +341,7 @@ export default function WorkspacePagesPanel({ workspace, renderResource, onTaskC
       dialog === "create" ? target ? "新建子页面" : "新建页面" :
       dialog === "details" ? "页面属性" : dialog === "move" ? "移动页面" : dialog === "link" ? "引用页面" :
       dialog === "knowledge" ? "关联知识文档" : dialog === "task" ? "从页面创建任务" : "版本记录"
-    } size={dialog === "history" ? "lg" : "md"} closeDisabled={busy} onClose={() => setDialog(null)}
+    } layout={dialog === "history" ? "viewer" : "editor"} closeDisabled={busy} onClose={() => setDialog(null)}
       footer={<>
         <Button variant="secondary" disabled={busy} onClick={() => setDialog(null)}>{dialog === "history" ? "关闭" : "取消"}</Button>
         {dialog === "create" && <Button loading={busy} disabled={!name.trim()} onClick={() => void create()}>创建页面</Button>}

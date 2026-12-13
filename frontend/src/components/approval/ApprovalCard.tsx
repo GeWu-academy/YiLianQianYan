@@ -9,6 +9,8 @@ import {
 import { useGlobalVoiceContext } from "../../features/voice/GlobalVoiceHost";
 import { formatToolDisplayName } from "../chat/toolDisplay";
 import { Button } from "../ui";
+import { wechatMessage, wechatSend } from "../../features/software/wechatAction";
+import WechatSendReview from "./WechatSendReview";
 
 interface ApprovalCardProps {
   approval: PendingApproval;
@@ -96,12 +98,15 @@ export default function ApprovalCard({
   const cardRef = useRef<HTMLElement>(null);
   const [voiceProofUnavailable, setVoiceProofUnavailable] = useState(false);
   const isCritical = approval.risk_level === "critical";
+  const isSend = approval.tool_name === wechatSend;
+  const incomplete = isSend && !wechatMessage(approval.arguments || {});
   const target = targetFromArgs(approval.arguments || {});
   const maskedArgs = JSON.stringify(maskArgs(approval.arguments || {}), null, 2);
 
   useEffect(() => {
     if (
-      approval.task_graph_id
+      isSend
+      || approval.task_graph_id
       || !session
       || session.state === "ended"
       || session.conversational_anchor?.conversation_id !== approval.conversation_id
@@ -179,6 +184,7 @@ export default function ApprovalCard({
       revoke();
     };
   }, [
+    isSend,
     approval.approval_id,
     approval.conversation_id,
     session?.generation,
@@ -187,6 +193,7 @@ export default function ApprovalCard({
   ]);
 
   useEffect(() => {
+    if (isSend) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || resolving) return;
       if (!cardRef.current?.contains(document.activeElement)) return;
@@ -210,7 +217,7 @@ export default function ApprovalCard({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [approval, onApprove, onReject, resolving]);
+  }, [approval, isSend, onApprove, onReject, resolving]);
 
   return (
     <section
@@ -234,10 +241,10 @@ export default function ApprovalCard({
         <div>
           <p className="approval-card-title text-sm font-semibold text-[var(--text-primary)]">
             <span className="approval-card-star" aria-hidden="true">✦</span>
-            需要你的许可
+            {isSend ? "确认发送微信消息" : "需要你的许可"}
           </p>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-            这一步在得到确认前不会执行
+            {isSend ? "确认后会实际发送，请逐字核对。" : "这一步在得到确认前不会执行"}
           </p>
         </div>
         <span
@@ -251,13 +258,13 @@ export default function ApprovalCard({
       </div>
 
       <div className="approval-card-details space-y-3 px-4 py-3 text-xs">
-        <div>
+        {isSend ? <WechatSendReview args={approval.arguments || {}}/> : <div>
           <span className="text-[var(--text-faint)]">操作</span>
           <p className="mt-0.5 font-medium text-[var(--text-primary)]">
             {formatToolDisplayName(approval.tool_name)}
           </p>
-        </div>
-        {target && (
+        </div>}
+        {!isSend && target && (
           <div>
             <span className="text-[var(--text-faint)]">目标</span>
             <p className="mt-0.5 break-all font-mono text-[var(--text-secondary)]">
@@ -310,22 +317,22 @@ export default function ApprovalCard({
             loadingLabel="提交中…"
             disabled={resolving}
             onClick={() => onReject(approval)}
-            aria-label="拒绝此次工具操作"
+            aria-label={isSend ? "拒绝发送" : "拒绝此次工具操作"}
           >
-            拒绝 <kbd className="ml-1 text-[10px] opacity-75 font-mono">N</kbd>
+            {isSend ? "拒绝发送" : <>拒绝 <kbd className="ml-1 text-[10px] opacity-75 font-mono">N</kbd></>}
           </Button>
           <Button
             size="sm"
             loading={resolving}
             loadingLabel="提交中…"
-            disabled={resolving}
+            disabled={resolving || incomplete}
             onClick={() => onApprove(approval)}
-            aria-label="允许此次工具操作"
+            aria-label={isSend ? "仅发送这一条" : "允许此次工具操作"}
           >
-            允许本次 <kbd className="ml-1 text-[10px] opacity-80 font-mono">Y</kbd>
+            {isSend ? "仅发送这一条" : <>允许本次 <kbd className="ml-1 text-[10px] opacity-80 font-mono">Y</kbd></>}
           </Button>
         </div>
-        {voiceProofUnavailable ? (
+        {!isSend && voiceProofUnavailable ? (
           <p className="text-[11px] text-[var(--text-faint)]" role="status">
             语音确认暂不可用，请使用卡片按钮。
           </p>

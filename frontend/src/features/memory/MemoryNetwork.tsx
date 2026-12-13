@@ -36,6 +36,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
   const [focusId, setFocusId] = useState<string | null>(null);
   const [previousFocus, setPreviousFocus] = useState<string | null>(null);
   const [scopeOptions, setScopeOptions] = useState<{value:string;label:string}[]>([]);
+  const [layout,setLayout]=useState<"timeline"|"network">("timeline");
   const [phase, setPhase] = useState<SpacePhase>("flat");
   const spatial = phase !== "flat";
   const [showPending, setShowPending] = useState(false);
@@ -58,7 +59,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
       const workspaces = projects.status === "fulfilled" && projects.value.ok ? projects.value.data.filter(item => item.status === "active") : [];
       const conversations = chats.status === "fulfilled" ? chats.value : [];
       setScopeOptions([
-        ...workspaces.map(item => ({value:`workspace:${item.id}`,label:`工作空间 · ${item.name}`})),
+        ...workspaces.map(item => ({value:`workspace:${item.id}`,label:`空间 · ${item.name}`})),
         ...conversations.map(item => ({value:`conversation:${item.id}`,label:`对话 · ${item.title}`})),
       ]);
     });
@@ -86,7 +87,8 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
     return () => { active = false; };
   }, [q, category, source, withdrawn, scope, limit, nonce, refreshKey, onVisible]);
 
-  const graph = useMemo(() => snapshot && projectMemoryGraph(snapshot, mode, showPending), [snapshot, mode, showPending]);
+  const conversationNames=useMemo(()=>new Map(scopeOptions.filter(option=>option.value.startsWith("conversation:")).map(option=>[option.value.slice(13),option.label.replace(/^对话 · /,"")])),[scopeOptions]);
+  const graph = useMemo(() => snapshot && projectMemoryGraph(snapshot, mode, showPending,conversationNames), [snapshot, mode, showPending,conversationNames]);
   const chosen = selected && snapshot?.histories[selected.memoryId]?.find(version => version.version_id === selected.versionId);
   const historicalRelationship = chosen?.relationship_known && chosen.relationship != null ? readMemoryRelationship({
     id: chosen.version_id, category: chosen.category, content: chosen.content, source: chosen.source,
@@ -154,6 +156,8 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
         <Select size="sm" aria-label="关系图视图" value={mode} options={Object.entries(memoryGraphModes).map(([value, label]) => ({ value, label }))}
           onChange={event => { setFocusId(null); onModeChange(event.target.value as MemoryGraphMode); }} />
       </div>
+      {mode==="network"&&<Select size="sm" aria-label="记忆布局" value={layout} onChange={event=>{setLayout(event.target.value as "timeline"|"network");setFocusId(null);}}
+        options={[{value:"timeline",label:"来源与时间"},{value:"network",label:"关系网络"}]}/>}
       <Button className="memory-chronicle-switch" size="sm" variant="secondary" disabled={!spatial && !graph?.overview.length} onClick={() => { setPhase(phase === "flat" || phase === "exit" ? "enter" : "exit"); setSelected(null); }}>
         <Boxes size={15} aria-hidden="true" />{phase === "active" || phase === "enter" ? "返回二维" : "立体查看"}
       </Button>
@@ -169,6 +173,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
     </div>
     </header>
     <div className="memory-chronicle-status">
+    {mode==="network" && layout==="timeline" && <p className="memory-axis-key">每列一个来源，向下按记录先后排列{spatial?"，高度表示修订次数":""}。</p>}
     <div className="memory-graph-legend" aria-label="图例">
       <span>{withdrawn ? "当前展示已撤回记忆" : phase === "active" ? "立体查看 · 记忆与历史版本"
         : showPending ? "当前有效记忆 · 已加入待确认关系" : <>当前态投影 · <span>当前展示有效记忆</span></>}</span>
@@ -176,7 +181,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
       <span aria-hidden={!spatial} style={{visibility:spatial ? "visible" : "hidden"}}><i className="memory-legend-history" />版本轨迹</span>
       <span aria-hidden={!spatial} style={{visibility:spatial ? "visible" : "hidden"}}><i className="memory-legend-event" />经审阅的关联变更</span>
     </div>
-    {!withdrawn && snapshot?.semantic && <p className="memory-semantic-hint" role="status">
+    {layout!=="timeline" && !withdrawn && snapshot?.semantic && <p className="memory-semantic-hint" role="status">
       {!snapshot.semantic.configured ? "未配置向量模型 · 当前按文本和已审阅关系展示"
         : `${snapshot.semantic.indexed_memory_ids.length}/${snapshot.memories.length} 条已有有效语义向量 · 相似性仅用于布局和查找`}
       {snapshot.semantic.configured && snapshot.semantic.indexed_memory_ids.length < snapshot.memories.length &&
@@ -186,7 +191,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
     {notice && <p className="memory-semantic-hint" role="status">{notice}</p>}
     {error ? <ErrorState title={error.status === 401 || error.status === 403 ? "没有权限查看此图谱" : "记忆图谱暂时无法加载"} description={error.message} onRetry={retry} />
       : loading && !snapshot ? <p role="status">正在读取记忆图谱…</p>
-      : graph && snapshot && <MemoryGraphCanvas graph={graph} focusId={focusId} onFocus={node => selectNode(node?.id ?? null)}
+      : graph && snapshot && <MemoryGraphCanvas key={`${mode}/${layout}`} chronological={mode==="network" && layout==="timeline"} graph={graph} focusId={focusId} onFocus={node => selectNode(node?.id ?? null)}
         onRecord={onSelect} onCorrespondence={setDialog}
         fitKey={`${fitKey}/${mode}`}
         emptyAction={q || category || source ? <Button size="sm" onClick={onClearFilters}>清除搜索与筛选</Button> : !withdrawn ? <Button size="sm" onClick={snapshot.memories.length ? onReview : onAdd}>{snapshot.memories.length ? "前往待审阅" : "添加第一条记忆"}</Button> : undefined}
@@ -214,7 +219,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
               else setDialog(found?.evidence.id ?? (id.startsWith("event:") ? id : scene.edges.find(edge => edge.id === id)?.historical ? `history:${id}` : id.split(":")[0]));
             }} initialViewport={projection.viewport} /></MemorySpaceBoundary>;
         } : undefined} />}
-    {chosen && <Modal open title="记忆版本详情" size="md" onClose={() => setSelected(null)}>
+    {chosen && <Modal layout="viewer" open title="记忆版本详情" size="md" onClose={() => setSelected(null)}>
       <div className="memory-network-version-body">
         <div className="flex flex-wrap gap-2"><Badge>{chosen.layer === 0 ? chosen.baseline ? "底层 · 迁移基线" : "底层 · 原始版本" : `第 ${chosen.layer} 层 · 第 ${chosen.layer} 次变更`}</Badge>
           <Badge>{memoryVersionStatus(chosen, snapshot?.current_version_ids?.[selected!.memoryId])}</Badge></div>
@@ -231,7 +236,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
         </dl>
       </div>
     </Modal>}
-    {oldRelation && <Modal open title="历史关系依据" size="md" onClose={() => setDialog(null)}>
+    {oldRelation && <Modal layout="viewer" open title="历史关系依据" size="md" onClose={() => setDialog(null)}>
       <div className="memory-network-version-body">
         <Badge>记录时已确认</Badge><p>{oldRelation.label}</p>
         <p>{formatMemoryTime(oldRelation.recorded_at)}</p>
@@ -241,7 +246,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
         </div>)}
       </div>
     </Modal>}
-    {change && changeTarget && changeSource && <Modal open title="关联变更依据" size="md" onClose={() => setDialog(null)}>
+    {change && changeTarget && changeSource && <Modal layout="viewer" open title="关联变更依据" size="md" onClose={() => setDialog(null)}>
       <div className="memory-network-version-body">
         <Badge>经用户审阅</Badge>
         <p>{changeTarget.reason}</p>
@@ -251,7 +256,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
         <details><summary>变更事件编号</summary><p>{change.id}</p></details>
       </div>
     </Modal>}
-    {extraction && <Modal open title="关系来源与依据" size="md" onClose={() => setDialog(null)}>
+    {extraction && <Modal layout="viewer" open title="关系来源与依据" size="md" onClose={() => setDialog(null)}>
       <div className="memory-network-version-body">
         <Badge>{extraction.relationship.certainty === "inferred" ? "待确认" : "已确认"}</Badge>
         <p>{extraction.relationship.subject} · {extraction.relationship.label} · {extraction.relationship.object}</p>
@@ -261,7 +266,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
         {notice && <p role="status">{notice}</p>}
       </div>
     </Modal>}
-    {dialog === "similar" && <Modal open title="相似记忆" size="md" onClose={() => setDialog(null)}>
+    {dialog === "similar" && <Modal layout="viewer" open title="相似记忆" size="md" onClose={() => setDialog(null)}>
       <div className="memory-network-version-body">
         <p>基于当前有效文本的语义向量计算，只表示内容接近。</p>
         {related.length ? related.map(({record,score}) => <Button key={record.id} size="sm" variant="secondary" onClick={() => { setDialog(null); onSelect(record.id); }}>
@@ -269,7 +274,7 @@ export default function MemoryNetwork({ query, refreshKey, mode, onModeChange, o
         </Button>) : <p>{!snapshot?.semantic?.configured ? "未配置向量模型。" : focusMemory && !snapshot.semantic.indexed_memory_ids.includes(focusMemory) ? "这条记忆尚无有效向量，可重试索引。" : "当前范围内没有满足条件的相似记忆。"}</p>}
       </div>
     </Modal>}
-    {dialog === "links" && snapshot && <Modal open title="管理对应关系" onClose={() => setDialog(null)}>
+    {dialog === "links" && snapshot && <Modal layout="editor" open title="管理对应关系" onClose={() => setDialog(null)}>
       <div className="memory-network-version-body">{snapshot.relations.map(item =>
         <Button key={item.id} size="sm" variant="secondary" onClick={() => setDialog(item.id)}>{item.label} · {item.status === "confirmed" ? "已确认" : item.status === "pending" ? "待确认" : "已撤回"}</Button>)}</div>
     </Modal>}

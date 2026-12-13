@@ -1,6 +1,6 @@
 import WorkspaceIcon from "../components/ui/WorkspaceIcon";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronRight, Plus, Search, Users } from "lucide-react";
 import { CapabilityMetaRow, CapabilityStatusBadge, formatAgentSource } from "../components/capabilities";
 import { AgentDefinition, AgentTeam, createAgent, listAgents, listTeams } from "../api/client";
@@ -9,6 +9,7 @@ import PageShell from "../components/layout/PageShell";
 import { Button, EmptyState, ErrorState, FormField, Input, Modal, Section, showToast, Skeleton, Textarea } from "../components/ui";
 
 export default function AgentsPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [agents, setAgents] = useState<AgentDefinition[] | null>(null);
   const [teams, setTeams] = useState<AgentTeam[] | null>(null);
@@ -55,7 +56,11 @@ export default function AgentsPage() {
   return <PageShell variant="workspace" title="智能体"
     className="capability-page page-canvas ui-opt-capabilities ui-opt-agents management-agents-page"
     contentClassName="management-agents-content"
-    actions={<Button onClick={handleOpenCreate}><Plus className="h-4 w-4" />新建智能体</Button>}>
+    actions={<div className="flex flex-wrap gap-2">
+      <Button variant="secondary" onClick={handleOpenCreate}><Plus className="h-4 w-4" />新建智能体</Button>
+      <Button disabled={selectedId !== "default" && !selectedAgent?.enabled}
+        onClick={() => navigate("/chat", { state: selectedId === "default" ? null : { agentId: selectedId } })}>用这个角色聊天</Button>
+    </div>}>
     {error && <ErrorState title="智能体暂时无法加载" description={error} action={<Button variant="secondary" size="sm" onClick={() => void reload()}>重试</Button>} />}
     <div className="management-agents-layout">
       <aside className="management-agent-list" aria-label="角色列表">
@@ -89,6 +94,7 @@ export default function AgentsPage() {
       </section>
     </div>
       <Modal
+        layout="editor"
         open={showCreate}
         onClose={() => {
           if (!creating) setShowCreate(false);

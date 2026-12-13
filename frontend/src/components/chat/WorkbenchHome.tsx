@@ -18,6 +18,7 @@ interface WorkbenchHomeProps {
   finished?: boolean;
   onSend: (text: string, resourceIds?: string[], options?: ChatRequestOptions) => void | boolean | Promise<void | boolean>;
   onStop: () => void;
+  initialAgentId?: string;
   suggestedText?: string;
   onTextUsed?: () => void;
   restoredDraft?: RestoredComposerDraft | null;
@@ -81,7 +82,7 @@ const STATUS_META: Record<
   },
   finished: {
     label: AGENT_STATUS_LABELS.finished,
-    dotClass: "bg-[var(--success)]",
+    dotClass: "bg-[var(--text-faint)]",
   },
   error: {
     label: AGENT_STATUS_LABELS.error,
@@ -97,6 +98,7 @@ export default function WorkbenchHome({
   finished = false,
   onSend,
   onStop,
+  initialAgentId,
   suggestedText,
   onTextUsed,
   restoredDraft,
@@ -156,6 +158,7 @@ export default function WorkbenchHome({
           onSend={onSend}
           isLoading={isLoading}
           onStop={onStop}
+          initialAgentId={initialAgentId}
           suggestedText={suggestedText}
           onTextUsed={onTextUsed}
           restoredDraft={restoredDraft}

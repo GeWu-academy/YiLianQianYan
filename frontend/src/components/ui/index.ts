@@ -54,7 +54,7 @@ export { default as Badge, RiskBadge, StatusBadge } from "./Badge";
 export type { BadgeProps, BadgeTone, RiskBadgeProps, RiskLevel, StatusBadgeProps } from "./Badge";
 
 export { default as Modal } from "./Modal";
-export type { ModalProps, ModalSize, ModalVariant } from "./Modal";
+export type { ModalLayout, ModalProps, ModalSize, ModalVariant } from "./Modal";
 
 export { default as PageHeader } from "./PageHeader";
 

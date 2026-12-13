@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { listenForBrowserOpened, listenForBrowserNewTab, nativeBrowserAvailable } from "./desktop/browserBridge";
+import {currentDesktopWindowModule, openDesktopWindow} from "./desktop/desktopWindows";
 import BrowserPage from "../features/browser/BrowserPage";
 import WorkspaceSurface from "./workspace/WorkspaceSurface";
 import DesktopSurfaceSkeleton from "./desktop/DesktopSurfaceSkeleton";
@@ -18,16 +19,17 @@ import { MonitorDataHost } from "../features/monitor/TokenUsagePanel";
 export function useBrowserNavigationEvents() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  useEffect(() => { const open = (event: Event) => { const url = (event as CustomEvent<{url:string}>).detail?.url; if (url) navigate(`/browser?url=${encodeURIComponent(url)}`); }; window.addEventListener("yilian:open-browser", open); return () => window.removeEventListener("yilian:open-browser", open); }, [navigate]);
+  const detached = Boolean(currentDesktopWindowModule());
+  useEffect(() => { const open = (event: Event) => { const url = (event as CustomEvent<{url:string}>).detail?.url; if (url) { const to = `/browser?url=${encodeURIComponent(url)}`; if (detached) void openDesktopWindow(to).catch(error=>console.error("Browser navigation failed",error)); else navigate(to); } }; window.addEventListener("yilian:open-browser", open); return () => window.removeEventListener("yilian:open-browser", open); }, [navigate,detached]);
   useEffect(() => {
-    if (!nativeBrowserAvailable() || pathname === "/browser/window") return;
+    if (detached || !nativeBrowserAvailable() || pathname === "/browser/window") return;
     let active = true;
     const stops: Array<()=>void> = [];
     const register=(promise:Promise<()=>void>)=>void promise.then(unlisten=>{if(active)stops.push(unlisten);else unlisten();}).catch(()=>{});
     register(listenForBrowserOpened(tabId => { if (active) navigate(`/browser?tab=${encodeURIComponent(tabId)}`); }));
     register(listenForBrowserNewTab(()=>{if(active)navigate(`/browser?new=${crypto.randomUUID()}`);}));
     return () => { active = false; stops.forEach(stop=>stop()); };
-  }, [navigate, pathname === "/browser/window"]);
+  }, [detached, navigate, pathname === "/browser/window"]);
 }
 
 export default function AppRoot() {
@@ -38,12 +40,13 @@ export default function AppRoot() {
 
 function AppSurface() {
   const { pathname } = useLocation();
+  const main = !currentDesktopWindowModule();
   useBrowserNavigationEvents();
-  useDesktopWorkbenchBridge(pathname !== "/browser/window" && !pathname.startsWith("/floating/"));
-  useDesktopPetChatBridge(pathname !== "/browser/window" && !pathname.startsWith("/floating/"));
+  useDesktopWorkbenchBridge(main && pathname !== "/browser/window" && !pathname.startsWith("/floating/"));
+  useDesktopPetChatBridge(main && pathname !== "/browser/window" && !pathname.startsWith("/floating/"));
   if (pathname === "/browser/window") return <BrowserPage detached />;
   if (pathname === "/floating/call") return <CallOverlay />;
   if (pathname === "/floating/monitor") return <MonitorOverlay />;
   const mode = resolveSurfaceHostMode(import.meta.env.VITE_SURFACE_HOST as string | undefined);
-  return <><MonitorDataHost />{mode === "desktop-skeleton" ? <DesktopSurfaceSkeleton /> : <WorkspaceSurface />}</>;
+  return <>{main && <MonitorDataHost />}{mode === "desktop-skeleton" ? <DesktopSurfaceSkeleton /> : <WorkspaceSurface />}</>;
 }

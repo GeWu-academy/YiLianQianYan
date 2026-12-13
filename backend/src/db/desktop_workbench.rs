@@ -74,6 +74,16 @@ impl Database {
             "1151_desktop_workbench_versioned_layout",
             MigrationOwner::V1TaskWorld,
             include_str!("desktop_workbench_upgrade.sql"),
+        ))?;
+        self.apply_product_migration(&MigrationSpec::new(
+            1152,
+            "1152_desktop_organizer",
+            MigrationOwner::V1TaskWorld,
+            include_str!("desktop_workbench/organizer_v23.sql"),
+        ))?;
+        self.apply_product_migration(&MigrationSpec::new(
+            1153, "1153_desktop_folder_target_kinds", MigrationOwner::V1TaskWorld,
+            "ALTER TABLE desktop_virtual_references ADD COLUMN target_kind TEXT NOT NULL DEFAULT 'local';",
         ))
     }
 }
@@ -149,10 +159,20 @@ pub(crate) fn save(
         return Err(Error::Conflict);
     }
     let (layout, reason) = match write {
-        Write::Save(layout) => {
+        Write::Save(mut layout) => {
             layout.validate()?;
+            for card in layout.pages.iter_mut().flat_map(|p| &mut p.cards) {
+                if let Some(title) = card.new_folder_name.take() {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    tx.execute(
+                        "INSERT INTO desktop_virtual_folders (id,title) VALUES (?1,?2)",
+                        params![id, title.trim()],
+                    )?;
+                    card.resource_id = Some(id);
+                }
+            }
             catalog::validate_new_refs(&tx, &current.layout, &layout, pending)?;
-            (layout, "save".to_string())
+            (layout.with_version(), "save".to_string())
         }
         Write::Restore(revision) => (
             version(&tx, Some(revision))?.layout,
@@ -206,7 +226,7 @@ pub(crate) fn create_template(
         return Err(Error::Invalid("请输入有效的模板名称"));
     }
     layout.validate()?;
-    let layout = layout.clear_bindings();
+    let layout = layout.with_version().clear_bindings();
     let info = TemplateInfo {
         id: uuid::Uuid::new_v4().to_string(),
         name: name.trim().to_owned(),

@@ -61,7 +61,7 @@ impl Database {
         }
         let conn = self.conn();
         let mut statement = conn
-            .prepare("SELECT id,name,text_content,mime_type FROM knowledge_documents ORDER BY id")
+            .prepare("SELECT id,name,text_content,mime_type FROM knowledge_documents WHERE visibility IN ('shared','chat') ORDER BY id")
             .map_err(|error| error.to_string())?;
         let mut rows = statement.query([]).map_err(|error| error.to_string())?;
         let mut best: Vec<Candidate> = Vec::new();

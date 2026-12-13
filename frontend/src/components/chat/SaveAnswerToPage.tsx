@@ -69,8 +69,8 @@ export default function SaveAnswerToPage({ conversation, message, disabled, imag
       {saved ? <p role="status">已保存。 <Link className="rich-save-link" to={workspacePagePath(saved.workspace_id, saved.id)}>打开{saved.title}</Link></p> :
         <div className="rich-form">
           {error && <p role="alert" className="rich-component-error">{error}</p>}
-          {loading ? <p role="status">正在读取工作空间…</p> : !workspaces.length ? <p>没有可以写入的工作空间。</p> : <>
-            <Select label="工作空间" value={workspace} disabled={saving} onChange={event => { setWorkspace(event.target.value); setTarget(undefined); }}
+          {loading ? <p role="status">正在读取空间…</p> : !workspaces.length ? <p>没有可以写入的空间。</p> : <>
+            <Select label="空间" value={workspace} disabled={saving} onChange={event => { setWorkspace(event.target.value); setTarget(undefined); }}
               options={workspaces.map(option => ({ value: option.id, label: option.name }))} />
             <Select label="保存位置" value={mode} disabled={saving} onChange={event => { setMode(event.target.value as typeof mode); setTarget(undefined); }}
               options={[{value:"new",label:"创建根页面"},{value:"child",label:"创建子页面"},{value:"append",label:"追加到已有页面"}]} />

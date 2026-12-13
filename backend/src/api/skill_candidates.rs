@@ -75,6 +75,53 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+#[derive(Deserialize)]
+pub struct LearningPreference {
+    enabled: bool,
+}
+
+fn review_state(server: &AppServer) -> Result<serde_json::Value, String> {
+    use crate::modules::memory_skill::recommendation::{recent_results, MIN_RANKING_RESULTS};
+    let db = &server.db;
+    db.initialize_skill_candidates()?;
+    db.initialize_skill_usage()?;
+    let versions: Vec<(String, u32)> = {
+        let conn = db.conn();
+        let mut query = conn.prepare("SELECT skill_name,version FROM managed_skill_versions WHERE active=1 ORDER BY skill_name")
+            .map_err(|e| e.to_string())?;
+        let rows = query
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    };
+    let mut skills = Vec::new();
+    for (name, version) in versions {
+        let results = recent_results(&db.load_skill_usage_history(&name, version)?);
+        skills.push(
+            json!({"name":name,"version":version,"passed":results.passed,"failed":results.failed}),
+        );
+    }
+    Ok(
+        json!({"enabled":db.learning_from_results_enabled()?,"minimum_results":MIN_RANKING_RESULTS,"skills":skills}),
+    )
+}
+
+pub async fn learning_review(State(server): State<Arc<AppServer>>) -> Response {
+    review_state(&server)
+        .map(|value| Json(value).into_response())
+        .unwrap_or_else(error)
+}
+
+pub async fn set_learning_preference(
+    State(server): State<Arc<AppServer>>,
+    Json(request): Json<LearningPreference>,
+) -> Response {
+    match server.db.set_learning_from_results(request.enabled) {
+        Ok(()) => Json(json!({"enabled":request.enabled})).into_response(),
+        Err(message) => error(message),
+    }
+}
+
 pub async fn create(
     State(server): State<Arc<AppServer>>,
     Json(request): Json<CreateRequest>,

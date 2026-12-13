@@ -322,7 +322,9 @@ pub fn build_router(server: Arc<AppServer>) -> Router {
         .route("/api/memories/activity", get(memories::activity_handler))
         .route(
             "/api/memories/activity/:id",
-            delete(memories::remove_activity_handler),
+            get(memories::activity_history_handler)
+                .put(memories::edit_activity_handler)
+                .delete(memories::remove_activity_handler),
         )
         .route("/api/memories", post(memories::create_handler))
         .route("/api/memories/stats", get(memories::stats_handler))
@@ -445,6 +447,10 @@ pub fn build_router(server: Arc<AppServer>) -> Router {
             get(artifact_download::preview),
         )
         .route("/api/artifacts/:id", get(tasks::get_artifact))
+        .route(
+            "/api/learning-review",
+            get(skill_candidates::learning_review).put(skill_candidates::set_learning_preference),
+        )
         .route(
             "/api/skill-candidates",
             post(skill_candidates::create).get(skill_candidates::list),
@@ -571,6 +577,10 @@ pub fn build_router(server: Arc<AppServer>) -> Router {
         .route("/api/security/audit", get(security::list_audit))
         .route("/api/security/audit/export", post(security::export_audit))
         .route("/api/security/health", get(security::security_health))
+        .route_layer(middleware::from_fn_with_state(
+            server.clone(),
+            logs::record_module_action,
+        ))
         .route_layer(middleware::from_fn_with_state(
             server.clone(),
             require_control_session,

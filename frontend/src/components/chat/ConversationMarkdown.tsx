@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Element, ElementContent, Root } from "hast";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -8,8 +8,22 @@ import { readKnowledgeAnchor } from "../../features/knowledge/knowledgeAnchor";
 import { isExternalHttpUrl, openExternalUrl } from "./externalLink";
 import { ReplyWebSource, type WebSource } from "./ReplyWebSources";
 
+import { HtmlCodePreview, OnlinePreview } from "../../features/resources/InteractivePreview";
+
 const markdownPlugins = [remarkGfm];
-function renderComponents(sources?: ReadonlyMap<string, WebSource>): Components {
+export function CodeActions({ language, source }: { language: string; source: string }) {
+  const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
+  const copyCode = async () => {
+    try { await navigator.clipboard.writeText(source); setCopied("copied"); }
+    catch { setCopied("failed"); }
+  };
+  return <div>
+    {language.toLowerCase() === "html" && <HtmlCodePreview html={source}/>}
+    <button type="button" className="reply-preview-action" onClick={() => void copyCode()}>{copied === "copied" ? "已复制" : copied === "failed" ? "复制失败，重试" : "复制代码"}</button>
+  </div>;
+}
+
+function renderComponents(sources: ReadonlyMap<string, WebSource> | undefined, streaming: boolean): Components {
   return {
   span: ({ node, ...props }) => <span key={node?.properties.dataStreamOffset?.toString()} {...props} />,
   a: ({ node: _node, href, children, ...props }) => {
@@ -20,7 +34,7 @@ function renderComponents(sources?: ReadonlyMap<string, WebSource>): Components 
     const source = external && sources ? sources.get(new URL(href!).href) : undefined;
     return (
       <>
-        <a
+        {external && !streaming ? <OnlinePreview href={href!} title={props.title}>{children}</OnlinePreview> : <a
           {...props}
           href={href}
           target={external ? "_blank" : undefined}
@@ -31,7 +45,7 @@ function renderComponents(sources?: ReadonlyMap<string, WebSource>): Components 
           } : undefined}
         >
           {children}
-        </a>
+        </a>}
         {source && <ReplyWebSource source={source} />}
       </>
     );
@@ -50,12 +64,17 @@ function renderComponents(sources?: ReadonlyMap<string, WebSource>): Components 
       </table>
     </div>
   ),
-  pre: ({ node: _node, ...props }) => (
-    <pre
-      className="code-scroll-container my-3 max-w-full overflow-x-auto rounded-lg border border-[var(--border-soft)] bg-[var(--surface-muted)] p-3 text-xs"
-      {...props}
-    />
-  ),
+  pre: ({ node, children, ...props }) => {
+    const code = node?.children[0];
+    const language = code?.type === "element" && Array.isArray(code.properties.className)
+      ? code.properties.className.find(name => typeof name === "string" && name.startsWith("language-"))?.toString().slice(9) : undefined;
+    const source = code?.type === "element" ? code.children.map(child => child.type === "text" ? child.value : "").join("") : "";
+    return <div className="my-3 min-w-0">
+      <div className="reply-code-heading"><span>{language || "代码"}</span>
+        {!streaming && <CodeActions language={language ?? ""} source={source}/>}</div>
+      <pre {...props} className="code-scroll-container max-w-full overflow-x-auto rounded-lg border border-[var(--border-soft)] bg-[var(--surface-muted)] p-3 text-xs">{children}</pre>
+    </div>;
+  },
   };
 }
 
@@ -110,8 +129,8 @@ function revealStreamingTail(source: string, revealFrom: number) {
   };
 }
 
-export default memo(function ConversationMarkdown({ text, revealFrom, sources }: { text: string; revealFrom?: number; sources?: ReadonlyMap<string, WebSource> }) {
-  const components = useMemo(() => renderComponents(sources), [sources]);
+export default memo(function ConversationMarkdown({ text, revealFrom, sources, streaming = false }: { text: string; revealFrom?: number; streaming?: boolean; sources?: ReadonlyMap<string, WebSource> }) {
+  const components = useMemo(() => renderComponents(sources, streaming), [sources, streaming]);
   return (
     <div className="conversation-markdown prose prose-sm min-w-0 max-w-none">
       <ReactMarkdown

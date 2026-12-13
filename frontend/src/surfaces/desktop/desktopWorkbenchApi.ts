@@ -1,13 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type CardKind = "workspace" | "conversation" | "approval" | "clock" | "application" | "game";
+export type CardKind = "workspace" | "conversation" | "approval" | "clock" | "application" | "game" | "folder" | "grid";
+export type CardDisplay = Partial<Record<"compact" | "no_glow" | "no_background" | "no_border", boolean>>
+  & { offset_x?: number; offset_y?: number };
 export type Card = {
   id: string;
   kind: CardKind;
   resource_id?: string | null;
   group_id?: string | null;
   cover_id?: string | null;
+  display?: CardDisplay;
+  shortcuts?: string[];
+  shortcut_slots?: Record<string, number>;
+  new_folder_name?: string;
   x: number;
   y: number;
   w: number;
@@ -27,7 +33,7 @@ export interface DesktopPage {
   cards: Card[];
 }
 export interface Layout {
-  version: 1;
+  version: 1 | 2 | 3 | 4;
   pages: DesktopPage[];
 }
 export interface Entry {
@@ -47,6 +53,7 @@ export interface Snapshot {
     settled_approvals?: Entry[];
     covers: Entry[];
     shortcuts?: Entry[];
+    folders?: Entry[];
   };
 }
 export interface HistoryItem {
@@ -103,6 +110,7 @@ type Operation =
   | "templates"
   | "save_template"
   | "template"
+  | "folder"
   | "open"
   | "reset";
 async function request<T>(
@@ -119,6 +127,8 @@ async function request<T>(
   return result;
 }
 export const getSnapshot = () => request<Snapshot>("snapshot");
+export const chooseSoftwareExecutable = () => call<string | null>("pick_software_executable");
+export const getDesktopFolder = (scope: string, id: string) => request<Entry[]>("folder", { scope }, { id });
 export const saveLayout = (scope: string, expected_revision: number, layout: Layout) =>
   request<Snapshot>("save", { scope, expected_revision, layout });
 export const resetLayout = (scope: string, expected_revision: number) =>
@@ -142,6 +152,7 @@ export async function getCover(scope: string, id: string): Promise<string> {
 export const listDesktopShortcuts = () => call<Entry[]>("desktop_shortcuts");
 export const openDesktopShortcut = (scope: string, id: string) => call<void>("desktop_shortcut_open", { scope, id });
 export const getDesktopShortcutIcon = (id: string) => call<ArrayBuffer>("desktop_shortcut_icon", { id });
+export const getDesktopSteamCover = (id: string) => call<ArrayBuffer>("desktop_steam_cover", { id });
 export const setEditing = (editing: boolean) => call<void>("desktop_workbench_edit", { editing });
 export const setWorkbenchOpen = (open: boolean) => call<void>("desktop_widget_set", { open });
 export const setWorkbenchMonitor = (monitorId: string | null) =>

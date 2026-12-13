@@ -5,7 +5,7 @@ import { Badge, Button, EmptyState, Modal } from "../../components/ui";
 import { formatMemoryTime } from "./memoryCenterModel";
 import { relationshipKinds } from "./relationship";
 import { layoutRelationshipOverview } from "./relationshipOverviewLayout";
-import { keepMemoryAnchors, layoutMemoryWorld, memoryNodeSize } from "./memoryWorldLayout";
+import { keepMemoryAnchors, layoutMemoryChronology, layoutMemoryWorld, memoryNodeSize } from "./memoryWorldLayout";
 import { memoryStarGlyph, versionRings } from "./memoryStar";
 import { memorySpatialCurve, sampleMemorySpatialCurve, type MemoryPoint3 } from "./memorySpatialCurve";
 import type { MemorySimilarity } from "./memoryGraphApi";
@@ -47,7 +47,7 @@ const memoryEdgeTypes = {memoryCurve: MemoryCurve};
 
 export type CanvasProjection = { positions: Map<string, {x: number; y: number}>; edges: GraphEdge[]; viewport?: Viewport; nodes?: GraphNode[]; shared?: boolean; cameraToolbar?: HTMLElement | null };
 
-export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorrespondence, label, emptyMessage, groupedOverview, packIsolated, space, sharedWorld, affinities = [], actions, panel, emptyAction, fitKey }: {
+export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorrespondence, label, emptyMessage, groupedOverview, packIsolated, space, sharedWorld, affinities = [], actions, panel, emptyAction, fitKey, chronological=false }: {
   graph: MemoryGraph;
   focusId: string | null;
   onFocus: (node: GraphNode | null) => void;
@@ -62,6 +62,7 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
   panel?: ReactNode;
   emptyAction?: ReactNode;
   fitKey?: string;
+  chronological?: boolean;
   onCorrespondence?: (id: string) => void;
   space?: (projection: CanvasProjection) => ReactNode;
 }) {
@@ -89,9 +90,11 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
   const visibleNeighbors = neighbors.slice(0, limit);
   const neighborhood = new Set(focus ? [focus.id, ...visibleNeighbors.flatMap(edge => [edge.source, edge.target])] : []);
   const overview = graph.overview.slice(0, sharedWorld ? shownCount : limit);
-  const shown = focus ? [...new Set([...neighborhood, ...(sharedWorld ? overview : [])])] : overview;
+  const sourceGroups=chronological ? overview.flatMap(id=>graph.nodes.get(id)?.sourceGroup??[]) : [];
+  const shown = chronological ? [...new Set([...overview,...neighborhood,...sourceGroups])] : focus ? [...new Set([...neighborhood, ...(sharedWorld ? overview : [])])] : overview;
   const shownSet = new Set(shown);
-  const visibleEdges = graph.edges.filter(edge => shownSet.has(edge.source) && shownSet.has(edge.target));
+  const visibleEdges = graph.edges.filter(edge => shownSet.has(edge.source) && shownSet.has(edge.target)
+    && (!chronological || edge.kind!=="source" || edge.target===focusId || edge.source===focusId));
   const selectedEdge = graph.edges.find(edge => edge.id === evidenceId);
   const evidence = selectedEdge?.evidence.type === "citation" ? selectedEdge.evidence : null;
 
@@ -106,9 +109,9 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
     else setEvidenceId(edge.id);
   }
 
-  const world = useMemo(() => sharedWorld
+  const world = useMemo(() => chronological ? layoutMemoryChronology(graph.nodes.values()) : sharedWorld
     ? layoutMemoryWorld([...new Set([...graph.overview, ...graph.edges.flatMap(edge => [edge.source,edge.target])])], graph.edges, affinities)
-    : null, [sharedWorld, graph, affinities]);
+    : null, [chronological,sharedWorld, graph, affinities]);
   useEffect(() => { if (world) setAnchors(previous => keepMemoryAnchors(previous, world)); }, [world]);
   useEffect(() => {
     if (lastFitKey.current === fitKey) return;
@@ -135,7 +138,7 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
     });
     return () => cancelAnimationFrame(frame);
   }, [focusId, sharedWorld]);
-  const fixed = useMemo(() => world && keepMemoryAnchors(anchors, world), [anchors, world]);
+  const fixed = useMemo(() => chronological ? world : world && keepMemoryAnchors(anchors, world), [anchors, world, chronological]);
   const canRestore = offsets.size > 0 || !!world && [...world].some(([id, position]) => {
     const retained = fixed?.get(id);
     return retained && (retained.x !== position.x || retained.y !== position.y);
@@ -145,7 +148,7 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
 
   const nodes: Node[] = shown.map((id, index) => {
     const node = graph.nodes.get(id)!;
-    const size = node.kind === "memory" ? memoryNodeSize : {width:180,height:60};
+    const size = chronological ? {width:218,height:node.kind==="memory"?78:42} : node.kind === "memory" ? memoryNodeSize : {width:180,height:60};
     return {
       id,
       initialWidth: sharedWorld ? size.width : undefined,
@@ -161,7 +164,10 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
       style: sharedWorld ? { width: size.width, height: size.height, opacity: focus && !neighborhood.has(id) ? .38 : 1 } : { width: 182 },
       data: { label: <button className={`${move ? "" : "nodrag "}nopan memory-network-node-label`} type="button"
         aria-label={`${kinds[node.kind]} ${node.label}${node.preview ? " " + node.preview : ""}`} aria-pressed={id === focus?.id} onClick={() => focusNode(node)}>
-        {sharedWorld && node.kind === "memory" ? <>
+        {chronological && node.kind==="memory" ? <span className="chronology-record">
+          <span className="chronology-record-meta"><span>{node.caption}</span><time>{node.savedAt?new Date(node.savedAt).toLocaleDateString("zh-CN",{month:"short",day:"numeric"}):""}</time><b>V{node.revision??1}</b></span>
+          <strong>{node.label}</strong><small>{node.participants??node.preview??node.sourceTitle}</small>
+        </span> : sharedWorld && node.kind === "memory" ? <>
           <span className="memory-star-core" data-rings={versionRings(node.changes)} data-revision={node.revision} aria-hidden="true">
             {Array.from({length:versionRings(node.changes)}, (_, index) => <i key={index} style={{inset:-3 - index * 4}} />)}
             {node.revision === undefined ? memoryStarGlyph[node.category ?? ""] ?? "✦" : "V" + node.revision}
@@ -176,7 +182,7 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
   });
   const drawnNodes = new Map(nodes.map(node => [node.id,node]));
   const center = (node: Node) => ({x:node.position.x + (node.initialWidth ?? 0) / 2,y:node.position.y + (node.initialHeight ?? 0) / 2,z:0});
-  const radius = (node: Node) => node.className === "memory-world-node" ? 18 : 32;
+  const radius = (node: Node) => chronological ? (node.initialHeight??48)/2 : node.className === "memory-world-node" ? 18 : 32;
   const edges: Edge[] = visibleEdges.map(edge => {
     const left = offsets.get(edge.source) ?? fixed?.get(edge.source);
     const right = offsets.get(edge.target) ?? fixed?.get(edge.target);
@@ -212,12 +218,12 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
       {focus?.href && <Link className="memory-reference-link" to={focus.href}>{focus.kind === "document" ? "打开原文" : "打开来源对话"}</Link>}
       {actions}
       {sharedWorld && !space && <div className="memory-network-actions">
-        <Button size="sm" variant="ghost" aria-pressed={move} onClick={() => setMove(!move)}>移动节点</Button>
+        {!chronological && <Button size="sm" variant="ghost" aria-pressed={move} onClick={() => setMove(!move)}>移动节点</Button>}
         <Button size="sm" variant="ghost" onClick={() => {
           const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
           void flow.current?.fitView({duration:reduce ? 0 : 180,maxZoom:1.42,padding:.12});
         }}>适合画面</Button>
-        <Button size="sm" variant="ghost" disabled={!canRestore} onClick={() => { setOffsets(new Map()); setAnchors(world ?? new Map()); }}>恢复自动布局</Button>
+        {!chronological && <Button size="sm" variant="ghost" disabled={!canRestore} onClick={() => { setOffsets(new Map()); setAnchors(world ?? new Map()); }}>恢复自动布局</Button>}
       </div>}
       {(sharedWorld ? shownCount < graph.overview.length || !!focus && limit < neighbors.length : limit < (focus ? neighbors.length : graph.overview.length))
         && <Button variant="secondary" size="sm" onClick={() => { setVisible({ focusId, limit: limit + PAGE_SIZE }); if (sharedWorld) setShownCount(count => count + PAGE_SIZE); }}>展开更多</Button>}
@@ -225,7 +231,7 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
     </div>
     {move && <small className="memory-semantic-hint" style={space ? {visibility:"hidden"} : undefined}>拖动星核调整位置。布局偏移在当前图谱页面内保留。</small>}
     <div className="memory-inspect-workbench">
-    <div ref={canvasRef} className="memory-network" data-memory-world={sharedWorld ? "true" : undefined} data-memory-zoom={zoomBand} data-memory-move={move}>
+    <div ref={canvasRef} className="memory-network" data-chronological={chronological || undefined} data-memory-world={sharedWorld ? "true" : undefined} data-memory-zoom={zoomBand} data-memory-move={move}>
       <div className={space ? "memory-network-flat memory-network-flat-hidden" : "memory-network-flat"} aria-hidden={space ? true : undefined}
         ref={element => { if (element) element.inert = Boolean(space); }}>
       <ReactFlow key={sharedWorld ? "world" : `${focus?.id ?? "overview"}:${limit}:${shown.length}`} nodes={nodes} edges={edges} fitView edgeTypes={memoryEdgeTypes}
@@ -259,7 +265,7 @@ export function MemoryGraphCanvas({ graph, focusId, onFocus, onRecord, onCorresp
         <button type="button" onClick={() => openEvidence(edge)}>{edge.occurredAt || formatMemoryTime(edge.evidence.time)} · 查看关系依据</button>
       </li>)}</ul>
     </details>}
-    {evidence && <Modal open title="引用依据" size="md" onClose={() => setEvidenceId(null)}>
+    {evidence && <Modal layout="viewer" open title="引用依据" size="md" onClose={() => setEvidenceId(null)}>
       <div className="memory-activity-detail"><Badge>{evidence.status}</Badge>
         {evidence.excerpt && <p>{evidence.excerpt}</p>}
         {evidence.href && <Link to={evidence.href} className="memory-reference-link">定位原文</Link>}

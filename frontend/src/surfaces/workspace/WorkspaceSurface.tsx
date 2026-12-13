@@ -1,6 +1,8 @@
 import { lazy } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import GlobalVoiceHost, { resolveVoiceContextForRoute } from "../../features/voice/GlobalVoiceHost";
+import DesktopVoiceHost from "../desktop/DesktopVoiceHost";
+import {currentDesktopWindowModule} from "../desktop/desktopWindows";
+import { resolveVoiceContextForRoute } from "../../features/voice/GlobalVoiceHost";
 import AppShell from "../../components/layout/AppShell";
 import ChatPage from "../../pages/ChatPage";
 import GoalReminderHost from "../../features/task-world/GoalReminderHost";
@@ -10,6 +12,7 @@ import { taskWorkflowDestination } from "../../features/workflows/taskGraphRoute
 
 const BrowserPage = lazy(() => import("../../features/browser/BrowserPage"));
 const SoftwarePage = lazy(() => import("../../features/software/SoftwarePage"));
+const DesktopHome = lazy(() => import("../desktop/DesktopHome"));
 const ConnectorsPage = lazy(() => import("../../features/connectors/ConnectorsPage"));
 const TaskWorldPage = lazy(() => import("../../features/task-world/TaskWorldPage"));
 const MorePage = lazy(() => import("../../pages/MorePage"));
@@ -34,13 +37,13 @@ const SetupWizardPage = lazy(() => import("../../pages/SetupWizardPage"));
 export default function WorkspaceSurface() {
   const { pathname, search, hash } = useLocation();
   return (
-    <GlobalVoiceHost contextPatch={resolveVoiceContextForRoute(pathname, "standalone")}>
-    <GoalReminderHost />
-    <PersonalAssistantNoticeHost />
-    <SoftwareMonitorNotices />
+    <DesktopVoiceHost contextPatch={resolveVoiceContextForRoute(pathname, "standalone")}>
+    {!currentDesktopWindowModule() && <><GoalReminderHost /><PersonalAssistantNoticeHost /><SoftwareMonitorNotices /></>}
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<Navigate to="/chat" replace />} />
+        <Route index element={<Navigate to="/desktop" replace />} />
+        <Route path="desktop" element={<DesktopHome />} />
+        <Route path="desktop/apps/:appId" element={<SoftwarePage />} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="chat/:id" element={<ChatPage />} />
         <Route path="browser" element={<BrowserPage />} />
@@ -72,6 +75,6 @@ export default function WorkspaceSurface() {
         <Route path="*" element={<Navigate to="/chat" replace />} />
       </Route>
     </Routes>
-    </GlobalVoiceHost>
+    </DesktopVoiceHost>
   );
 }

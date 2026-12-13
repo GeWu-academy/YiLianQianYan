@@ -6,6 +6,7 @@ import Button from "./Button";
 import { useDialogFocusLifecycle } from "./useDialogFocusLifecycle";
 
 export type ModalSize = "sm" | "md" | "lg" | "xl";
+export type ModalLayout = "compact" | "editor" | "viewer";
 export type ModalVariant = "default" | "danger";
 
 export interface ModalProps {
@@ -14,6 +15,7 @@ export interface ModalProps {
   title: string;
   size?: ModalSize;
   variant?: ModalVariant;
+  layout?: ModalLayout;
   children: ReactNode;
   className?: string;
   footer?: ReactNode;
@@ -21,19 +23,22 @@ export interface ModalProps {
   returnFocusRef?: RefObject<HTMLElement>;
 }
 
-const modalSizes: Record<ModalSize, string> = {
-  sm: "max-w-[420px]",
-  md: "max-w-[560px]",
-  lg: "max-w-[740px]",
-  xl: "max-w-[920px]",
+// Existing callers can keep their size hints while sibling editors share
+// a common frame. Confirmation prompts remain compact and content-driven.
+const layoutForSize: Record<ModalSize, ModalLayout> = {
+  sm: "compact",
+  md: "editor",
+  lg: "editor",
+  xl: "viewer",
 };
 
 export default function Modal({
   open,
   onClose,
   title,
-  size = "sm",
+  size = "md",
   variant = "default",
+  layout,
   children,
   className,
   footer,
@@ -59,12 +64,12 @@ export default function Modal({
       <div
         ref={panelRef}
         role="dialog"
+        data-layout={layout ?? layoutForSize[size]}
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
           "shared-dialog shadow-float-token relative flex flex-col w-full max-h-[calc(100dvh-32px)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-soft)] bg-[var(--surface-solid)] text-[var(--text)] text-[length:var(--font-size-body)] outline-none animate-scale-in",
-          modalSizes[size],
           className
         )}
         onClick={(event) => event.stopPropagation()}

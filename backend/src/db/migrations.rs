@@ -88,7 +88,23 @@ impl MigrationSpec {
         } else {
             self.sql.replace('\n', "\r\n")
         };
-        format!("{:x}", Sha256::digest(alternate.as_bytes())) == stored
+        if format!("{:x}", Sha256::digest(alternate.as_bytes())) == stored {
+            return true;
+        }
+        // A Windows build used LF inside these SQL files and CRLF at EOF.
+        // Verify the digest of that exact byte layout for the affected migrations.
+        if self.owner == MigrationOwner::V1TaskWorld
+            && matches!(
+                (self.version, self.name),
+                (1110, "1110_local_onboarding") | (1111, "1111_activity_events")
+            )
+        {
+            let lf = self.sql.replace("\r\n", "\n");
+            if let Some(body) = lf.strip_suffix('\n') {
+                return format!("{:x}", Sha256::digest(format!("{body}\r\n").as_bytes())) == stored;
+            }
+        }
+        false
     }
 
     pub(crate) fn digest(&self) -> String {

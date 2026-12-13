@@ -1,6 +1,7 @@
 //! Project-scoped desktop software sessions. Neither registrations nor host
 //! correlation confer Gateway authority, process ownership, or message access.
 mod actions;
+mod desktop;
 mod evidence;
 mod lifecycle;
 mod management;
@@ -8,6 +9,7 @@ pub mod model;
 pub(crate) mod monitor;
 mod operations;
 mod store;
+mod wechat_send;
 use crate::db::Database;
 pub use model::*;
 use parking_lot::{Mutex, RwLock};
@@ -84,6 +86,7 @@ pub struct SoftwareRuntime {
     epoch: AtomicU64,
     closing: AtomicBool,
     monitors: Mutex<HashMap<String, monitor::MonitorEntry>>,
+    desktop_preview: Mutex<Option<desktop::PreviewPin>>,
     init_error: Option<SoftwareError>,
 }
 impl SoftwareRuntime {
@@ -132,6 +135,7 @@ impl SoftwareRuntime {
             epoch: AtomicU64::new(1),
             closing: AtomicBool::new(false),
             monitors: Mutex::new(HashMap::new()),
+            desktop_preview: Mutex::new(None),
             init_error: init_error.or(recovery_error),
         }
     }
@@ -200,7 +204,7 @@ impl SoftwareRuntime {
         records.truncate(200);
         Ok(records)
     }
-    fn registration(&self, id: &str) -> Result<Registration, SoftwareError> {
+    pub(crate) fn registration(&self, id: &str) -> Result<Registration, SoftwareError> {
         self.ready()?;
         let registration = self
             .state

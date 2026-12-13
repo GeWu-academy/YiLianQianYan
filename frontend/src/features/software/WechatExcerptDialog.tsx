@@ -4,12 +4,13 @@ import {Button, Modal, Textarea} from "../../components/ui";
 import {chatSelection, suggestChatSelection, type ChatPoint} from "./chatExcerpt";
 
 interface Props {
+  returnFocusRef?: React.RefObject<HTMLElement>;
   source: {png: string} | {text: string};
   onClose: () => void;
   onUse: (text: string) => void;
 }
 
-export default function WechatExcerptDialog({source, onClose, onUse}: Props) {
+export default function WechatExcerptDialog({returnFocusRef, source, onClose, onUse}: Props) {
   const png = "png" in source ? source.png : undefined;
   const image = useRef<HTMLImageElement>(null);
   const anchor = useRef<ChatPoint | null>(null);
@@ -62,7 +63,7 @@ export default function WechatExcerptDialog({source, onClose, onUse}: Props) {
     }
   }
 
-  return <Modal open title="读取当前群聊" size="xl" onClose={onClose} footer={<>
+  return <Modal open returnFocusRef={returnFocusRef} layout="editor" title="读取当前群聊" size="xl" onClose={onClose} footer={<>
     <Button variant="secondary" onClick={onClose}>取消</Button>
     {png && text !== null && <Button variant="secondary" onClick={() => {setText(null); setCropPreview(""); setError("");}}>重新框选</Button>}
     {text === null ? <Button loading={busy} disabled={busy || !area?.width || !area.height} onClick={() => void recognize()}>识别选区</Button> :

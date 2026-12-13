@@ -1,0 +1,279 @@
+/* Frosted tint and an inset edge remain visible in each clipped desktop window. */
+.dw-workbench[data-appearance] {
+  --dw-pane: color-mix(in srgb, var(--surface-solid) 86%, var(--dw-tint-color));
+  --glass-tint: color-mix(in srgb, var(--dw-pane) var(--dw-glass-strength), transparent);
+  --glass-glint: rgb(255 255 255 / 66%);
+  --glass-reflection: color-mix(in srgb, var(--dw-tint-color) 37%, transparent);
+  --glass-shadow: rgb(34 52 82 / 17%);
+  --dw-ink: color-mix(in srgb, var(--text-primary) 85%, var(--text-secondary));
+  --float-tint: color-mix(in srgb, var(--dw-pane) max(72%, var(--dw-glass-strength)), transparent);
+  --float-color: color-mix(in srgb, var(--dw-tint-color) 40%, transparent);
+  --dw-highlight: color-mix(in srgb, var(--dw-tint-color) 47%, var(--surface-solid));
+}
+:root[data-color-scheme="dark"] .dw-workbench:is([data-appearance="glass"], [data-appearance="theme"]),
+.dw-workbench:is([data-appearance="dark"],[data-appearance="airy"]) {
+  --glass-glint: rgb(231 245 255 / 19%);
+  --glass-reflection: color-mix(in srgb, var(--dw-tint-color) 22%, transparent);
+  --glass-shadow: rgb(8 13 24 / 37%);
+  --float-light: rgb(220 239 255 / 21%);
+  --float-color: color-mix(in srgb, var(--dw-tint-color) 23%, transparent);
+  --dw-pane: color-mix(in srgb, var(--surface-solid) 95%, var(--dw-tint-color));
+  --dw-highlight: color-mix(in srgb, var(--dw-tint-color) 25%, var(--surface-solid));
+}
+.dw-workbench[data-appearance] .dw-card[data-kind] {
+  border: 1px solid transparent;
+  border-radius: min(var(--dw-card-radius), calc(var(--dw-track) / 2));
+  color: var(--text-primary);
+  background:
+    radial-gradient(ellipse at 103% 110%, var(--glass-reflection), transparent 55%),
+    linear-gradient(138deg, var(--glass-glint) -25%, transparent 38%, transparent 75%, rgb(229 236 255 / 10%)),
+    var(--glass-tint);
+  backdrop-filter: blur(13px) saturate(1.32);
+  box-shadow: inset 0 1px 1px var(--glass-glint), inset 1px 0 4px var(--glass-glint),
+    inset -1px -2px 4px rgb(65 108 156 / 17%), 0 3px 9px var(--glass-shadow);
+}
+.dw-workbench .dw-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  background: conic-gradient(from 140deg, rgb(245 251 255 / 81%), rgb(159 186 219 / 16%) 15%,
+    rgb(255 255 255 / 84%) 38%, rgb(255 255 255 / 12%) 61%, rgb(174 202 241 / 58%) 81%, rgb(245 251 255 / 81%));
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.dw-workbench .dw-card-kind, .dw-workbench .dw-card-bottom, .dw-workbench .dw-clock-date,
+.dw-workbench .dw-page-name, .dw-workbench .dw-status { color:var(--dw-ink); }
+.dw-workbench .dw-card:not([data-short="true"]):not([data-narrow="true"]) {
+  padding: 13px 15px;
+  gap: 5px;
+}
+.dw-workbench .dw-card[data-kind="grid"] { padding: 0; }
+.dw-workbench .dw-card:not([data-short="true"]):not([data-narrow="true"]) .dw-card-kind { font-weight: 550; font-size: 12px; gap: 7px; }
+.dw-workbench .dw-card[data-kind="clock"] .dw-card-top { display: none; }
+.dw-workbench .dw-card[data-kind="clock"] { align-items: center; }
+.dw-workbench .dw-card[data-kind="clock"] .dw-card-title { text-align: center; width:100%; }
+.dw-clock-time { font-family: var(--dw-clock-font, inherit); font-weight: var(--dw-clock-weight, 530); line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: -.045em; }
+.dw-workbench .dw-card[data-kind="clock"][data-narrow="false"] .dw-clock-time { font-size: clamp(24px, calc(var(--dw-cell) * .58), 43px); }
+.dw-workbench .dw-clock-date { margin-top: 7px; font-size: 12px; font-weight: 500; }
+.dw-clock-date > span { margin-inline-start: 7px; }
+.dw-workbench .dw-card[data-kind="clock"][data-narrow="true"] { padding-inline: 2px; }
+.dw-workbench .dw-card[data-kind="clock"][data-narrow="true"] .dw-clock-date > span { display:block; margin: 2px 0 0; }
+.dw-workbench .dw-card[data-kind="clock"][data-narrow="true"] time { font-size: 17px; }
+/* Keep the wallpaper visible through the clock and launchers. A clock whose
+   background is switched off also needs contrast over the actual wallpaper. */
+@media (prefers-contrast: no-preference) and (forced-colors: none) {
+  .dw-workbench[data-appearance="glass"][data-editing="false"]
+    .dw-card:is([data-kind="grid"],[data-kind="clock"]):not([data-no-glow],[data-no-background],[data-no-border]) {
+    --glass-tint: color-mix(in srgb, var(--dw-pane) calc(var(--dw-glass-strength) * .68), transparent);
+    --glass-glint: rgb(255 255 255 / 36%);
+    --glass-reflection: color-mix(in srgb, var(--dw-tint-color) 22%, transparent);
+    --glass-shadow: rgb(36 49 93 / 10%);
+  }
+  .dw-workbench[data-appearance="glass"][data-editing="false"]
+    .dw-card:is([data-kind="grid"],[data-kind="clock"])::after { opacity: .62; }
+  .dw-workbench[data-appearance="airy"] {
+    --dw-pane: #242e46;
+    --float-light: rgb(242 249 255 / 24%);
+    --float-color: rgb(161 200 236 / 10%);
+    --glass-glint: rgb(246 252 255 / 24%);
+    --glass-reflection: rgb(131 184 231 / 12%);
+    --glass-shadow: rgb(6 17 42 / 14%);
+  }
+  .dw-workbench[data-appearance="airy"] .dw-card[data-kind="grid"] {
+    --glass-tint: color-mix(in srgb, #334159 calc(var(--dw-glass-strength) * .56), transparent);
+  }
+  .dw-workbench[data-appearance="airy"] .dw-card[data-kind="clock"]:not([data-no-background]) {
+    background: color-mix(in srgb, #18263f calc(var(--dw-glass-strength) * .16), transparent);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .dw-workbench[data-appearance="airy"] .dw-card::after { opacity: .42; }
+  .dw-workbench[data-appearance="airy"] .dw-card[data-kind="clock"]::after { opacity: .14; }
+  .dw-workbench[data-appearance="airy"] .dw-card[data-kind="clock"] :is(.dw-card-title,.dw-clock-date),
+  .dw-workbench .dw-card[data-kind="clock"][data-no-background="true"] :is(.dw-card-title,.dw-clock-date) {
+    color: white;
+    text-shadow: 0 1px 4px rgb(11 25 52 / 74%), 0 2px 12px rgb(6 18 37 / 56%);
+  }
+  .dw-workbench[data-appearance="airy"][data-editing="true"] .dw-card[data-kind="clock"]
+    :is(.dw-icon,.dw-resize-corner),
+  .dw-workbench[data-editing="true"] .dw-card[data-no-background="true"]
+    :is(.dw-icon,.dw-resize-corner) {
+    color: white;
+    background: rgb(23 32 54 / 62%);
+    border-radius: 8px;
+  }
+  .dw-workbench[data-appearance="airy"][data-editing="true"] .dw-card[data-kind="clock"]
+    :is(.dw-icon,.dw-resize-corner):is(:hover,:focus-visible),
+  .dw-workbench[data-editing="true"] .dw-card[data-no-background="true"]
+    :is(.dw-icon,.dw-resize-corner):is(:hover,:focus-visible) {
+    background: rgb(23 32 54 / 86%);
+  }
+}
+.dw-workbench[data-editing="false"] .dw-card[data-kind="clock"][data-narrow="false"] {
+  padding: 6px;
+  container-type: inline-size;
+}
+.dw-workbench[data-editing="false"] .dw-card[data-kind="clock"][data-narrow="false"] .dw-clock-time {
+  font-size: clamp(24px, min(34cqw, calc(var(--dw-cell) * .74)), 54px);
+  font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  font-weight: 350;
+  letter-spacing: -.035em;
+}
+.dw-workbench[data-editing="false"] .dw-card[data-kind="clock"][data-narrow="false"][data-short="true"] .dw-clock-time {
+  font-size: min(32cqw, 38px);
+}
+.dw-workbench[data-editing="false"] .dw-card[data-kind="grid"][data-short="true"] {
+  border-radius: min(calc(var(--dw-card-radius) * 1.38), calc(var(--dw-track) / 2));
+}
+.dw-inbox { display:flex; gap:10px; align-items:center; min-width:0; margin-block:auto; }
+.dw-inbox .dw-card-title { flex:1; margin:0; font-weight:550; font-size:15px; line-height:1.4; }
+.dw-inbox-count { display:grid; place-items:center; min-width:36px; height:36px; padding:0 5px; border-radius:13px;
+  font-size:21px; font-variant-numeric:tabular-nums; font-weight:600; background:var(--dw-highlight); }
+.dw-inbox-count[data-empty="true"] { color:#29655c; background:rgb(202 242 230 / 88%); }
+.dw-card[data-inbox="true"][data-compact-card="true"] .dw-card-top { display:none; }
+.dw-workbench .dw-card[data-kind="application"], .dw-workbench .dw-card[data-kind="game"]:not(:has(.dw-game-cover)) {
+  display: flex;
+  flex-direction: column;
+  justify-content:center;
+  text-align:center;
+  align-items:center;
+  padding:3px;
+  gap:3px;
+}
+.dw-workbench .dw-card[data-kind="application"] > .dw-shortcut-icon,
+.dw-workbench .dw-card[data-kind="game"] > .dw-shortcut-icon {
+  flex: none;
+  width: var(--dw-shortcut-size, 44px);
+  height: var(--dw-shortcut-size, 44px);
+  max-width: min(100%, var(--dw-track));
+  max-height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px rgb(21 31 51 / 14%));
+}
+.dw-workbench[data-icon-scale="0"] { --dw-icon-fraction: .7; }
+.dw-workbench[data-icon-scale="2"] { --dw-icon-fraction: 1; }
+.dw-workbench .dw-card:is([data-kind="application"], [data-kind="game"])[data-short="true"] > .dw-shortcut-icon {
+  height: min(var(--dw-shortcut-size,44px),calc((100% - var(--dw-label-size,12px) - 5px) * var(--dw-icon-fraction,.87)));
+  width: auto;
+  aspect-ratio: 1;
+}
+.dw-workbench .dw-card:is([data-kind="application"],[data-kind="game"]) .dw-card-title {
+  flex: none;
+  margin:0;
+  font-weight: 500;
+  font-size:var(--dw-label-size,12px);
+  line-height:calc(var(--dw-label-size,12px) + 2px);
+  min-height:0;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+.dw-workbench .dw-card:has(.dw-game-cover) .dw-card-title {
+  align-self:center;
+  max-width:100%;
+  padding:6px;
+  font-weight:600;
+  color:white;
+  background:linear-gradient(90deg, rgb(22 24 40 / 63%), rgb(35 34 56 / 44%));
+  border-radius:9px;
+  backdrop-filter:blur(6px);
+}
+.dw-workbench .dw-card:has(.dw-game-cover) { justify-content:flex-end; }
+.dw-workbench[data-appearance] .dw-card[data-kind="game"]:has(.dw-game-cover) {
+  border-radius: max(16px, var(--dw-card-radius, 18px));
+  padding: 0;
+  overflow: hidden;
+  border-color: transparent;
+}
+.dw-workbench .dw-card[data-kind="game"] > .dw-game-cover { border-radius: inherit; }
+.dw-workbench .dw-card[data-kind="game"]:has(.dw-game-cover) .dw-card-title { display: none; }
+.dw-workbench[data-icon-tiles="false"][data-editing="false"] .dw-card:is([data-kind="application"],[data-kind="game"]:not(:has(.dw-game-cover))) {
+  border-color:transparent;
+  background:transparent;
+  box-shadow:none;
+  backdrop-filter:none;
+}
+.dw-workbench[data-icon-tiles="false"][data-editing="false"] .dw-card:is([data-kind="application"],[data-kind="game"]:not(:has(.dw-game-cover)))::after { display:none; }
+.dw-workbench[data-icon-tiles="false"][data-editing="false"] .dw-card:is([data-kind="application"],[data-kind="game"]:not(:has(.dw-game-cover))) .dw-card-title {
+  color: white;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 90%), 0 0 4px rgb(0 0 0 / 78%);
+}
+.dw-workbench[data-icon-labels="false"] .dw-card:is([data-kind="application"],[data-kind="game"]) .dw-card-title,
+.dw-workbench .dw-card[data-compact-card="true"]:is([data-kind="application"],[data-kind="game"]) .dw-card-title { display:none; }
+.dw-workbench[data-icon-labels="false"] .dw-card[data-kind="application"][data-short="true"] > .dw-shortcut-icon {
+  height: min(var(--dw-shortcut-size,44px),calc(100% * var(--dw-icon-fraction,.87)));
+}
+.dw-workbench[data-editing="false"] .dw-card:is([data-kind="workspace"],[data-kind="conversation"],[data-kind="folder"],[data-kind="approval"]):not([data-inbox]) {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.dw-workbench[data-editing="false"] .dw-card:not([data-kind="grid"],[data-kind="application"],[data-kind="game"]) .dw-card-title {
+  margin: 0;
+}
+.dw-workbench[data-editing="false"] .dw-card[data-inbox] .dw-inbox { justify-content: center; }
+.dw-workbench[data-editing="false"] .dw-card[data-inbox] .dw-inbox .dw-card-title { flex: 0 1 auto; }
+.dw-workbench[data-editing="false"] .dw-card[data-narrow="true"]:not([data-kind="clock"]) .dw-card-top {
+  display: none;
+}
+.dw-workbench[data-editing="false"] .dw-card[data-kind="folder"]:has(.dw-game-cover) .dw-card-top { display: none; }
+.dw-workbench[data-editing="false"] .dw-card[data-kind="folder"]:has(.dw-game-cover) { align-items: end; }
+.dw-workbench[data-editing="false"] .dw-card[data-kind="folder"]:has(.dw-game-cover) .dw-card-title { position: relative; }
+.dw-workbench[data-editing="true"] .dw-card:is([data-kind="application"],[data-kind="game"])[data-short="true"] {
+  padding-bottom: 18px;
+}
+.dw-workbench[data-editing="true"] .dw-card[data-kind="application"][data-short="true"] > .dw-shortcut-icon {
+  height: min(var(--dw-shortcut-size,44px),100%);
+}
+.dw-workbench[data-editing="true"] .dw-card[data-kind="application"][data-short="true"] .dw-card-title { display:none; }
+.dw-workbench .dw-card[data-kind="application"][data-short="true"] .dw-card-bottom { right: 4px; bottom: 0; }
+.dw-workbench[data-appearance] .dw-group-heading {
+  background: var(--glass-tint);
+  border-radius: 12px;
+  backdrop-filter: blur(8px) saturate(1.25);
+  box-shadow: inset 0 1px 1px var(--glass-glint);
+}
+.dw-workbench[data-motion="false"] *,
+.dw-workbench[data-motion="false"] *::before,
+.dw-workbench[data-motion="false"] *::after { transition:none!important; animation:none!important; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dw-workbench[data-motion="true"] .dw-card::after {
+    background-size:145% 145%;
+    background-position:24% 22%;
+    transition:background-position 230ms ease-out;
+  }
+  .dw-workbench[data-motion="true"] .dw-card:is(:hover,:focus-within)::after { background-position:76% 72%; }
+  .dw-workbench[data-motion="true"][data-editing="false"] :is(.dw-card > .dw-shortcut-icon, .dw-slot-art) {
+    transition: transform 215ms cubic-bezier(.22,.86,.27,1.25);
+  }
+  .dw-workbench[data-motion="true"][data-editing="false"] .dw-card:has(.dw-open-card:is(:hover,:focus-visible)) > .dw-shortcut-icon,
+  .dw-workbench[data-motion="true"][data-editing="false"] .dw-slot:enabled:is(:hover,:focus-visible) .dw-slot-art {
+    transform: translateY(-2px) scale(1.065);
+  }
+  .dw-workbench[data-motion="true"][data-editing="false"] .dw-card:has(.dw-open-card:active) > .dw-shortcut-icon,
+  .dw-workbench[data-motion="true"][data-editing="false"] .dw-slot:enabled:active .dw-slot-art {
+    transform: scale(.93);
+    transition: transform 80ms ease-out;
+  }
+}
+.dw-workbench[data-editing="false"] .dw-slot:enabled:hover {
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--surface-solid) 42%, transparent), transparent 72%);
+}
+.dw-workbench[data-pressure="true"] :is(.dw-card,.dw-group-heading) { backdrop-filter:none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .dw-desktop-surface .dw-workbench[data-appearance] .dw-card[data-kind],
+  .dw-workbench[data-appearance] .dw-group-heading {
+    background: var(--surface-solid);
+    backdrop-filter:none;
+    border-color:currentColor;
+    box-shadow:none;
+  }
+  .dw-workbench .dw-card::after { display:none; }
+  .dw-workbench[data-icon-tiles="false"][data-editing="false"] .dw-card:is([data-kind="application"],[data-kind="game"]:not(:has(.dw-game-cover))) .dw-card-title {
+    color:var(--text-primary); text-shadow:none;
+  }
+}

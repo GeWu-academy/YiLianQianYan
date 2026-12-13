@@ -118,7 +118,7 @@ pub(crate) fn trusted_app_origin(view: &Webview) -> Result<(), String> {
         || url.scheme() == "http"
             && url.host_str() == Some("tauri.localhost")
             && url.port().is_none();
-    let dev_origin = cfg!(debug_assertions)
+    let dev_origin = tauri::is_dev()
         && view
             .app_handle()
             .config()

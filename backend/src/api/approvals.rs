@@ -132,6 +132,12 @@ fn consume_spoken_attested(
     let Some(attestation_id) = body.attestation_id.as_deref() else {
         return Ok(None);
     };
+    if approve && approval.tool_name == "software_wechat_send" {
+        return Err((
+            StatusCode::CONFLICT,
+            "请在微信发送审批卡中核对收件人和完整正文后确认".into(),
+        ));
+    }
     if body.conversation_id.as_deref() != Some(approval.conversation_id.as_str()) {
         return Err((StatusCode::CONFLICT, "语音审批上下文不匹配".to_string()));
     }

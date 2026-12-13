@@ -210,6 +210,6 @@ export default function BrowserPage({ detached = false }: {detached?: boolean}) 
  {dialog==="requests"&&<PendingNativeActions requests={requests} onClose={()=>setDialog(null)} onResolved={refresh}/>}
  {dialog==="vault"&&<BrowserCredentialVault origin={current?.url ?? ""} onClose={()=>setDialog(null)}/>}
  {dialog==="tools"&&<BrowserTools key={`${current?.session_id}:${current?.tab_id}`} tab={current} zoom={current?ui.zoom[current.tab_id]||1:1} busy={busy} error={error} onZoom={factor=>void zoom(factor)} onFind={()=>{setDialog(null);setFindOpen(true);}} onBookmark={()=>setDialog("editor")} onClear={clearData} onClose={()=>setDialog(null)}/>}
- {dialog==="close"&&closeTarget&&<Modal open title="结束临时会话" onClose={()=>{setDialog(null);setCloseTarget(null);}}><p className="mb-4 text-sm">关闭“{closeTarget.title||closeTarget.url}”将丢弃此临时会话的登录状态和未提交表单。切换显示模式会保留页面。</p><Button variant="danger" disabled={busy} onClick={()=>void closeTab(closeTarget)}>关闭并丢弃会话</Button></Modal>}
+ {dialog==="close"&&closeTarget&&<Modal open title="结束临时会话" layout="compact" onClose={()=>{setDialog(null);setCloseTarget(null);}}><p className="mb-4 text-sm">关闭“{closeTarget.title||closeTarget.url}”将丢弃此临时会话的登录状态和未提交表单。切换显示模式会保留页面。</p><Button variant="danger" disabled={busy} onClick={()=>void closeTab(closeTarget)}>关闭并丢弃会话</Button></Modal>}
  </section>;
 }

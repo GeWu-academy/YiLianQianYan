@@ -121,6 +121,7 @@ impl MemorySkillService {
                 )
             })
             .collect();
+        let use_feedback = self.db.learning_from_results_enabled()?;
         let mut ranked = Vec::with_capacity(lexical.len());
         for mut recommendation in lexical {
             let Some(skill) =
@@ -128,11 +129,24 @@ impl MemorySkillService {
             else {
                 continue;
             };
-            let (success_bp, report_ids) = history_summary(&skill.history);
-            if let Some(success_bp) = success_bp {
+            let summary = recent_results(&skill.history);
+            let (success_bp, report_ids) = summary.score_and_reports();
+            if let Some(success_bp) = success_bp.filter(|_| use_feedback) {
                 recommendation.score_bp =
                     ((u32::from(recommendation.score_bp) * 70 + u32::from(success_bp) * 30 + 50)
                         / 100) as u16;
+            }
+            if use_feedback {
+                recommendation.rationale.push_str(&format!(
+                    "；最近 {} 个独立目标中 {} 个通过验收{}",
+                    summary.finished(),
+                    summary.passed,
+                    if success_bp.is_some() {
+                        "，已参与本次排序"
+                    } else {
+                        "，满 5 个后参与排序"
+                    }
+                ));
             }
             recommendation.evidence_report_ids = report_ids;
             if !recommendation.evidence_report_ids.is_empty() {
@@ -191,38 +205,68 @@ fn rank_skills(goal: &str, installed: &[SkillRecommendation]) -> Vec<SkillRecomm
     ranked
 }
 
-fn history_summary(history: &[SkillUsageHistory]) -> (Option<u16>, Vec<String>) {
-    let mut per_report = HashMap::<String, (String, i64)>::new();
-    for row in history {
-        if let Some(report_id) = row.report_id.as_deref() {
-            per_report
-                .entry(report_id.to_owned())
-                .or_insert((row.outcome.clone(), row.recorded_at_ms));
+pub(crate) const MIN_RANKING_RESULTS: usize = 5;
+const RECENT_GOALS: usize = 30;
+
+#[derive(Default)]
+pub(crate) struct LearningResults {
+    pub passed: usize,
+    pub failed: usize,
+    report_ids: Vec<String>,
+}
+impl LearningResults {
+    pub fn finished(&self) -> usize {
+        self.passed + self.failed
+    }
+    fn score_and_reports(&self) -> (Option<u16>, Vec<String>) {
+        let n = self.finished();
+        let score = (n >= MIN_RANKING_RESULTS).then(|| ((self.passed * 10_000 + n / 2) / n) as u16);
+        (score, self.report_ids.clone())
+    }
+}
+
+// A retry or revised draft is another attempt at the same goal. Count that
+// goal once using its latest conclusive report; keep incomplete work pending.
+pub(crate) fn recent_results(history: &[SkillUsageHistory]) -> LearningResults {
+    let mut completed: Vec<_> = history
+        .iter()
+        .filter(|row| row.report_id.is_some() && matches!(row.outcome.as_str(), "pass" | "fail"))
+        .collect();
+    completed.sort_by(|a, b| {
+        b.recorded_at_ms
+            .cmp(&a.recorded_at_ms)
+            .then_with(|| b.goal_version.cmp(&a.goal_version))
+            .then_with(|| a.report_id.cmp(&b.report_id))
+    });
+    let mut goals = std::collections::HashSet::new();
+    let mut reports = std::collections::HashSet::new();
+    let mut summary = LearningResults::default();
+    for row in completed {
+        let Some(id) = row.report_id.as_deref() else {
+            continue;
+        };
+        if goals.contains(&row.goal_id) || reports.contains(id) {
+            continue;
+        }
+        goals.insert(&row.goal_id);
+        reports.insert(id);
+        match row.outcome.as_str() {
+            "pass" => summary.passed += 1,
+            _ => summary.failed += 1,
+        }
+        if summary.report_ids.len() < 3 {
+            summary.report_ids.push(id.to_owned());
+        }
+        if summary.finished() == RECENT_GOALS {
+            break;
         }
     }
-    let eligible = per_report
-        .values()
-        .filter(|(outcome, _)| matches!(outcome.as_str(), "pass" | "fail"))
-        .count();
-    let passes = per_report
-        .values()
-        .filter(|(outcome, _)| outcome == "pass")
-        .count();
-    let score = (eligible >= 5).then(|| ((passes * 10_000 + eligible / 2) / eligible) as u16);
-    let mut reports: Vec<_> = per_report.into_iter().collect();
-    reports.sort_by(|left, right| {
-        right
-            .1
-             .1
-            .cmp(&left.1 .1)
-            .then_with(|| left.0.cmp(&right.0))
-    });
-    let report_ids = reports
-        .into_iter()
-        .take(3)
-        .map(|(report_id, _)| report_id)
-        .collect();
-    (score, report_ids)
+    summary
+}
+
+#[cfg(test)]
+fn history_summary(history: &[SkillUsageHistory]) -> (Option<u16>, Vec<String>) {
+    recent_results(history).score_and_reports()
 }
 
 fn trim_recommendation_context(
@@ -304,6 +348,21 @@ mod tests {
 
         assert_eq!(recommend_skills("整理下载文件", &installed, 1).len(), 1);
         assert!(recommend_skills("整理下载文件", &installed, 0).is_empty());
+    }
+
+    #[test]
+    fn repeated_attempts_on_one_goal_do_not_outvote_other_work() {
+        let attempts: Vec<_> = (0..8)
+            .map(|i| crate::db::SkillUsageHistory {
+                goal_id: "one-goal".into(),
+                goal_version: 1,
+                draft_id: format!("draft-{i}"),
+                report_id: Some(format!("report-{i}")),
+                outcome: "pass".into(),
+                recorded_at_ms: i,
+            })
+            .collect();
+        assert_eq!(super::history_summary(&attempts).0, None);
     }
 
     #[test]

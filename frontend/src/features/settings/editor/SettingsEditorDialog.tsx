@@ -450,7 +450,7 @@ function SettingsEditor({ nodeKey, onClose, onSaved }: SettingsEditorDialogProps
       }} />;
   }
 
-  return <SettingsDialogLayout title={editorTitles[nodeKey]} size={nodeKey === "model" ? "lg" : "md"} onClose={onClose} closeDisabled={saving} unsaved={isUnsaved}
+  return <SettingsDialogLayout title={editorTitles[nodeKey]} onClose={onClose} closeDisabled={saving} unsaved={isUnsaved}
     error={saveError} notice={notice} action={action} secondaryActions={secondaryActions}>
     {usesSettingsDraft && !loaded ? (!saveError && <p role="status" className="settings-help">正在读取已保存设置…</p>) : renderSection()}
   </SettingsDialogLayout>;

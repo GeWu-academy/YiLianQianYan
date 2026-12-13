@@ -72,7 +72,7 @@ function ModelDetail({ data, row, onBack, onClose, onRefresh, onEdit, onLegacy }
     reader.readAsDataURL(file);
   }
 
-  return <SettingsDialogLayout title="模型详情" size="lg" onClose={busy ? () => {} : onClose} closeDisabled={Boolean(busy)} error={error} notice={notice}
+  return <SettingsDialogLayout title="模型详情" onClose={busy ? () => {} : onClose} closeDisabled={Boolean(busy)} error={error} notice={notice}
     secondaryActions={<Button variant="ghost" disabled={Boolean(busy)} onClick={onBack}><ArrowLeft size={15} />返回已配置模型</Button>}
     action={<Button disabled={Boolean(busy)} onClick={() => row.account ? onEdit(row.account, row.model) : onLegacy()}><Settings2 size={15} />{row.account ? "编辑用途" : "管理独立配置"}</Button>}>
     <div className="model-config-detail-header"><strong>{row.name}</strong><p>{row.model}</p><p>{row.account?.label ?? providerLabel(row.provider)} · {row.baseUrl}</p></div>
@@ -141,7 +141,7 @@ export default function ModelConfiguration({ onClose, onLegacy, onChanged }: { o
   }
 
   const independent = data?.rows.filter(row => !row.account) ?? [];
-  return <SettingsDialogLayout title="模型配置" size="xl" onClose={onClose} error={error}
+  return <SettingsDialogLayout title="模型配置" onClose={onClose} error={error}
     secondaryActions={<Button variant="ghost" onClick={onLegacy}>基础配置与用量</Button>}
     action={data ? <Button onClick={() => setView({ kind: "catalog" })}><Plus size={16} />添加厂商账户</Button> : undefined}>
     {!data ? <div className="model-config-loading">{error ? <Button variant="secondary" onClick={() => { setError(""); setRevision(value => value + 1); }}>重试</Button>

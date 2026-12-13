@@ -1,4 +1,6 @@
 import WorkflowApprovalCard from "../workflow/WorkflowApprovalCard";
+import WechatSendReview from "../approval/WechatSendReview";
+import { wechatSend } from "../../features/software/wechatAction";
 import TaskCanvasApproval from "../../features/task-world/capability-picker/TaskCanvasApproval";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -84,7 +86,7 @@ export default function MonitoringToolbox({ data, health }: { data: Record<strin
           if (approval.task_graph_id) return <TaskCanvasApproval key={approval.approval_id} approval={approval} onResolved={refresh}/>;
           if (approval.workflow_run_id || approval.task_id) return <WorkflowApprovalCard key={approval.approval_id} approval={approval} onDecision={refresh}/>;
           return <div key={approval.approval_id} className="mb-3">
-            <p>{approval.tool_name}</p>
+            {approval.tool_name === wechatSend ? <WechatSendReview args={approval.arguments || {}}/> : <p>{approval.tool_name}</p>}
             <Button variant="secondary" onClick={() => navigate(`/chat/${encodeURIComponent(approval.conversation_id)}`)}>前往对应对话核对并审批</Button>
           </div>;
         })}

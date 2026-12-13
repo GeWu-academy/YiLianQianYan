@@ -79,3 +79,7 @@
   flex: 1;
   min-width: 0;
 }
+
+.space-category-sections { display: grid; gap: 20px; }
+.space-category-heading { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; font-weight: 600; font-size: 16px; }
+.space-category-heading span { font-size: 13px; color: var(--text-secondary); }

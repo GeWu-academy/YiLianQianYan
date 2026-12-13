@@ -23,7 +23,7 @@ export default function KnowledgeImportDialog({ open, pickerOpen, onChooseFiles,
   const result = useMemo(() => importResultPage(progress.rows, page, onlyErrors), [progress.rows, page, onlyErrors]);
   const { page: currentPage, pages, rows } = result;
   const completed = progress.rows.length;
-  return <Modal open={open || pickerOpen} onClose={onClose} title={pickerOpen ? "导入资料" : "导入结果"} size={pickerOpen ? "md" : "lg"} footer={!pickerOpen && <>
+  return <Modal layout="editor" open={open || pickerOpen} onClose={onClose} title={pickerOpen ? "导入资料" : "导入结果"} size={pickerOpen ? "md" : "lg"} footer={!pickerOpen && <>
     {importing && <Button variant="secondary" onClick={onStop} disabled={progress.stopped}>{progress.stopped ? "正在停止…" : "停止后续导入"}</Button>}
     <Button onClick={onClose}>{importing ? "收起进度" : "关闭"}</Button>
   </>}>

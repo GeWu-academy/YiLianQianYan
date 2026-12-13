@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { managementRequest } from "../../api/productManagement";
 import { subscribeToEvents } from "../../api/events";
 import { showToast } from "../../components/ui";
+import { openDesktopWindow } from "./desktopWindows";
 import { WORKBENCH_SIGNALS } from "./desktopWorkbenchApi";
 
 export function workbenchRouteTarget(route: string) {
@@ -73,6 +75,7 @@ export function useDesktopWorkbenchBridge(enabled: boolean) {
       }
     };
     channel.postMessage({ kind: "sync" });
+    register(listen("desktop-workbench:home", () => { if (alive) navigate("/desktop"); }));
     register(
       listen<string>("floating:closed", (event) => {
         if (event.payload === "desktop-widget") stopWatching();
@@ -90,9 +93,22 @@ export function useDesktopWorkbenchBridge(enabled: boolean) {
             scope: target.scope,
             ...ref,
           });
-          if (alive && sequence === navigationId && result.route === target.route) navigate(result.route);
+          if (alive && sequence === navigationId && result.route === target.route) await openDesktopWindow(result.route);
         } catch {
           if (alive && sequence === navigationId) showToast("该桌面入口已不可用，请刷新工作台。", "error");
+        }
+      }),
+    );
+    register(
+      listen<{scope:string;route:string;folder:string;id:string}>("desktop-workbench:reference",async ({payload})=>{
+        const sequence=++navigationId;
+        if(!payload || [payload.scope,payload.route,payload.folder,payload.id].some(value=>typeof value!=="string"))return;
+        try {
+          const {scope,folder,id}=payload;
+          const result=await invoke<{route:string}>("desktop_virtual_folder",{action:{kind:"resolve_product",scope,folder,id}});
+          if (alive && sequence === navigationId && result.route === payload.route) await openDesktopWindow(result.route);
+        } catch {
+          if(alive && sequence===navigationId)showToast("该桌面引用已不可用，请刷新格子。","error");
         }
       }),
     );

@@ -10,15 +10,17 @@ import "./firstRunSetup.css";
 export default function FirstRunSetup({ children }: { children: ReactNode }) {
   const { preferences, loaded, error } = useProductPreferences();
   const { pathname } = useLocation();
+  const desktop = pathname === "/" || pathname === "/desktop" || pathname.startsWith("/desktop/apps/");
   const [readiness, setReadiness] = useState<ProviderReadinessProjection["model"] | null>();
   useEffect(() => {
-    if (!loaded || preferences.setup_completed) return;
+    if (desktop || !loaded || preferences.setup_completed) return;
     let active = true;
     const refresh = () => { void getChatModelReadiness(null).then(value => { if (active) setReadiness(value); }); };
     refresh();
     window.addEventListener("focus", refresh);
     return () => { active = false; window.removeEventListener("focus", refresh); };
-  }, [loaded, preferences.setup_completed]);
+  }, [desktop, loaded, preferences.setup_completed]);
+  if (desktop) return <div className="first-run-route">{children}</div>;
   if (!loaded) return error
     ? <div className="first-run-load-error" role="alert"><p>无法读取首次配置状态，请确认本地服务可用后重新加载。</p><button type="button" onClick={() => window.location.reload()}>重新加载</button></div>
     : <RouteLoadingSurface />;

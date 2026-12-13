@@ -36,10 +36,10 @@ function toDraft(entry: KnowledgeEntry): Draft {
   };
 }
 
-export default function MemoryKnowledgeReferences() {
+export default function MemoryKnowledgeReferences({ graphOnly = false }: { graphOnly?: boolean } = {}) {
   const [entries, setEntries] = useState<KnowledgeEntrySummary[]>([]);
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<"list" | "graph">("list");
+  const [view, setView] = useState<"list" | "graph">(graphOnly ? "graph" : "list");
   const [offset, setOffset] = useState(0);
   const [next, setNext] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -129,11 +129,11 @@ export default function MemoryKnowledgeReferences() {
     <div className="knowledge-entries-toolbar">
       <Input aria-label="搜索知识条目" placeholder="搜索主题、标题或摘要…" value={query} onChange={event => { setQuery(event.target.value); setOffset(0); }} />
       <Button size="sm" onClick={() => setDraft(emptyDraft)}><Plus size={16} />新建知识条目</Button>
-      <Link to="/knowledge" className="memory-reference-link">打开资料库 <ArrowUpRight size={14} /></Link>
+      {!graphOnly && <><Link to="/knowledge" className="memory-reference-link">打开资料库 <ArrowUpRight size={14} /></Link>
       <div className="management-status-tabs" aria-label="知识引用显示方式">
         <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>列表</button>
         <button type="button" aria-pressed={view === "graph"} onClick={() => setView("graph")}>引用关系图</button>
-      </div>
+      </div></>}
     </div>
     {error ? <ErrorState title="知识条目无法加载" description={error} onRetry={() => setRefresh(value => value + 1)} />
       : loading && offset === 0 ? <p className="memory-layer-hint" role="status">正在读取知识条目…</p>
@@ -151,7 +151,7 @@ export default function MemoryKnowledgeReferences() {
         </section>)}
         {next !== null && <Button size="sm" variant="secondary" loading={loading} onClick={() => setOffset(next)}>加载更多</Button>}
       </>}
-    <Modal open={Boolean((selectedId || draft) && !removing)} onClose={close}
+    <Modal layout={draft ? "editor" : "viewer"} open={Boolean((selectedId || draft) && !removing)} onClose={close}
       title={draft ? selectedId ? "编辑知识条目" : "新建知识条目" : detail?.title ?? "知识条目"} size="lg"
       footer={draft ? <>
         <Button variant="secondary" disabled={saving} onClick={() => { setDraft(null); setSaveError(""); }}>取消</Button>

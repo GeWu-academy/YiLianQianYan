@@ -1,0 +1,14 @@
+.wechat-send-review { min-width: 0; font-size: 13px; line-height: 1.55; color: var(--text-primary); }
+.wechat-send-review dl { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+.wechat-send-review dt { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.wechat-send-review dd {
+  margin: 0; min-width: 0; white-space: break-spaces; overflow-wrap: anywhere;
+  unicode-bidi: plaintext; user-select: text; text-transform: none;
+}
+.wechat-send-review .wechat-recipient { font-weight: 650; font-size: 15px; margin-bottom: 4px; }
+.wechat-send-review .wechat-body {
+  background: var(--surface-muted); padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border-soft); font-size: 14px;
+}
+.wechat-send-review p, .wechat-review-missing { margin-top: 10px; color: var(--text-secondary); font-size: 12px; line-height: 1.65; }
+.wechat-review-missing { color: var(--danger-fg); }

@@ -6857,6 +6857,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-shell",
@@ -6864,8 +6865,10 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "uuid",
  "webview2-com",
  "windows 0.61.3",
+ "windows-core 0.61.2",
  "windows-future",
  "yilian-backend",
 ]

@@ -1,9 +1,26 @@
 #[cfg(windows)]
 #[tauri::command]
 pub(crate) async fn pick_workspace_folder(view: tauri::Webview) -> Result<Option<String>, String> {
+    pick_local_path(view, true).await
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub(crate) async fn pick_software_executable(
+    view: tauri::Webview,
+) -> Result<Option<String>, String> {
+    pick_local_path(view, false).await
+}
+
+#[cfg(windows)]
+async fn pick_local_path(view: tauri::Webview, folder: bool) -> Result<Option<String>, String> {
     use tauri::Manager;
 
-    crate::browser::trusted_caller(&view)?;
+    if folder && view.label() == "work-workspaces" {
+        crate::desktop_windows::trusted_module(&view, "workspaces")?;
+    } else {
+        crate::browser::trusted_caller(&view)?;
+    }
     let app = view.app_handle().clone();
     let (send, receive) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || {
@@ -11,22 +28,25 @@ pub(crate) async fn pick_workspace_folder(view: tauri::Webview) -> Result<Option
             .window()
             .hwnd()
             .map_err(|error| error.to_string())
-            .and_then(select_folder);
+            .and_then(|owner| select_path(owner, folder));
         let _ = send.send(result);
     })
     .map_err(|error| error.to_string())?;
-    receive.await.map_err(|_| "文件夹选择已中断".to_string())?
+    receive.await.map_err(|_| "路径选择已中断".to_string())?
 }
 
 #[cfg(windows)]
-fn select_folder(owner: windows::Win32::Foundation::HWND) -> Result<Option<String>, String> {
+fn select_path(
+    owner: windows::Win32::Foundation::HWND,
+    folder: bool,
+) -> Result<Option<String>, String> {
     use windows::{
-        core::{HRESULT, HSTRING},
+        core::{w, HRESULT, HSTRING},
         Win32::{
             System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
             UI::Shell::{
-                FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
-                FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+                Common::COMDLG_FILTERSPEC, FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST,
+                FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
             },
         },
     };
@@ -35,11 +55,22 @@ fn select_folder(owner: windows::Win32::Foundation::HWND) -> Result<Option<Strin
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
             .map_err(|error| error.to_string())?;
+        let (options, title) = if folder {
+            (FOS_PICKFOLDERS, "选择空间文件夹")
+        } else {
+            dialog
+                .SetFileTypes(&[COMDLG_FILTERSPEC {
+                    pszName: w!("Windows 程序"),
+                    pszSpec: w!("*.exe"),
+                }])
+                .map_err(|error| error.to_string())?;
+            (FOS_FILEMUSTEXIST, "选择要登记的程序")
+        };
         dialog
-            .SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
+            .SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
             .map_err(|error| error.to_string())?;
         dialog
-            .SetTitle(&HSTRING::from("选择工作空间文件夹"))
+            .SetTitle(&HSTRING::from(title))
             .map_err(|error| error.to_string())?;
         match dialog.Show(Some(owner)) {
             Ok(()) => {}

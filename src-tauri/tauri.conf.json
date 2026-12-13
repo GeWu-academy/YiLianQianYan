@@ -20,6 +20,7 @@
         "minHeight": 600,
         "resizable": true,
         "visible": false,
+        "focus": false,
         "dragDropEnabled": false,
         "decorations": true
       }
@@ -32,6 +33,10 @@
     "active": true,
     "targets": ["nsis"],
     "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../vendor/tauri-runtime-wry/LICENSE_APACHE-2.0": "licenses/tauri-runtime-wry/LICENSE_APACHE-2.0",
+      "../vendor/tauri-runtime-wry/LICENSE_MIT": "licenses/tauri-runtime-wry/LICENSE_MIT",
       "../skills/code-reviewer/": "bundled-skills/code-reviewer/",
       "../skills/doc-writer/": "bundled-skills/doc-writer/",
       "../skills/python-expert/": "bundled-skills/python-expert/"

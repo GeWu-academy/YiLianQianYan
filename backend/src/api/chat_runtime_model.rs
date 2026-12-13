@@ -13,6 +13,17 @@ use crate::{
 use std::sync::Arc;
 use tokio::sync::mpsc::Sender;
 
+pub(crate) fn explicit_chat_model_profile(
+    db: &crate::db::Database,
+    id: &str,
+) -> Result<LlmModelRow, String> {
+    let row = db.get_llm_model(id)?.ok_or("所选模型档案已删除")?;
+    if row.api_format != "openai" {
+        return Err("所选模型不支持对话协议".into());
+    }
+    Ok(row)
+}
+
 pub enum ChatModelSource {
     Fixed {
         config: crate::config::types::ModelConfig,

@@ -246,7 +246,7 @@ export default function TaskDetailPanel({
           <InfoItem label="完成时间" value={formatTaskDate(task.completed_at)} />
           {workspaceName && (
             <div>
-              <dt className="text-xs text-[var(--text-faint)]">工作空间</dt>
+              <dt className="text-xs text-[var(--text-faint)]">空间</dt>
               <dd className="mt-1 flex items-center gap-2 text-[var(--text-secondary)]">
                 <span className="truncate">{workspaceName}</span>
                 {onOpenWorkspace && (

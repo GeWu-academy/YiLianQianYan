@@ -1,10 +1,5 @@
 import type { ToolDiagnostic } from "../../api/system";
 
-export function filterToolDiagnostics(entries: ToolDiagnostic[], search: string): ToolDiagnostic[] {
-  const query = search.trim().toLowerCase();
-  return entries.filter(entry => `${entry.name} ${entry.toolCallId} ${entry.conversationTitle} ${entry.conversationId} ${JSON.stringify(entry.args)} ${entry.result ?? ""} ${entry.verificationReason ?? ""} ${entry.reason ?? ""}`.toLowerCase().includes(query));
-}
-
 export function conversationLogPath(entry: ToolDiagnostic): string {
   return `/chat/${encodeURIComponent(entry.conversationId)}`;
 }

@@ -1,0 +1,24 @@
+.dw-shortcut-list.dw-option-list {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));
+  gap:6px;
+  padding:2px;
+  align-content:start;
+  overscroll-behavior:contain;
+}
+.dw-option-list.dw-shortcut-list label {
+  min-width:0;
+  grid-template-columns:32px minmax(0,1fr) auto;
+  gap:10px;
+  border:1px solid var(--border-soft);
+  border-radius:12px;
+  padding:9px 10px;
+  cursor:pointer;
+}
+.dw-option-list label:has(input:checked) { background:var(--accent-soft); border-color:var(--accent-border); }
+.dw-option-list label:has(input:focus-visible) { outline:2px solid var(--focus-outline); outline-offset:-2px; }
+.dw-option-list label:has(input:disabled) { opacity:.65; cursor:default; }
+.dw-option-art { display:grid; place-items:center; width:32px; height:32px; color:var(--text-secondary); }
+.dw-option-art img { width:100%; height:100%; object-fit:contain; }
+.dw-option-caption { display:grid; gap:2px; min-width:0; font-size:13px; color:var(--text-primary); }
+.dw-option-list input[type="checkbox"] { width:16px; height:16px; accent-color:var(--accent-primary); }

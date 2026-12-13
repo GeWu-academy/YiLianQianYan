@@ -1,0 +1,6 @@
+{
+  "identifier": "desktop-work-windows",
+  "description": "Events and external links for local application work windows",
+  "webviews": ["work-chat", "work-workspaces", "work-knowledge", "work-memory", "work-settings", "work-logs", "work-agents", "work-automations", "work-capabilities", "work-connectors", "work-task-world", "work-system"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "shell:allow-open"]
+}

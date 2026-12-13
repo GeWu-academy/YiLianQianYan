@@ -40,7 +40,7 @@ export default function GoalTrackingSummary({ data, onDetails, inCanvas = false,
     <nav aria-label="共享任务操作">
       {onDetails && <button type="button" onClick={onDetails}>任务详情与成果</button>}
       {!inCanvas && <Link to={goalNodeDestination(detail.graph_id)}>打开任务画布</Link>}
-      {binding && <Link to={`/workspaces/${encodeURIComponent(binding.contract.workspace_id)}?tab=tasks&graph=${encodeURIComponent(detail.graph_id)}`}>工作空间</Link>}
+      {binding && <Link to={`/workspaces/${encodeURIComponent(binding.contract.workspace_id)}?tab=tasks&graph=${encodeURIComponent(detail.graph_id)}`}>空间</Link>}
       {children}
     </nav>
   </section>;

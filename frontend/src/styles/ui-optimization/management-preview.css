@@ -64,7 +64,7 @@
 .persona-editor-actions > .ui-button { min-width: 110px; }
 .management-status-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .management-status-tabs button { min-height: 38px; padding: 8px 22px; border-radius: 22px; color: var(--text-secondary); font-size: 13px; }
-.management-status-tabs button[aria-pressed="true"] { color: var(--accent-primary); background: var(--accent-soft); font-weight: 600; }
+.management-status-tabs button[aria-pressed="true"] { color: var(--accent-soft-fg); background: var(--accent-soft); font-weight: 600; }
 .management-status-tabs button:hover { background: var(--surface-hover); }
 .management-status-tabs button:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 2px; }
 

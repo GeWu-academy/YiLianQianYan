@@ -1,13 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import { AppWindow, ArrowUpRight, Bell, Clock3, FolderOpen, Gamepad2, GripVertical, MessageSquare, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { AppWindow, Bell, Check, Clock3, FolderOpen, Gamepad2, MessageSquare, SlidersHorizontal } from "lucide-react";
 import ShortcutArtwork from "./ShortcutArtwork";
+import { LaunchGrid } from "./WorkbenchLaunchGrid";
+import type { BeginMove } from "./useGridIconMove";
 import type { Card, DesktopPage, Snapshot } from "./desktopWorkbenchApi";
-import { describeCard, isShortcut, MAX_ROWS, placementError, projectCards, widgets } from "./workbenchGrid";
+import { commitScreenPlacement, describeCard, idleDefaultInbox, isShortcut, MAX_CARD_WIDTH, MAX_ROWS, placementError, projectCards, widgets } from "./workbenchGrid";
 
-const icons = { workspace: FolderOpen, conversation: MessageSquare, approval: Bell, clock: Clock3, application: AppWindow, game: Gamepad2 };
-const cellStyle = (card: Pick<Card, "x" | "y" | "w" | "h">): CSSProperties => ({
+const icons = { workspace: FolderOpen, conversation: MessageSquare, approval: Bell, clock: Clock3, application: AppWindow, game: Gamepad2, folder: FolderOpen, grid: AppWindow };
+const cellStyle = (card: Card, columns: number): CSSProperties => ({
   gridColumn: `${card.x + 1} / span ${card.w}`,
   gridRow: `${card.y + 1} / span ${card.h}`,
+  left: card.x === 0 ? Math.max(0,card.display?.offset_x ?? 0) :
+    card.x + card.w >= columns ? Math.min(0,card.display?.offset_x ?? 0) : card.display?.offset_x,
+  top: card.y === 0 ? Math.max(0,card.display?.offset_y ?? 0) : card.display?.offset_y,
 });
 
 function MinuteClock({ visible }: { visible: boolean }) {
@@ -23,58 +28,83 @@ function MinuteClock({ visible }: { visible: boolean }) {
     tick();
     return () => window.clearTimeout(timer);
   }, [visible]);
-  return <time dateTime={now.toISOString()}>{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>;
+  return <time dateTime={now.toISOString()}>
+    <span className="dw-clock-time">{now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+    <small className="dw-clock-date">
+      {now.toLocaleDateString("zh-CN", { month:"long", day:"numeric" })}
+      <span>{now.toLocaleDateString("zh-CN", {weekday:"short"})}</span>
+    </small>
+  </time>;
 }
 
-interface Drag {
-  card: Card;
+type DragMode = "move" | "resize";
+type Drag = { candidate: Card };
+
+interface DragPointer {
+  id: number;
+  handle: HTMLButtonElement;
+  stored: Card;
+  display: Card;
   startX: number;
   startY: number;
-  column: number;
-  row: number;
+  clientX: number;
+  clientY: number;
   gridTop: number;
-  x: number;
-  y: number;
+  columnStep: number;
+  rowStep: number;
+  scrollPane: HTMLElement | null;
+  frame: number;
+  candidate: Card | null;
 }
 interface Props {
   page: DesktopPage;
   groupId: string | null;
   snapshot: Snapshot;
   columns: number;
-  visibleRows: number;
   editing: boolean;
   visible: boolean;
   busy: boolean;
-  onMove: (card: Card) => void;
+  avoidance?: IconOccupancy;
+  onMove: (page: DesktopPage) => void;
+  onBeginMove: BeginMove;
   onConfigure: (card: Card) => void;
   onOpen: (card: Card) => void;
   onNotice: (notice: string) => void;
 }
+export type IconOccupancy = {
+  areas:{x:number;y:number;width:number;height:number}[];
+  origin:{x:number;y:number};
+  scale:number;
+};
 
 export default function WorkbenchGridView({
   page,
   groupId,
   snapshot,
   columns,
-  visibleRows,
   editing,
   visible,
   busy,
+  avoidance,
   onMove,
+  onBeginMove,
   onConfigure,
   onOpen,
   onNotice,
 }: Props) {
   const grid = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const pointer = useRef<{ id: number; handle: HTMLButtonElement } | null>(null);
+  const pointer = useRef<DragPointer | null>(null);
 
-  const endDrag = () => {
+  const endDrag = useCallback(() => {
     const active = pointer.current;
     pointer.current = null;
     setDrag(null);
-    if (active?.handle.hasPointerCapture(active.id)) active.handle.releasePointerCapture(active.id);
-  };
+    if (!active) return;
+    cancelAnimationFrame(active.frame);
+    if (active.handle.hasPointerCapture(active.id)) active.handle.releasePointerCapture(active.id);
+  }, []);
+  useLayoutEffect(endDrag, [columns, endDrag]);
   const dragging = !!drag;
   useEffect(() => {
     if (!dragging) return;
@@ -86,60 +116,170 @@ export default function WorkbenchGridView({
     }
     window.addEventListener("keydown", escape, true);
     return () => window.removeEventListener("keydown", escape, true);
-  }, [dragging]);
+  }, [dragging, endDrag]);
+  useEffect(() => () => {
+    cancelAnimationFrame(pointer.current?.frame ?? 0);
+  }, []);
 
-  const groupCards = page.cards.filter((card) => (card.group_id ?? null) === groupId);
-  const cards = projectCards(groupCards, columns);
+  const groupCards = useMemo(() => page.cards.filter(card => (card.group_id ?? null) === groupId), [page.cards, groupId]);
+  const cards = useMemo(() => projectCards(groupCards, columns), [groupCards, columns]);
 
-  const locate = (event: PointerEvent<HTMLButtonElement>, start: Drag) => {
-    const element = grid.current!;
-    const css = getComputedStyle(element);
-    const colGap = parseFloat(css.columnGap);
-    const colStride = (element.clientWidth + colGap) / columns;
-    const rowStride = parseFloat(css.gridAutoRows) + parseFloat(css.rowGap);
+  function preview(active: DragPointer) {
+    const element = grid.current;
+    if (!element) return null;
+    const { display, stored, columnStep, rowStep } = active;
+    const dx = active.clientX - active.startX;
+    const dy = active.clientY - active.startY;
+    if (!active.candidate && dx * dx + dy * dy < 16) return null;
+    const offsetY = dy + active.gridTop - element.getBoundingClientRect().top;
+    const columnsMoved = Math.round(dx / columnStep);
+    const rowsMoved = Math.round(offsetY / rowStep);
+    const next = { ...stored, x: display.x, y: display.y, w: display.w };
+    next.w = Math.max(1, Math.min(display.w + columnsMoved, columns - display.x, MAX_CARD_WIDTH));
+    next.h = Math.max(1, Math.min(display.h + rowsMoved, MAX_ROWS - display.y));
+    const previous = active.candidate;
+    if (!previous || next.w !== previous.w || next.h !== previous.h) {
+      active.candidate = next;
+      setDrag({ candidate: next });
+    }
+    return next;
+  }
+
+  function scrollAtEdge(active: DragPointer) {
+    if (active.frame || !active.scrollPane || !active.candidate) return;
+    let previousTime: number | undefined;
+    function tick(time: number) {
+      active.frame = 0;
+      if (pointer.current !== active) return;
+      const pane = active.scrollPane!;
+      const bounds = pane.getBoundingClientRect();
+      const edge = Math.min(48, bounds.height / 4);
+      const fromStart = active.clientY - bounds.top;
+      const fromEnd = bounds.bottom - active.clientY;
+      if (fromStart >= edge && fromEnd >= edge) return;
+      const distance = fromStart < edge ? fromStart - edge : edge - fromEnd;
+      const before = pane.scrollTop;
+      const elapsed = previousTime === undefined ? 16 : Math.min(time - previousTime, 32);
+      previousTime = time;
+      const speed = 18;
+      pane.scrollTop += Math.max(-speed, Math.min(speed, distance / 3)) * elapsed / 16;
+      if (pane.scrollTop === before) return;
+      preview(active);
+      active.frame = requestAnimationFrame(tick);
+    }
+    active.frame = requestAnimationFrame(tick);
+  }
+
+  function resizeEvents(stored: Card, display: Card) {
+    function track(event: PointerEvent<HTMLButtonElement>) {
+      const active = pointer.current;
+      if (!active || active.id !== event.pointerId) return null;
+      active.clientX = event.clientX;
+      active.clientY = event.clientY;
+      return preview(active);
+    }
     return {
-      ...start,
-      x: start.column + Math.round((event.clientX - start.startX) / colStride),
-      y: start.row + Math.round((event.clientY - start.startY + start.gridTop - element.getBoundingClientRect().top) / rowStride),
+      onPointerDown(event: PointerEvent<HTMLButtonElement>) {
+        const element = grid.current;
+        const article = event.currentTarget.closest("article");
+        if (!element || !article || !event.isPrimary || event.button !== 0 || pointer.current) return;
+        const css = getComputedStyle(element);
+        const columnStep = (element.clientWidth + parseFloat(css.columnGap)) / columns;
+        const rowStep = parseFloat(css.gridAutoRows) + parseFloat(css.rowGap);
+        if (!(columnStep > 0 && rowStep > 0)) return;
+        const handle = event.currentTarget;
+        handle.focus({ preventScroll: true });
+        handle.setPointerCapture(event.pointerId);
+        pointer.current = {
+          id: event.pointerId, handle, stored, display,
+          startX: event.clientX, startY: event.clientY, clientX: event.clientX, clientY: event.clientY,
+          gridTop: element.getBoundingClientRect().top, columnStep, rowStep,
+          scrollPane: element.closest<HTMLElement>("[data-desktop-scroll]"),
+          frame: 0, candidate: null,
+        };
+      },
+      onPointerMove(event: PointerEvent<HTMLButtonElement>) {
+        if (track(event) && pointer.current) scrollAtEdge(pointer.current);
+      },
+      onPointerUp(event: PointerEvent<HTMLButtonElement>) {
+        if (pointer.current?.id !== event.pointerId) return;
+        const next = track(event);
+        endDrag();
+        if (!next) return;
+        if (next.w !== display.w || next.h !== display.h) {
+          commit(next, "resize");
+        }
+      },
+      onPointerCancel(event: PointerEvent<HTMLButtonElement>) {
+        if (pointer.current?.handle === event.currentTarget) endDrag();
+      },
+      onLostPointerCapture(event: PointerEvent<HTMLButtonElement>) {
+        if (pointer.current?.handle === event.currentTarget) endDrag();
+      },
     };
-  };
-  function move(card: Card, x: number, y: number) {
-    const error = placementError(page, card, { x, y }, columns);
+  }
+
+  function commit(card: Card, mode: DragMode) {
+    const error = placementIssue(card,card.x,card.y);
     if (error) {
       onNotice(error);
       return;
     }
-    onMove({ ...card, x, y });
-    onNotice(`已移到第 ${y + 1} 行、第 ${x + 1} 列`);
+    const preserveWidth = mode === "move" || cards.find(other => other.id === card.id)?.w === card.w;
+    const next = commitScreenPlacement(page,card,columns,preserveWidth);
+    if (!next) { onNotice("这个位置无法保存，请试试附近的空位。"); return; }
+    onMove(next);
+    onNotice(mode === "resize" ? `大小已调整为 ${card.w} × ${card.h} 格` : `已移到第 ${card.y + 1} 行、第 ${card.x + 1} 列`);
   }
-  function keyboardMove(event: KeyboardEvent<HTMLButtonElement>, card: Card, position: Card) {
+  function placementIssue(card:Card,x:number,y:number) {
+    const inGrid=placementError({ ...page, cards },card,{x,y},columns);
+    const element=grid.current;
+    if(inGrid || !avoidance || !element) return inGrid;
+    const bounds=element.getBoundingClientRect();
+    const css=getComputedStyle(element);
+    const gx=parseFloat(css.columnGap),gy=parseFloat(css.rowGap);
+    const strideX=(element.clientWidth+gx)/columns,strideY=parseFloat(css.gridAutoRows)+gy;
+    const {origin,scale,areas}=avoidance;
+    const left=origin.x+(bounds.left+x*strideX)*scale,top=origin.y+(bounds.top+y*strideY)*scale;
+    const right=left+(card.w*strideX-gx)*scale,bottom=top+(card.h*strideY-gy)*scale;
+    return areas.some(area=>left<area.x+area.width && right>area.x && top<area.y+area.height && bottom>area.y)
+      ? "该位置已有 Windows 桌面图标" : "";
+  }
+  function keyboardArrange(event: KeyboardEvent<HTMLButtonElement>, card: Card, position: Card, mode: DragMode) {
     const offsets: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const delta = offsets[event.key];
     if (!delta) return;
     event.preventDefault();
-    move(card, position.x + delta[0], position.y + delta[1]);
+    if (mode === "move") {
+      commit({ ...card, x: position.x + delta[0], y: position.y + delta[1], w: position.w }, mode);
+    } else {
+      const w = position.w + delta[0];
+      const h = position.h + delta[1];
+      if (w < 1 || h < 1 || w > MAX_CARD_WIDTH) return;
+      commit({ ...card, x: position.x, y: position.y, w, h }, mode);
+    }
   }
-  const lastRow = Math.max(0, ...cards.map((card) => card.y + card.h));
-  const reason = drag ? placementError(page, drag.card, drag, columns) : "";
+  const candidate = drag?.candidate;
+  const reason = candidate ? placementIssue(candidate,candidate.x,candidate.y) : "";
   return (
     <div
       ref={grid}
       className="dw-grid"
+      data-move-group={groupId ?? ""}
       role="list"
       aria-label={groupId ? "分组卡片" : "桌面卡片"}
       data-editing={editing}
-      style={
-        {
-          "--dw-columns": columns,
-          "--dw-rows": Math.min(MAX_ROWS, Math.max(3, visibleRows, lastRow + 2, (drag?.y ?? 0) + (drag?.card.h ?? 0))),
-        } as CSSProperties
-      }
+      style={{ "--dw-columns": columns } as CSSProperties}
     >
       {cards.map((card, index) => {
+        if (!editing && idleDefaultInbox(card, snapshot)) return null;
         const storedCard = groupCards[index];
         const { title, status, target } = describeCard(card, snapshot);
         const Icon = icons[card.kind];
-        const canOpen = !!target || (card.kind === "approval" && !card.resource_id && snapshot.catalog.approvals.length > 0);
+        const inbox = card.kind === "approval" && !card.resource_id && card.h > 1 && card.w > 1;
+        const canOpen = !!target || (card.kind === "approval" && !card.resource_id);
+        const active = candidate?.id === card.id;
+        const displayed = active ? { ...card, w: candidate.w, h: candidate.h } : card;
         return (
           <article
             data-short={card.h === 1}
@@ -148,67 +288,50 @@ export default function WorkbenchGridView({
             role="listitem"
             className="dw-card"
             data-card={card.id}
+            data-icon-name={card.kind === "grid" || card.kind === "clock" ? undefined : title}
             data-desktop-region=""
             data-kind={card.kind}
-            data-dragging={drag?.card.id === card.id}
-            style={cellStyle(card)}
+            data-inbox={inbox || undefined}
+            data-compact-card={card.display?.compact || undefined}
+            data-no-border={card.display?.no_border || undefined}
+            data-no-glow={card.display?.no_glow || undefined}
+            data-no-background={card.display?.no_background || undefined}
+            data-dragging={active}
+            data-drop-invalid={active && !!reason}
+            onPointerDown={card.kind === "grid" ? event => {
+              if (!(event.target as Element).closest("button")) onBeginMove(event, storedCard, card);
+            } : undefined}
+            style={cellStyle(displayed,columns)}
           >
-            {isShortcut(card.kind) && <ShortcutArtwork card={card} snapshot={snapshot} />}
-            <div className="dw-card-top">
+            {(isShortcut(card.kind) || (card.kind === "folder" && card.cover_id)) && <ShortcutArtwork card={card} snapshot={snapshot} />}
+            {card.kind === "grid" && <LaunchGrid card={card} capacity={storedCard.w * storedCard.h} page={page} onBeginMove={onBeginMove}
+              snapshot={snapshot} editing={editing} busy={busy} onOpen={onOpen} onMove={onMove} onAdd={()=>onConfigure(storedCard)}/>}
+            {!isShortcut(card.kind) && card.kind !== "clock" && card.kind !== "grid" && !inbox && <div className="dw-card-top">
               <span className="dw-card-kind">
-                <Icon size={15} />
-                {widgets[card.kind].name}
+                <Icon size={17} aria-hidden="true" />
+                {editing && widgets[card.kind].name}
               </span>
-              {editing ? (
+            </div>}
+            {editing && (
                 <button
                   type="button"
-                  className="dw-icon dw-grip"
+                  className="dw-drag-surface"
                   aria-label={`移动${title}`}
-                  title="拖动或用方向键逐格移动"
                   disabled={busy}
-                  onKeyDown={(event) => keyboardMove(event, storedCard, card)}
-                  onPointerDown={(event) => {
-                    if (!event.isPrimary || event.button !== 0 || pointer.current) return;
-                    event.currentTarget.focus({ preventScroll: true });
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    pointer.current = { id: event.pointerId, handle: event.currentTarget };
-                    setDrag({
-                      card: storedCard,
-                      startX: event.clientX,
-                      startY: event.clientY,
-                      column: card.x,
-                      row: card.y,
-                      gridTop: grid.current!.getBoundingClientRect().top,
-                      x: card.x,
-                      y: card.y,
-                    });
-                  }}
-                  onPointerMove={(event) => {
-                    if (drag && pointer.current?.id === event.pointerId) setDrag(locate(event, drag));
-                  }}
-                  onPointerUp={(event) => {
-                    if (!drag || pointer.current?.id !== event.pointerId) return;
-                    const at = locate(event, drag);
-                    endDrag();
-                    if (at.x !== drag.column || at.y !== drag.row) move(storedCard, at.x, at.y);
-                  }}
-                  onPointerCancel={endDrag}
-                  onLostPointerCapture={() => {
-                    if (pointer.current) endDrag();
-                  }}
-                >
-                  <GripVertical size={16} />
-                </button>
-              ) : (
-                canOpen && <ArrowUpRight size={15} aria-hidden="true" />
-              )}
-            </div>
-            <strong className="dw-card-title" title={title}>
+                  onKeyDown={(event) => keyboardArrange(event, storedCard, card, "move")}
+                  onPointerDown={event => onBeginMove(event, storedCard, card)}
+                />
+            )}
+            {inbox ? <div className="dw-inbox">
+              <span className="dw-inbox-count" data-empty={!snapshot.catalog.approvals.length}>
+                {snapshot.catalog.approvals.length || <Check size={22} strokeWidth={2.3}/>}
+              </span>
+              <strong className="dw-card-title">{snapshot.catalog.approvals.length ? "项待确认" : "待确认"}</strong>
+            </div> : card.kind !== "grid" && <strong className="dw-card-title">
               {card.kind === "clock" ? <MinuteClock visible={visible} /> : title}
-            </strong>
-            <div className="dw-card-bottom">
-              <span title={status}>{status}</span>
-              {editing && (
+            </strong>}
+            {editing && <div className="dw-card-bottom">
+              {!inbox && !isShortcut(card.kind) && card.kind !== "grid" && !target && status && <span>{status}</span>}
                 <button
                   type="button"
                   className="dw-icon"
@@ -219,36 +342,25 @@ export default function WorkbenchGridView({
                 >
                   <SlidersHorizontal size={14} />
                 </button>
-              )}
-            </div>
-            {!editing && canOpen && (
+            </div>}
+            {editing && <button type="button" className="dw-resize-corner" disabled={busy}
+              aria-label={`调整${title}的大小`} title="拖动调整大小，或用方向键"
+              onKeyDown={event => keyboardArrange(event, storedCard, card, "resize")}
+              {...resizeEvents(storedCard, card)}/>}
+            {!editing && (canOpen || isShortcut(card.kind)) && (
               <button
                 type="button"
                 disabled={busy}
                 className="dw-open-card"
-                aria-label={`打开${title}`}
-                title={title}
-                onClick={() => onOpen(storedCard)}
+                aria-label={`${canOpen ? "打开" : "移动"}${title}`}
+                data-icon-name={title}
+                onPointerDown={isShortcut(card.kind) ? event => onBeginMove(event, storedCard, card) : undefined}
+                onClick={canOpen ? () => onOpen(storedCard) : undefined}
               />
             )}
           </article>
         );
       })}
-      {drag && (
-        <div
-          aria-hidden="true"
-          className="dw-placement"
-          data-invalid={!!reason}
-          style={cellStyle({
-            ...drag.card,
-            w: Math.min(columns, drag.card.w),
-            x: Math.max(0, Math.min(columns - drag.card.w, drag.x)),
-            y: Math.max(0, Math.min(MAX_ROWS - drag.card.h, drag.y)),
-          })}
-        >
-          <span>{reason || `第 ${drag.y + 1} 行 · 第 ${drag.x + 1} 列`}</span>
-        </div>
-      )}
     </div>
   );
 }

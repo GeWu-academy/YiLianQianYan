@@ -98,3 +98,14 @@
   .message-branch-toolbar select:focus,
   .compact-composer .composer-textarea:focus { outline: 2px solid Highlight; }
 }
+
+/* Sibling editors keep the same reading area and footer position while content scrolls. */
+.shared-dialog[data-layout] {
+  width: min(100%, var(--dialog-panel-width));
+  max-width: var(--dialog-panel-width);
+  height: min(var(--dialog-panel-height), calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
+}
+.shared-dialog[data-layout="compact"] { --dialog-panel-width: 420px; height: auto; }
+.shared-dialog[data-layout="editor"] { --dialog-panel-width: 840px; --dialog-panel-height: 650px; }
+.shared-dialog[data-layout="viewer"] { --dialog-panel-width: 1080px; --dialog-panel-height: 780px; }

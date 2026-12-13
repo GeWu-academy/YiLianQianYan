@@ -54,7 +54,7 @@ export function saveRecentCommandId(id: string) {
   }
 }
 
-export default function CommandPalette() {
+export default function CommandPalette({ onNavigate }: { onNavigate?: (route: string) => void } = {}) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -63,13 +63,15 @@ export default function CommandPalette() {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
+  const routerNavigate = useNavigate();
+  const navigate = onNavigate ?? routerNavigate;
   const { setMode } = useTheme();
 
   useEffect(() => {
     setMounted(true);
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && (event.key === "k" || event.key === "K")) {
+        if (event.isComposing || (!isOpen && document.querySelector('[role="dialog"]'))) return;
         event.preventDefault();
         triggerRef.current = document.activeElement as HTMLElement | null;
         setIsOpen((open) => !open);
@@ -77,7 +79,7 @@ export default function CommandPalette() {
     };
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, []);
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {

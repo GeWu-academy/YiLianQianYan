@@ -1,9 +1,19 @@
-.user-manual-toc { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
-.user-manual-toc a { padding: 5px 9px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--surface-solid); color: var(--text-secondary); font-size: 12px; }
-.user-manual-toc a:hover { background: var(--surface-hover); color: var(--text-primary); }
-.user-manual-body { min-width: 0; padding: clamp(14px, 3vw, 25px); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface-solid); color: var(--text-primary); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
-.user-manual-body h2 { margin-top: 22px; margin-bottom: 6px; color: var(--text-primary); font-size: 17px; font-weight: 650; scroll-margin-top: 12px; }
-.user-manual-body p + p { margin-top: 8px; }
-.user-manual-body ol { list-style: decimal; padding-left: 1.5em; }
-.user-manual-body li + li { margin-top: 4px; }
+.user-manual-layout { display: grid; grid-template-columns: minmax(175px, 226px) minmax(0, 1fr); gap: 16px; height: 100%; min-height: 0; padding: 14px; overflow: hidden; }
+.manual-index { display: flex; flex-direction: column; min-height: 0; gap: 12px; }
+.manual-index nav { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
+.manual-index nav a { display: block; padding: 8px 12px; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 14px; }
+.manual-index nav a:hover { background: var(--surface-hover); }
+.manual-index nav a[aria-current] { color: var(--accent-soft-fg); background: var(--accent-soft); font-weight: 600; }
+.user-manual-body { min-width: 0; min-height: 0; overflow-y: auto; padding: clamp(16px, 3vw, 32px); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface-solid); color: var(--text-primary); font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
+.user-manual-body > * { max-width: 840px; margin-inline: auto; }
+.user-manual-body h2 { margin-bottom: 12px; font-size: 22px; font-weight: 650; }
+.user-manual-body p + p, .user-manual-body ol + p { margin-top: 10px; }
+.user-manual-body ol { list-style: decimal; padding-left: 1.6em; }
+.user-manual-body li + li { margin-top: 5px; }
 .user-manual-body a { color: var(--accent-soft-fg); text-decoration: underline; text-underline-offset: 2px; }
+@media(max-width: 760px) {
+  .user-manual-layout { grid-template: auto minmax(0, 1fr) / minmax(0,1fr); gap: 8px; padding: 8px; }
+  .manual-index { gap: 4px; }
+  .manual-index nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 92px; }
+  .manual-index nav a { padding: 4px 8px; }
+}

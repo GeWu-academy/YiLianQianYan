@@ -89,9 +89,36 @@ pub(super) async fn scope(app: &tauri::AppHandle) -> Result<String, String> {
     Ok(profile.scope)
 }
 
+#[cfg(windows)]
+pub(super) async fn registered_executable(
+    app: &tauri::AppHandle,
+    id: &str,
+) -> Result<std::path::PathBuf, String> {
+    #[derive(Deserialize)]
+    struct Program {
+        executable: std::path::PathBuf,
+    }
+    let mut url = origin(app).map_err(|e| e.message)?;
+    url.path_segments_mut().expect("loopback origin").extend([
+        "api",
+        "software",
+        "registrations",
+        id,
+    ]);
+    let program = send(app, Method::GET, url, None)
+        .await
+        .map_err(|e| e.message)?
+        .json::<Program>()
+        .await
+        .map_err(|_| "无法读取已登记程序")?;
+    Ok(program.executable)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Operation {
+    SoftwarePreview,
+    CloseSoftwarePreview,
     Snapshot,
     Save,
     History,
@@ -101,6 +128,7 @@ pub(crate) enum Operation {
     Templates,
     SaveTemplate,
     Template,
+    Folder,
     Open,
 }
 
@@ -110,9 +138,24 @@ fn endpoint(
     id: Option<&str>,
     revision: Option<u64>,
 ) -> Result<(Method, Url), BridgeError> {
+    if matches!(
+        operation,
+        Operation::SoftwarePreview | Operation::CloseSoftwarePreview
+    ) {
+        url.set_path("/api/software/desktop-preview");
+        return Ok((
+            if matches!(operation, Operation::SoftwarePreview) {
+                Method::GET
+            } else {
+                Method::PUT
+            },
+            url,
+        ));
+    }
     url.set_path("/api/desktop/workbench");
     let mut path = url.path_segments_mut().expect("loopback origin");
     let method = match operation {
+        Operation::SoftwarePreview | Operation::CloseSoftwarePreview => unreachable!(),
         Operation::Snapshot => Method::GET,
         Operation::Save => Method::PUT,
         Operation::History => {
@@ -144,6 +187,10 @@ fn endpoint(
             path.extend(["templates", object_id(id)?]);
             Method::GET
         }
+        Operation::Folder => {
+            path.extend(["folders", object_id(id)?]);
+            Method::GET
+        }
         Operation::Open => {
             path.push("open");
             Method::POST
@@ -172,6 +219,36 @@ pub(crate) async fn desktop_workbench_request(
     let (method, mut url) = endpoint(origin(&app)?, &operation, id.as_deref(), revision)?;
     let body = payload.as_ref();
     let requested_scope = body.and_then(|v| v["scope"].as_str());
+    if matches!(
+        operation,
+        Operation::SoftwarePreview | Operation::CloseSoftwarePreview
+    ) {
+        if view.label() != super::LABEL
+            || requested_scope
+                != Some(
+                    scope(&app)
+                        .await
+                        .map_err(|_| BridgeError::error(503, "无法核对当前档案"))?
+                        .as_str(),
+                )
+        {
+            return Err(BridgeError::error(403, "只能从当前档案的桌面预览操作"));
+        }
+        // The widget may display and remove a user-pinned target. It can never select one.
+        if body.is_some_and(|value| value["paused"] == true) {
+            url.query_pairs_mut().append_pair("paused", "true");
+        }
+        let close = if matches!(operation, Operation::CloseSoftwarePreview) {
+            Some(json!({"session_id":object_id(id.as_deref())?,"enabled":false}))
+        } else {
+            None
+        };
+        return send(&app, method, url, close.as_ref())
+            .await?
+            .json::<Value>()
+            .await
+            .map_err(|_| BridgeError::error(502, "无法获取软件预览"));
+    }
     if method == Method::GET && !matches!(operation, Operation::Snapshot) {
         url.query_pairs_mut().append_pair(
             "scope",
@@ -200,7 +277,6 @@ pub(crate) async fn desktop_workbench_request(
         if !valid_route(target, body) {
             return Err(BridgeError::error(502, "目标页面不可用"));
         }
-        crate::show_main(&app).map_err(|e| BridgeError::error(503, e))?;
         app.emit_to(
             "main",
             "desktop-workbench:navigate",

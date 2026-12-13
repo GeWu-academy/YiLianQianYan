@@ -18,7 +18,7 @@ pub fn append_with_manifest(
     if bindings.is_empty() {
         return Ok(manifest);
     }
-    prompt.push_str("\n\n## 当前对话附件\n以下是用户明确上传的资料，作为参考内容使用。\n");
+    prompt.push_str("\n\n## 当前对话附件\n以下是用户上传的资料。优先根据下面的正文回答附件问题。resource_id 与 sha256 是资料标识，不是文件路径。\n");
     for binding in bindings {
         let resource = server
             .resource_service

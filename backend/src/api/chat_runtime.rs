@@ -10,6 +10,7 @@ use crate::{
     app::state::AppServer,
     config::types::AppConfig,
     db::{connectors::ConnectorRuntimeBindings, LlmModelRow},
+    interaction::chat_understanding::{Scope, Understanding},
     modules::harness_profiles as harness,
     safety::ResourceDescriptor,
     tools::ToolRegistry,
@@ -22,16 +23,7 @@ use std::{collections::HashSet, sync::Arc};
 use tokio::sync::mpsc::Sender;
 use workflow::ConnectorWorkflowTool;
 
-pub(crate) fn explicit_chat_model_profile(
-    db: &crate::db::Database,
-    id: &str,
-) -> Result<LlmModelRow, String> {
-    let row = db.get_llm_model(id)?.ok_or("所选模型档案已删除")?;
-    if row.api_format != "openai" {
-        return Err("所选模型不支持对话协议".into());
-    }
-    Ok(row)
-}
+pub(crate) use model::explicit_chat_model_profile;
 
 pub(super) fn ordinary_conversation(server: &AppServer, id: &str) -> Result<bool, String> {
     Ok(server.db.channel_for_conversation(id)?.is_none()
@@ -75,7 +67,7 @@ pub async fn prepare_with_model(
     events: Option<&Sender<AgentEvent>>,
     model_profile_id: Option<&str>,
 ) -> Result<ChatRuntime, String> {
-    prepare_for_turn(server, conversation, events, model_profile_id, None).await
+    prepare_for_turn(server, conversation, events, model_profile_id, None, None).await
 }
 
 pub(super) async fn prepare_for_turn(
@@ -84,6 +76,7 @@ pub(super) async fn prepare_for_turn(
     events: Option<&Sender<AgentEvent>>,
     model_profile_id: Option<&str>,
     agent_id: Option<&str>,
+    route: Option<&Understanding>,
 ) -> Result<ChatRuntime, String> {
     prepare_selected(
         server,
@@ -91,6 +84,7 @@ pub(super) async fn prepare_for_turn(
         events,
         model_profile_id,
         agent_id,
+        route,
         false,
     )
     .await
@@ -114,6 +108,7 @@ pub async fn prepare_resume_with_model(
         events,
         model_profile_id,
         agent_id,
+        None,
         true,
     )
     .await
@@ -125,6 +120,7 @@ async fn prepare_selected(
     events: Option<&Sender<AgentEvent>>,
     model_profile_id: Option<&str>,
     selected_agent_id: Option<&str>,
+    route: Option<&Understanding>,
     resume: bool,
 ) -> Result<ChatRuntime, String> {
     let mut agent_id = conversation
@@ -276,6 +272,24 @@ async fn prepare_selected(
         .await;
     let mut tools =
         ToolRegistry::new_with_process_registry(server.managed_process_registry.clone());
+    let saved_route = snapshot
+        .as_ref()
+        .and_then(|snapshot| super::understanding::route_entry(&snapshot.manifest));
+    let turn_scope = match route {
+        Some(route) => Some(route.scope),
+        None => saved_route
+            .map(super::understanding::restored_scope)
+            .transpose()?,
+    };
+    let memory_change = route.is_some_and(|route| route.memory_change)
+        || saved_route
+            .is_some_and(|entry| matches!(entry.version.as_deref(), Some("memory" | "memory/v2")));
+    let conversational_agent = turn_agent.as_ref().is_some_and(|agent| {
+        !agent.allowed_tools.is_empty() && agent.allowed_tools.iter().all(|tool| tool == "ask_user")
+    });
+    let chat_only = !memory_change
+        && (turn_scope == Some(Scope::Conversation)
+            || turn_scope == Some(Scope::Read) && conversational_agent);
     let mut prompt;
     if let Some(id) = agent_id.as_deref() {
         let agent = server
@@ -410,8 +424,15 @@ async fn prepare_selected(
             }));
         }
     } else {
-        prompt =
-            server.build_system_prompt_with_skills(scope.as_ref().map(|scope| &scope.skill_names));
+        // A constrained turn cannot load the global skill catalog. Keep agent instructions,
+        // personal settings and bound material below in every kind of conversation.
+        prompt = if chat_only {
+            "你是忆涟千言。直接回答用户，遵循其指定的语言、内容和格式。“短一点”“换个说法”等修改请求沿用上文，直接给修订结果。".to_owned()
+        } else if turn_scope.is_some_and(|scope| scope != Scope::Work) {
+            server.build_system_prompt_with_skills(Some(&HashSet::new()))
+        } else {
+            server.build_system_prompt_with_skills(scope.as_ref().map(|scope| &scope.skill_names))
+        };
         for tool in all.all() {
             tools.register(tool.clone())
         }
@@ -533,30 +554,13 @@ async fn prepare_selected(
         &mut prompt,
         &mut context_manifest,
     )?;
-    if let Some(id) = workspace_id {
-        let workspace = server
-            .db
-            .get_workspace_for_history(
-                &crate::workspace::WorkspaceId::new(id).map_err(|e| e.to_string())?,
-            )?
-            .ok_or("当前对话的工作空间已不存在")?;
-        let root = workspace.root_path.as_deref();
-        prompt.push_str(&format!(
-            "\n\n当前工作空间：{}\n目录上下文：{}\n",
-            workspace.name,
-            root.unwrap_or("未设置")
-        ));
-        prompt.push_str("用户只说“查看下”“看一下”“简单看看”，且本轮和最近相关对话都没有更明确的对象时，默认快速查看当前工作空间。按只读速览处理，简要说明空间用途、主要入口和有用的顶层结构。\n");
-        if let Some(root) = root.filter(|path| std::path::Path::new(path).is_absolute()) {
-            let list_args = json!({"path":root,"pattern":"*"});
-            prompt.push_str(&format!(
-                "入口路径已知时直接用 read_file。入口未知且提供了 glob 时，用参数 {list_args} 查看绑定根目录一层。优先读取 README.md 或其他 README 文本，其次选择项目说明、使用说明等明显入口。没有入口时按已看到的顶层内容给简短概览。调用文件工具时使用绑定目录下的绝对路径。"
-            ));
-        } else {
-            prompt.push_str("当前没有绑定可供查看的绝对目录。先说明工作空间名称与目录状态；用户需要看本地文件时，再请其提供目录。");
-        }
-    }
-    if conversation.is_some() {
+    context::append_workspace(server, workspace_id, chat_only, &mut prompt)?;
+    if conversation.is_some()
+        && route.is_none()
+        && !saved_route.is_some_and(|entry| {
+            entry.version.as_deref() == Some(super::understanding::DIRECT_REPLY)
+        })
+    {
         prompt.push_str(crate::api::rich_content::PROMPT);
     }
     let mut runtime = ChatRuntime {

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { File, FileText, Image as ImageIcon, Loader2, Maximize2, RotateCcw, X } from "lucide-react";
+import { File, FileText, Film, FileCode2, Sheet, Music2, Image as ImageIcon, Loader2, Maximize2, RotateCcw, X } from "lucide-react";
 import { getResourceContent } from "../../api/resources";
 import ResourcePreviewDialog from "./ResourcePreviewDialog";
 import type { AttachmentReference } from "../../types";
 import "./resourceCards.css";
 
 const isImage=(file:AttachmentReference)=>file.mime_type?.startsWith("image/")||/\.(png|jpe?g|gif|webp)$/i.test(file.name);
+
+const fileIcons: Record<string, typeof File> = {pdf:FileText,doc:FileText,docx:FileText,rtf:FileText,xlsx:Sheet,xls:Sheet,csv:Sheet,html:FileCode2,mp3:Music2,wav:Music2,ogg:Music2};
 
 export function ResourceCard({file,onRemove,onRetry,actionsDisabled,status,error,upload}:{
   file:AttachmentReference; onRemove?:()=>void; onRetry?:()=>void; actionsDisabled?:boolean; status?:string; error?:string;
@@ -20,7 +22,10 @@ export function ResourceCard({file,onRemove,onRetry,actionsDisabled,status,error
     void getResourceContent(file.id,abort.signal).then(bytes=>{if(!abort.signal.aborted){objectUrl=URL.createObjectURL(bytes);setUrl(objectUrl);}}).catch(cause=>{if(!abort.signal.aborted)setImageError(cause instanceof Error?cause.message:"图片加载失败");});
     return()=>{abort.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
   },[file.id,image]);
-  const Icon=image?ImageIcon:/\.docx$/i.test(file.name)?FileText:File;
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const isVideo = ["mp4","webm"].includes(extension);
+  const Icon = image ? ImageIcon : isVideo ? Film : fileIcons[extension] ?? File;
+  const size = file.size === undefined ? "" : file.size >= 1048576 ? (file.size/1048576).toFixed(1)+" MiB" : Math.max(1,Math.ceil(file.size/1024))+" KiB";
   const progress = upload?.loaded !== undefined && upload.total ? Math.round(100 * upload.loaded / upload.total) : undefined;
   return <div className="resource-card-shell" data-kind={image?"image":"file"}>
     <button type="button" className="resource-card" data-file-type={file.name.split(".").pop()?.toLowerCase()} aria-label={`预览附件 ${file.name}`} disabled={!file.id} onClick={()=>setOpen(true)}>
@@ -29,7 +34,7 @@ export function ResourceCard({file,onRemove,onRetry,actionsDisabled,status,error
         {image&&file.id&&!url&&!imageError&&<Loader2 className="resource-card-spinner" size={18}/>}
         <span className="resource-card-expand"><Maximize2 size={15}/></span>
       </span>
-      <span className="resource-card-caption"><Icon size={17}/><span title={file.name}>{file.name}</span></span>
+      <span className="resource-card-caption"><Icon size={17}/><span title={file.name}>{file.name}{!image && <small className="resource-file-meta">{[isVideo ? "视频" : extension.toUpperCase(),size].filter(Boolean).join(" · ")}</small>}</span></span>
       {status&&<span className="resource-card-status">{status}{progress !== undefined ? ` ${progress}%` : ""}</span>}
     </button>
     {upload && <progress className="resource-card-progress" aria-label={`上传 ${file.name}`} max={100} value={progress}/>}

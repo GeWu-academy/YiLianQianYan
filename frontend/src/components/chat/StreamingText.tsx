@@ -42,7 +42,7 @@ export default function StreamingText({ text }: StreamingTextProps) {
 
   return (
     <div className="min-w-0">
-      <ConversationMarkdown text={displayed.text} revealFrom={displayed.revealFrom} />
+      <ConversationMarkdown streaming text={displayed.text} revealFrom={displayed.revealFrom} />
       <span aria-hidden="true" className="ml-0.5 inline-block h-4 w-2 animate-pulse bg-[var(--accent-primary)] align-middle motion-reduce:animate-none" />
     </div>
   );

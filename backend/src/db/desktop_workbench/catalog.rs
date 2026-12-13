@@ -24,6 +24,7 @@ pub(crate) struct Catalog {
     pub approvals: Vec<Choice>,
     pub settled_approvals: Vec<Choice>,
     pub covers: Vec<Choice>,
+    pub folders: Vec<Choice>,
 }
 
 // Read compact summaries only. Recent choices and every referenced ID are covered
@@ -71,6 +72,17 @@ pub(crate) fn collect(
             }
         }
     }
+    let mut query = conn.prepare("SELECT f.id,f.title,count(r.id) FROM desktop_virtual_folders f
+        LEFT JOIN desktop_virtual_references r ON r.folder_id=f.id GROUP BY f.id ORDER BY f.title,f.id")?;
+    let folders = query
+        .query_map([], |row| {
+            Ok(Choice {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                status: format!("{} 项引用", row.get::<_, usize>(2)?),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Catalog {
         workspaces: choices(
             conn,
@@ -91,6 +103,7 @@ pub(crate) fn collect(
         covers: choices(conn, "resources", "name", "'available'", FILES, &covers)?,
         approvals,
         settled_approvals: Vec::new(),
+        folders,
     })
 }
 
@@ -104,7 +117,8 @@ pub(crate) fn exists(
         Kind::Workspace => "SELECT 1 FROM workspaces WHERE id=?1 AND status!='deleted'".to_owned(),
         Kind::Conversation => format!("SELECT 1 FROM conversations WHERE id=?1 AND {CHATS}"),
         Kind::Approval => return Ok(pending.iter().any(|v| v.id == id)),
-        Kind::Clock | Kind::Application | Kind::Game => return Ok(false),
+        Kind::Folder => "SELECT 1 FROM desktop_virtual_folders WHERE id=?1".to_owned(),
+        Kind::Clock | Kind::Grid | Kind::Application | Kind::Game => return Ok(false),
     };
     Ok(conn.query_row(&sql, [id], |_| Ok(())).optional()?.is_some())
 }
@@ -157,12 +171,7 @@ pub(super) fn validate_new_refs(
             if let Some(id) = card.resource_id.as_deref() {
                 if matches!(card.kind, Kind::Application | Kind::Game) {
                     // Windows resolves these local shortcut IDs at launch, outside the database.
-                    let bytes = id.as_bytes();
-                    if bytes.len() != 18
-                        || !matches!(bytes[0], b'0'..=b'3')
-                        || bytes[1] != b'-'
-                        || !bytes[2..].iter().all(u8::is_ascii_hexdigit)
-                    {
+                    if !super::model::shortcut_id_ok(id) {
                         return Err(Error::Invalid("快捷方式标识无效"));
                     }
                     continue;

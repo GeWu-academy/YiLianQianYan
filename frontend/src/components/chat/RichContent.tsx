@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentProps, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import ConversationMarkdown from "./ConversationMarkdown";
+import ConversationMarkdown, { CodeActions } from "./ConversationMarkdown";
 import { Button, Input, Modal, Select } from "../ui";
 import { ResourceCard } from "../../features/resources/ResourceCard";
 import { postRichAction, readRichMessage, type AppliedPage, type RichAction, type RichBlock, type RichComponentState, type RichMessage } from "../../api/richContent";
@@ -98,7 +98,7 @@ function RichComponent({ block, saved, onAction, onReload }: {
 
   if (block.type === "text") return <ConversationMarkdown text={block.text} />;
   if (block.type === "math") return <p className="rich-math" aria-label="数学公式">{block.expression}</p>;
-  if (block.type === "code") return <div className="rich-component"><strong>{block.language}</strong><pre><code>{block.code}</code></pre></div>;
+  if (block.type === "code") return <div className="rich-component"><div className="reply-code-heading"><strong>{block.language}</strong><CodeActions language={block.language} source={block.code}/></div><pre><code>{block.code}</code></pre></div>;
   if (block.type === "image" || block.type === "file" || block.type === "artifact") return <ResourceCard file={block.resource} />;
   if (block.type === "unavailable") return <p className="rich-component-note">{block.message}</p>;
   if (block.type === "task_status") return <section className="rich-component">
@@ -274,7 +274,7 @@ function PageCreateProposal({ block, editable, busy, applied, error, onApply }: 
         <Button loading={busy} onClick={async () => { if (await onApply()) setOpen(false); }}>创建页面</Button>
       </>}>
       <h3>{block.title}</h3>
-      <p>{block.parent_title ? `父页面 · ${block.parent_title}` : "在工作空间根目录创建"}</p>
+      <p>{block.parent_title ? `父页面 · ${block.parent_title}` : "在空间根目录创建"}</p>
       <ConversationMarkdown text={block.markdown} />
       {error && <p role="alert" className="rich-component-error">{error}</p>}
     </Modal>

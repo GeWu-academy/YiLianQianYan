@@ -43,8 +43,8 @@ import {
   type AcceptanceReport,
   type RepairProposal,
 } from "../../api/proofloop";
-import { downloadArtifact, type ArtifactRecord } from "../../api/evidence";
-import { formatIdentifier } from "../../utils/identifiers";
+import { downloadArtifact, getArtifact, type ArtifactRecord } from "../../api/evidence";
+
 import GoalOverview from "./goal-view/GoalOverview";
 import GoalTrackingSummary from "./goal-view/GoalTrackingSummary";
 import { useGoalTracking } from "./hooks/useGoalTracking";
@@ -324,7 +324,7 @@ function TaskWorldSession({ graphId, onBack }: { graphId: string; onBack?: () =>
       ) : (
         <nav className="studio-goal-actions" aria-label="任务操作">
           {goalControls}
-          <Link to={`/workspaces/${encodeURIComponent(goalData.binding.contract.workspace_id)}?tab=tasks&graph=${encodeURIComponent(graphId)}`}>工作空间</Link>
+          <Link to={`/workspaces/${encodeURIComponent(goalData.binding.contract.workspace_id)}?tab=tasks&graph=${encodeURIComponent(graphId)}`}>空间</Link>
         </nav>
       ))}
       {proofError && <p className="goal-tracking-notice text-[var(--danger)]" role="alert">目标状态同步失败：{proofError}</p>}
@@ -441,7 +441,12 @@ function TaskWorldSession({ graphId, onBack }: { graphId: string; onBack?: () =>
               contract={proofGoal?.contract}
               onRefreshEvaluation={() => void loadProofEvaluation(true)}
               onReportUpdated={() => { void goalTracking.refresh(); }}
-              onOpenArtifact={(id) => { void downloadArtifact(id).then((blob) => { const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `${formatIdentifier("artifact", id)}.md`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }).catch((error: unknown) => setProofError(error instanceof Error ? error.message : String(error))); }}
+              onOpenArtifact={async (id) => {
+                try {
+                  const artifact = goalArtifacts.find(item => item.id === id) ?? await getArtifact(id);
+                  await downloadGoalArtifact(artifact);
+                } catch (error) { setProofError(error instanceof Error ? error.message : String(error)); }
+              }}
               onRequestRepair={(rep) => void handleRequestRepair(rep)}
             />
           )}

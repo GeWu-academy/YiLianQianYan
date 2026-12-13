@@ -1,0 +1,75 @@
+/* Keep the material inside each native hit rectangle. The inner rim survives
+   Windows clipping and does not capture pointer events. */
+:is(.dw-desktop-surface, .app-shell.desktop-shell, .floating-orb-wrap, .call-window, .monitor-window, .desktop-pet) {
+  --float-tint: color-mix(in srgb, var(--surface-solid) 70%, transparent);
+  --float-light: rgb(255 255 255 / 65%);
+  --float-edge: rgb(98 146 188 / 25%);
+  --float-color: rgb(166 214 247 / 39%);
+}
+:root[data-color-scheme="dark"] :is(.dw-desktop-surface, .app-shell.desktop-shell, .floating-orb-wrap, .call-window, .monitor-window, .desktop-pet),
+.dw-workbench:is([data-appearance="dark"],[data-appearance="airy"]) {
+  --float-tint: color-mix(in srgb, var(--surface-solid) 81%, transparent);
+  --float-light: rgb(219 241 255 / 26%);
+  --float-edge: rgb(5 22 40 / 52%);
+  --float-color: rgb(105 163 211 / 25%);
+}
+.dw-workbench[data-appearance="light"] {
+  --float-tint: color-mix(in srgb, var(--surface-solid) 70%, transparent);
+  --float-light: rgb(255 255 255 / 65%);
+  --float-edge: rgb(98 146 188 / 25%);
+  --float-color: rgb(166 214 247 / 39%);
+}
+
+.dw-desktop-surface .dw-bootstrap,
+.dw-workbench :is(.dw-finish, .dw-page-rail, .dw-status[data-desktop-region], .dw-empty, .dw-page-name, .dw-avoidance,
+  .dw-mode-hint, .dw-edge-hint, .dw-scroll-controls, .dw-move-ghost, .dw-alert, .dw-card-tooltip, .dw-cover-status),
+.app-shell.desktop-shell :is(.desk-content-header, .desk-popover),
+.app-shell.desktop-shell .desktop-taskbar::before,
+.floating-orb-wrap :is(.floating-orb, .floating-orb-close),
+html body :is(.call-window, .monitor-window),
+.desktop-pet :is(.desktop-pet-close, .desktop-pet-bubble, .desktop-pet-error),
+html[data-color-scheme] body:has(.dw-desktop-surface) .shared-dialog {
+  background:
+    radial-gradient(ellipse at 100% 110%, var(--float-color), transparent 57%),
+    linear-gradient(146deg, var(--float-light) -24%, transparent 39%, rgb(207 234 255 / 17%) 100%),
+    var(--float-tint);
+  backdrop-filter: blur(6px) saturate(1.38);
+  box-shadow: inset 0 1px 2px var(--float-light), inset 2px 0 5px var(--float-light),
+    inset -1px -2px 4px var(--float-edge), 0 4px 16px rgb(22 42 72 / 17%);
+}
+html[data-color-scheme] body:has(.dw-desktop-surface) .shared-dialog {
+  --float-tint: color-mix(in srgb, var(--surface-solid) 85%, transparent);
+  --float-light: color-mix(in srgb, var(--surface-solid) 78%, white);
+  --float-edge: rgb(89 136 181 / 26%);
+  --float-color: rgb(156 210 247 / 19%);
+}
+.app-shell.desktop-shell .desktop-taskbar { background: transparent; }
+/* The taskbar has a fixed outside-click layer. Apply glass on a sibling of
+   that layer so its viewport positioning continues to work. */
+.app-shell.desktop-shell .desktop-taskbar::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+.dw-workbench[data-pressure="true"] :is(.dw-finish, .dw-page-rail, .dw-status, .dw-empty, .dw-page-name, .dw-avoidance,
+  .dw-mode-hint, .dw-edge-hint, .dw-scroll-controls, .dw-move-ghost, .dw-alert, .dw-card-tooltip, .dw-cover-status) {
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .dw-desktop-surface .dw-bootstrap,
+  .dw-workbench :is(.dw-finish, .dw-page-rail, .dw-status[data-desktop-region], .dw-empty, .dw-page-name, .dw-avoidance,
+    .dw-mode-hint, .dw-edge-hint, .dw-scroll-controls, .dw-move-ghost, .dw-alert, .dw-card-tooltip, .dw-cover-status),
+  .app-shell.desktop-shell :is(.desk-content-header, .desk-popover),
+  .app-shell.desktop-shell .desktop-taskbar::before,
+  .floating-orb-wrap :is(.floating-orb, .floating-orb-close),
+  html body :is(.call-window, .monitor-window),
+  .desktop-pet :is(.desktop-pet-close, .desktop-pet-bubble, .desktop-pet-error),
+  html[data-color-scheme] body:has(.dw-desktop-surface) .shared-dialog {
+    background: var(--surface-solid);
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}

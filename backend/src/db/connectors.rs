@@ -307,6 +307,15 @@ impl Database {
         conversation_id: Option<&str>,
         workspace_id: Option<&str>,
     ) -> Result<ConnectorRuntimeBindings, String> {
+        self.connector_runtime_bindings_for_module(agent_id, conversation_id, workspace_id, "chat")
+    }
+    pub(crate) fn connector_runtime_bindings_for_module(
+        &self,
+        agent_id: &str,
+        conversation_id: Option<&str>,
+        workspace_id: Option<&str>,
+        module: &str,
+    ) -> Result<ConnectorRuntimeBindings, String> {
         let mut resolved = ConnectorRuntimeBindings {
             restrict_memory: true,
             restrict_knowledge: true,
@@ -357,8 +366,17 @@ impl Database {
                 }
                 "agent_knowledge" => {
                     resolved.restrict_knowledge = true;
-                    if self.memory_is_available_in_workspace(id, conversation_id, workspace_id)? {
-                        resolved.knowledge.push(self.get_memory(id)?);
+                    if self.knowledge_chunk_document(id)?.is_some() {
+                        if let Some(chunk) = self.bound_knowledge_chunk(id, module)? {
+                            resolved.knowledge.push(chunk);
+                        }
+                    } else if self.memory_is_available_in_workspace(
+                        id,
+                        conversation_id,
+                        workspace_id,
+                    )? {
+                        // Legacy knowledge-category notes are still personal memories.
+                        resolved.memories.push(self.get_memory(id)?);
                     }
                 }
                 _ => {}

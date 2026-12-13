@@ -189,13 +189,21 @@ fn gate_final_response(
 ) -> Result<FinalResponseGate, String> {
     match evaluate_turn_completion(&state.messages, state.turn_user_start) {
         CompletionCheck::Ready => Ok(FinalResponseGate::Complete),
+        CompletionCheck::MissingWechatSendEvidence
+        | CompletionCheck::MissingWechatDraftEvidence => {
+            *completion_replans += 1;
+            state.add_system_message(
+                "请按用户本轮要求调用已开放的微信专用工具。software_wechat_draft 只核对草稿；发送必须用 software_wechat_send 并取得本机发出回执。若已尝试过发送，不得重复操作。".into(),
+            );
+            Ok(FinalResponseGate::Replan)
+        }
         CompletionCheck::MissingDesktopTextInputEvidence => {
             if *completion_replans >= MAX_COMPLETION_REPLANS {
                 return Err("无法确认文本已写入目标窗口，任务未完成".to_string());
             }
             *completion_replans += 1;
             state.add_system_message(
-                "当前任务尚未执行已验证的目标窗口文本输入。请使用本轮已开放且与目标应用匹配的工具，核对输入结果。微信草稿使用 software_wechat_draft；如已报告连接或许可问题，说明具体原因。"
+                "当前任务尚未执行已验证的目标窗口文本输入。请使用本轮已开放且与目标应用匹配的工具，核对输入结果。如已报告连接或许可问题，说明具体原因。"
                     .to_string(),
             );
             Ok(FinalResponseGate::Replan)
@@ -392,15 +400,17 @@ async fn dispatch_tool_call(
             } else {
                 "error"
             };
-            let result_preview = truncate_chars(&tool_result.content, 80);
             log_buffer.push(
                 log_level,
                 "tool",
                 &format!(
-                    "{} {} — {}",
-                    if tool_result.ok { "✓" } else { "✗" },
+                    "{} · {}",
                     tool_call.function.name,
-                    result_preview
+                    if tool_result.ok {
+                        "执行成功"
+                    } else {
+                        "执行失败"
+                    }
                 ),
             );
 
@@ -833,6 +843,22 @@ async fn run_react_loop_inner(
                 continuing_reply = false;
             }
         }
+        // End a completed/declined/uncertain WeChat action from its paired receipt.
+        // A second generation must neither turn a draft into a sent message nor retry a send.
+        let wechat = super::wechat::resolve(&state.messages, state.turn_user_start);
+        let wechat_action = wechat.is_some();
+        if let Some(output) = wechat.and_then(|turn| {
+            turn.reply(|name| {
+                completion_replans < MAX_COMPLETION_REPLANS
+                    && !steering.as_ref().is_some_and(|s| s.read_only())
+                    && tool_registry.get(name).is_some()
+            })
+        }) {
+            if steering.as_ref().is_some_and(|s| !s.close_if_settled()) {
+                continue;
+            }
+            return Ok(finish_reply(state, conversation_id, tx, output, None).await);
+        }
         // ── THINK: Call LLM with streaming ──
         let tools = if continuing_reply {
             &[]
@@ -1075,7 +1101,7 @@ async fn run_react_loop_inner(
                 }
                 state.started_tool_calls.clear();
                 state.add_assistant_message(
-                    if accumulator.content.is_empty() {
+                    if accumulator.content.is_empty() || wechat_action {
                         None
                     } else {
                         Some(accumulator.content.clone())
@@ -1138,6 +1164,18 @@ async fn run_react_loop_inner(
                 for (i, tc) in tool_calls.iter().enumerate() {
                     if cancel_token.is_cancelled() {
                         return Err("已取消".to_string());
+                    }
+                    if tc.function.name == super::wechat::SEND
+                        && tool_calls[..i]
+                            .iter()
+                            .any(|prior| prior.function.name == super::wechat::SEND)
+                    {
+                        state.add_tool_result(
+                            tc.id.clone(),tc.function.name.clone(),
+                            serde_json::json!({"status":"not_executed","reason":"wechat_send_already_attempted",
+                                "message":"同一批请求已经包含微信发送，本次未重复执行。"}).to_string()
+                        );
+                        continue;
                     }
                     if let Some(steering) = &steering {
                         if steering.pending() {

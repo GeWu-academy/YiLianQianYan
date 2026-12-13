@@ -10,13 +10,17 @@ use std::sync::Arc;
 
 use crate::app::state::{AppServer, LogEntry};
 use crate::safety::redact_error;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "log_catalog.rs"]
+mod catalog;
+pub use catalog::record_module_action;
 
 #[path = "tool_logs.rs"]
 mod tool_logs;
 pub use tool_logs::get_tool_logs;
 
-#[derive(serde::Deserialize)]
+#[derive(Default, serde::Deserialize)]
 pub struct LogsQuery {
     /// Max number of recent log entries to return (default 200)
     pub count: Option<usize>,
@@ -26,14 +30,32 @@ pub struct LogsQuery {
     pub source: Option<String>,
     /// If true, drain (consume) all logs from the buffer (default false)
     pub drain: Option<bool>,
+    pub module: Option<String>,
+    pub severity: Option<String>,
+    pub q: Option<String>,
 }
 
 #[derive(serde::Serialize)]
 pub struct LogsResponse {
-    pub entries: Vec<LogEntry>,
+    pub entries: Vec<ClassifiedLog>,
+    pub modules: Vec<ModuleCount>,
     pub total: usize,
     pub sources: Vec<String>,
     pub levels: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ClassifiedLog {
+    #[serde(flatten)]
+    entry: LogEntry,
+    module: &'static str,
+    severity: &'static str,
+}
+#[derive(serde::Serialize)]
+pub struct ModuleCount {
+    id: &'static str,
+    label: &'static str,
+    count: usize,
 }
 
 /// GET /api/logs — return recent application log entries
@@ -64,31 +86,69 @@ fn filter_logs(raw: Vec<LogEntry>, params: &LogsQuery) -> LogsResponse {
         .into_iter()
         .collect();
 
-    let mut filtered: Vec<LogEntry> = raw
-        .into_iter()
-        .filter(|e| {
-            if let Some(ref level) = params.level {
-                if e.level != *level {
-                    return false;
-                }
-            }
-            if let Some(ref source) = params.source {
-                if e.source != *source {
-                    return false;
-                }
-            }
-            true
+    let query = params
+        .q
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    let mut counts = BTreeMap::new();
+    let mut filtered = Vec::new();
+    for mut entry in raw {
+        let (module, label) = catalog::module(&entry.source);
+        let severity = catalog::severity(&entry.level);
+        *counts.entry(module).or_insert(0) += 1;
+        if params
+            .module
+            .as_deref()
+            .is_some_and(|value| value != module)
+            || params
+                .severity
+                .as_deref()
+                .is_some_and(|value| value != severity)
+            || params
+                .level
+                .as_ref()
+                .is_some_and(|value| *value != entry.level)
+            || params
+                .source
+                .as_ref()
+                .is_some_and(|value| *value != entry.source)
+        {
+            continue;
+        }
+        entry.message = redact_error(&entry.message);
+        if query.is_empty()
+            || [
+                entry.message.as_str(),
+                entry.source.as_str(),
+                label,
+                module,
+                severity,
+            ]
+            .iter()
+            .any(|value| value.to_lowercase().contains(&query))
+        {
+            filtered.push(ClassifiedLog {
+                entry,
+                module,
+                severity,
+            });
+        }
+    }
+    let total = filtered.len();
+    filtered.drain(..total.saturating_sub(params.count.unwrap_or(200)));
+    let modules = catalog::MODULES
+        .iter()
+        .map(|&(id, label)| ModuleCount {
+            id,
+            label,
+            count: counts.get(id).copied().unwrap_or(0),
         })
         .collect();
-
-    let total = filtered.len();
-    let start = total.saturating_sub(params.count.unwrap_or(200));
-    filtered.drain(..start);
-    for entry in &mut filtered {
-        entry.message = redact_error(&entry.message);
-    }
     LogsResponse {
         entries: filtered,
+        modules,
         total,
         sources,
         levels,
@@ -117,15 +177,49 @@ mod tests {
                 count: Some(1),
                 level: None,
                 source: Some("tool".into()),
-                drain: None,
+                ..Default::default()
             },
         );
         assert_eq!(result.entries.len(), 1);
-        assert_eq!(result.entries[0].source, "tool");
+        assert_eq!(result.entries[0].entry.source, "tool");
         assert_eq!(result.total, 1);
         assert_eq!(result.sources, vec!["api", "tool"]);
     }
 
+    #[test]
+    fn matches_module_text_and_severity_before_windowing() {
+        let entries = ["needle", "later 1", "later 2"]
+            .into_iter()
+            .map(|message| LogEntry {
+                timestamp: 1,
+                level: "tool".into(),
+                source: "tool".into(),
+                message: message.into(),
+            })
+            .collect();
+        let result = filter_logs(
+            entries,
+            &LogsQuery {
+                count: Some(1),
+                module: Some("tools".into()),
+                severity: Some("info".into()),
+                q: Some("NEEDLE".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0].entry.level, "tool");
+        assert_eq!(result.entries[0].entry.message, "needle");
+        assert_eq!(
+            result
+                .modules
+                .iter()
+                .find(|m| m.id == "tools")
+                .unwrap()
+                .count,
+            3
+        );
+    }
     #[test]
     fn redacts_sensitive_log_messages() {
         let result = filter_logs(
@@ -139,10 +233,10 @@ mod tests {
                 count: None,
                 level: None,
                 source: None,
-                drain: None,
+                ..Default::default()
             },
         );
-        assert!(!result.entries[0].message.contains("fixture-secret"));
+        assert!(!result.entries[0].entry.message.contains("fixture-secret"));
     }
 }
 

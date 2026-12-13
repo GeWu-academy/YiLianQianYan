@@ -1,0 +1,200 @@
+/* Each panel owns its material so the space between menus stays with Explorer. */
+.dw-context {
+  --menu-glass: color-mix(in srgb, var(--surface-solid) 64%, transparent);
+  --menu-gleam: rgb(255 255 255 / 67%);
+  --menu-shade: rgb(78 123 155 / 25%);
+  --menu-caustic: rgb(185 218 244 / 31%);
+  --menu-ink: var(--text-primary);
+  --menu-subtle: color-mix(in srgb, var(--text-primary) 76%, var(--text-secondary));
+  --menu-selection: color-mix(in srgb, var(--accent-soft) 68%, transparent);
+  position: absolute;
+  z-index: 8;
+  box-sizing: border-box;
+  width: min(206px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: var(--menu-ink);
+  background:
+    radial-gradient(ellipse at 98% 116%, var(--menu-caustic), transparent 57%),
+    linear-gradient(152deg, var(--menu-gleam) -27%, transparent 38%, transparent 72%, rgb(226 243 255 / 16%)),
+    var(--menu-glass);
+  backdrop-filter: blur(4px) saturate(1.36);
+  box-shadow: inset 0 2px 2px var(--menu-gleam), inset 2px 0 4px rgb(227 246 255 / 26%), inset -2px -3px 4px var(--menu-shade),
+    0 6px 20px rgb(15 29 50 / 18%);
+}
+:root[data-color-scheme="dark"] .dw-workbench:is([data-appearance="glass"],[data-appearance="theme"]) .dw-context,
+.dw-workbench:is([data-appearance="dark"],[data-appearance="airy"]) .dw-context {
+  --menu-glass: color-mix(in srgb, var(--surface-solid) 79%, transparent);
+  --menu-gleam: rgb(222 240 255 / 23%);
+  --menu-shade: rgb(4 16 34 / 36%);
+  --menu-caustic: rgb(125 185 224 / 17%);
+}
+.dw-workbench[data-appearance="airy"] .dw-context::after { opacity:.52; }
+/* A polished inner lip remains visible where the native window clips outer shadows. */
+.dw-context::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  padding: 2.4px 1.7px 2px 3px;
+  pointer-events: none;
+  background: conic-gradient(from 144deg, rgb(245 253 255 / 85%), rgb(155 188 219 / 28%) 18%,
+    rgb(255 255 255 / 91%) 38%, rgb(255 255 255 / 21%) 60%, rgb(176 212 239 / 68%) 81%, rgb(245 253 255 / 85%));
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.dw-context[role="menu"] {
+  width: min(156px, calc(100vw - 14px));
+  padding: 4px;
+  border-radius: 11px;
+  scrollbar-width: none;
+  overflow-x: hidden;
+}
+.dw-context[role="menu"]::-webkit-scrollbar, .dw-menu-list::-webkit-scrollbar { display: none; }
+.dw-workbench .dw-menu-child {
+  display: flex;
+  flex-direction: column;
+  z-index: 9;
+  width: min(172px, calc(100vw - 14px));
+  max-height: min(464px, calc(100dvh - 14px));
+  overflow: hidden;
+}
+.dw-menu-list { min-height: 0; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
+.dw-menu-list > div { display: flow-root; }
+.dw-menu-child .dw-menu-step {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 17px;
+  padding: 0;
+  flex: none;
+  border-radius: 6px;
+  color: var(--menu-subtle);
+}
+@media (min-width: 280px) and (max-width: 342px) {
+  .dw-workbench .dw-menu-root { width: calc(46vw - 8px); }
+  .dw-workbench .dw-menu-child { width: calc(54vw - 8px); }
+  .dw-menu-child .dw-preset-row button { font-size: 10px; padding-inline: 0; }
+}
+@media (max-width: 279px) {
+  .dw-workbench .dw-menu-root { max-height: calc(45dvh - 8px); }
+}
+.dw-menu-page, .dw-menu-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 6px 4px;
+  overflow: hidden;
+  color: var(--menu-subtle);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 15px;
+}
+.dw-menu-page { display: block; text-overflow: ellipsis; white-space: nowrap; }
+.dw-menu-page > svg { display: inline-block; margin-inline-end: 5px; vertical-align: -2px; }
+.dw-menu-item, .dw-shell-items > button, .dw-context .dw-native-menu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--menu-ink);
+  text-align: start;
+  font-size: 12px;
+  line-height: 18px;
+}
+.dw-context button svg { flex: 0 0 auto; }
+.dw-menu-item-label, .dw-command-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dw-menu-next { margin-inline-start: auto; color: var(--menu-subtle); }
+.dw-mode-switch { font-weight: 600; }
+.dw-mode-switch > span {
+  margin-inline-start: auto;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--menu-subtle);
+  white-space: nowrap;
+}
+@media (max-width: 342px) {
+  .dw-mode-switch > span { display: none; }
+  .dw-menu-item, .dw-shell-items > button, .dw-context .dw-native-menu { gap: 4px; padding-inline: 4px; }
+}
+@media (min-width: 280px) and (max-width: 315px) {
+  .dw-menu-root .dw-menu-item > svg:first-child { display: none; }
+}
+@media (max-width: 279px) and (max-height: 300px) {
+  .dw-workbench .dw-menu-root { max-height: calc(54dvh - 4px); }
+  .dw-menu-root .dw-menu-page { display: none; }
+  .dw-menu-item, .dw-shell-items > button, .dw-context .dw-native-menu { min-height: 23px; padding-block: 1px; }
+}
+.dw-menu-child [role="menuitemradio"][aria-checked="true"] { background:var(--menu-selection); }
+.dw-context button:enabled:hover, .dw-context button[aria-expanded="true"] {
+  background: var(--menu-selection);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--menu-gleam) 68%, transparent);
+}
+.dw-context button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+.dw-context button:enabled:active { background: var(--accent-soft); }
+.dw-context button:disabled { opacity: .48; }
+.dw-command-mark { display: grid; flex: none; place-items: center; width: 13px; }
+.dw-shell-items > p { margin: 0; padding: 5px 6px; color: var(--menu-subtle); font-size: 12px; }
+.dw-context .dw-native-menu { margin-top: 2px; }
+.dw-menu-window {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 4px 4px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.dw-menu-window .dw-icon { min-width: 30px; min-height: 28px; border-radius: 7px; }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dw-workbench[data-pressure="false"] .dw-context::after {
+    background-size: 135% 135%;
+    background-position: 24% 26%;
+    transition: background-position 200ms ease-out;
+  }
+  .dw-workbench[data-pressure="false"] .dw-context:is(:hover,:focus-within)::after { background-position: 70% 74%; }
+}
+.dw-workbench[data-pressure="true"] .dw-context { backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .dw-workbench .dw-context {
+    background: var(--surface-solid);
+    backdrop-filter: none;
+    border-color: currentColor;
+    box-shadow: none;
+  }
+  .dw-context::after { display: none; }
+  .dw-context button[aria-expanded="true"] { border-color: currentColor; }
+}
+
+/* A widget can choose a different color scheme from the management window. */
+:root[data-color-scheme] .dw-workbench .dw-context[role="dialog"] {
+  background: linear-gradient(145deg,var(--menu-gleam) -65%,transparent 58%),
+    color-mix(in srgb,var(--surface-solid) 94%,transparent);
+  backdrop-filter: blur(14px) saturate(1.25);
+  box-shadow:inset 0 1px 2px var(--menu-gleam),inset -1px -2px 3px var(--menu-shade),var(--shadow-float);
+}
+:root[data-color-scheme] .dw-workbench[data-pressure="true"] .dw-context[role="dialog"] { backdrop-filter:none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root[data-color-scheme] .dw-workbench .dw-context[role="dialog"] {
+    background: var(--surface-solid);
+    backdrop-filter: none;
+    box-shadow:none;
+  }
+}

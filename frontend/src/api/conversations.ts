@@ -32,6 +32,16 @@ export async function deleteConversationMessage(conversationId: string, messageI
   return result.data;
 }
 
+export interface ChatHistoryEntry extends ConversationSummary {
+  status: string;
+  parent_conversation_id: string | null;
+}
+export async function listChatHistory(): Promise<ChatHistoryEntry[]> {
+  const result = await requestResult<{ conversations: ChatHistoryEntry[] }>("GET", "/api/conversations/history");
+  if (!result.ok) throw new Error(result.error);
+  return result.data.conversations;
+}
+
 export async function listConversations(): Promise<ConversationSummary[]> {
   const result = await requestResult<ConversationSummary[]>("GET", "/api/conversations");
   if (!result.ok) throw new Error(result.error);

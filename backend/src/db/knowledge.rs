@@ -8,7 +8,9 @@ use sha2::{Digest, Sha256};
 mod chunking;
 mod collections;
 mod context;
+mod dense;
 mod entries;
+mod vectors;
 pub use collections::{KnowledgeCollection, KnowledgeImportLocation, KnowledgeMembership};
 pub use context::KnowledgeContext;
 pub use entries::{KnowledgeEntryDraft, KnowledgeEntryError};
@@ -64,7 +66,8 @@ impl Database {
     pub fn initialize_knowledge_schema(&self) -> Result<(), rusqlite::Error> {
         self.apply_product_migration(&SCHEMA)?;
         self.apply_product_migration(&collections::SCHEMA)?;
-        self.apply_product_migration(&entries::SCHEMA)
+        self.apply_product_migration(&entries::SCHEMA)?;
+        self.apply_product_migration(&vectors::SCHEMA)
     }
     pub fn knowledge_documents(&self) -> Result<Vec<KnowledgeDocument>, String> {
         self.knowledge_documents_for_collection(None)
@@ -74,7 +77,7 @@ impl Database {
         collection: Option<&str>,
     ) -> Result<Vec<KnowledgeDocument>, String> {
         let conn = self.conn();
-        let mut statement=conn.prepare("SELECT d.id,d.resource_id,d.name,d.mime_type,d.hash,d.size,d.char_count,COUNT(m.id),d.created_at FROM knowledge_documents d LEFT JOIN knowledge_document_chunks c ON c.document_id=d.id LEFT JOIN memories m ON m.id=c.memory_id WHERE (?1 IS NULL OR EXISTS(SELECT 1 FROM knowledge_collection_documents membership WHERE membership.document_id=d.id AND membership.collection_id=?1)) GROUP BY d.id ORDER BY d.created_at DESC,d.id").map_err(|e|e.to_string())?;
+        let mut statement=conn.prepare("SELECT d.id,d.resource_id,d.name,d.mime_type,d.hash,d.size,d.char_count,COUNT(c.memory_id),d.created_at FROM knowledge_documents d LEFT JOIN knowledge_document_chunks c ON c.document_id=d.id WHERE (?1 IS NULL OR EXISTS(SELECT 1 FROM knowledge_collection_documents membership WHERE membership.document_id=d.id AND membership.collection_id=?1)) GROUP BY d.id ORDER BY d.created_at DESC,d.id").map_err(|e|e.to_string())?;
         let result = statement
             .query_map([collection], |r| {
                 Ok(KnowledgeDocument {
@@ -135,10 +138,9 @@ impl Database {
             tx.execute("INSERT INTO knowledge_documents(id,resource_id,name,mime_type,hash,size,char_count,text_content,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![id,resource_id,name,mime,hash,size,text.chars().count() as i64,text,now]).map_err(|e|e.to_string())?;
             let layout = chunking::Layout::from_mime(mime);
             for (index, content) in chunking::split(text, layout).into_iter().enumerate() {
-                let memory = uuid::Uuid::new_v4().to_string();
-                let metadata=serde_json::json!({"knowledge_document_id":id,"resource_id":resource_id,"document_name":name,"chunk_index":index}).to_string();
-                tx.execute("INSERT INTO memories(id,content,category,source,metadata,created_at,updated_at) VALUES(?1,?2,'knowledge','document',?3,?4,?4)",params![memory,content,metadata,now]).map_err(|e|e.to_string())?;
-                tx.execute("INSERT INTO knowledge_document_chunks(document_id,memory_id,chunk_index) VALUES(?1,?2,?3)",params![id,memory,index as i64]).map_err(|e|e.to_string())?;
+                let chunk = uuid::Uuid::new_v4().to_string();
+                tx.execute("INSERT INTO knowledge_document_chunks(document_id,memory_id,chunk_index,content) VALUES(?1,?2,?3,?4)",params![id,chunk,index as i64,content]).map_err(|e|e.to_string())?;
+                vectors::index_chunk(&tx, &chunk, &content).map_err(|e| e.to_string())?;
             }
         }
         if let Some(location) = location {
@@ -191,12 +193,12 @@ impl Database {
         let mut statement = conn
             .prepare(
                 "WITH ordered AS (
-                SELECT m.id,c.document_id,c.chunk_index,m.content,
-                    coalesce(sum(length(m.content)) OVER (
+                SELECT c.memory_id AS id,c.document_id,c.chunk_index,c.content,
+                    coalesce(sum(length(c.content)) OVER (
                         PARTITION BY c.document_id ORDER BY c.chunk_index
                         ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
                     ),0) AS start_char
-                FROM knowledge_document_chunks c JOIN memories m ON m.id=c.memory_id
+                FROM knowledge_document_chunks c
                 WHERE ?1 IS NULL OR c.document_id=?1
              )
              SELECT c.id,d.id,d.name,c.chunk_index,c.content,
@@ -251,14 +253,22 @@ impl Database {
         query: &str,
         collection: Option<&str>,
     ) -> Result<Vec<KnowledgeSearchHit>, String> {
+        self.search_knowledge_for_module(query, collection, "library")
+    }
+    pub fn search_knowledge_for_module(
+        &self,
+        query: &str,
+        collection: Option<&str>,
+        module: &str,
+    ) -> Result<Vec<KnowledgeSearchHit>, String> {
         let query = query.trim();
         if query.is_empty() {
             return Ok(Vec::new());
         }
         let conn = self.conn();
-        let mut statement=conn.prepare("SELECT id,name,text_content,instr(lower(text_content),lower(?1)),mime_type FROM knowledge_documents WHERE (instr(lower(text_content),lower(?1))>0 OR instr(lower(name),lower(?1))>0) AND (?2 IS NULL OR EXISTS(SELECT 1 FROM knowledge_collection_documents m WHERE m.document_id=knowledge_documents.id AND m.collection_id=?2)) ORDER BY created_at DESC,id LIMIT 200").map_err(|e|e.to_string())?;
+        let mut statement=conn.prepare("SELECT id,name,text_content,instr(lower(text_content),lower(?1)),mime_type FROM knowledge_documents WHERE (?3='library' OR visibility IN ('shared',?3)) AND (instr(lower(text_content),lower(?1))>0 OR instr(lower(name),lower(?1))>0) AND (?2 IS NULL OR EXISTS(SELECT 1 FROM knowledge_collection_documents m WHERE m.document_id=knowledge_documents.id AND m.collection_id=?2)) ORDER BY created_at DESC,id LIMIT 200").map_err(|e|e.to_string())?;
         let rows = statement
-            .query_map(params![query, collection], |row| {
+            .query_map(params![query, collection, module], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -298,9 +308,6 @@ impl Database {
         Ok(hits)
     }
     pub fn delete_knowledge_document(&self, id: &str) -> Result<bool, String> {
-        let identity = self
-            .get_or_create_cloud_identity()
-            .map_err(|e| e.to_string())?;
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let ids = {
@@ -316,17 +323,6 @@ impl Database {
         };
         for memory in ids {
             super::connectors::remove_connector_entity_on(&tx, "knowledge", &memory)
-                .map_err(|e| e.to_string())?;
-            super::connectors::remove_connector_entity_on(&tx, "memory", &memory)
-                .map_err(|e| e.to_string())?;
-            crate::db::cloud::capture::record_local_deletion_tx(
-                &tx,
-                "memory",
-                &memory,
-                &identity.device_id,
-            )
-            .map_err(|e| e.to_string())?;
-            tx.execute("DELETE FROM memories WHERE id=?1", [memory])
                 .map_err(|e| e.to_string())?;
         }
         let removed = tx

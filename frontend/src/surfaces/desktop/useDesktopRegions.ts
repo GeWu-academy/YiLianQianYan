@@ -3,6 +3,8 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 
 const regionSelector = "[data-desktop-region]";
 const scrollSelector = "[data-desktop-scroll]";
+const modalSelector = '.shared-dialog[aria-modal="true"]';
+const portalSelector = `${modalSelector}, [role="tooltip"]`;
 
 type Bounds = Pick<DOMRectReadOnly, "left" | "top" | "right" | "bottom">;
 
@@ -22,19 +24,16 @@ function scrollBounds(panel: HTMLElement): Bounds {
   return { left, top, right: left + panel.clientWidth, bottom: top + panel.clientHeight };
 }
 
-function collectRegions(surface: HTMLElement, elements: HTMLElement[], width: number, height: number) {
-  if (surface.querySelector('[data-desktop-fullscreen="true"]')) {
-    return [{ x: 0, y: 0, width, height }];
-  }
+function collectRegions(elements: HTMLElement[], width: number, height: number) {
   const viewport = { left: 0, top: 0, right: width, bottom: height };
+  const panels = new Map<HTMLElement, Bounds>();
   const bounds = elements.map((el) => {
     const rect = el.getBoundingClientRect();
     const panel = el.closest<HTMLElement>(scrollSelector);
     if (!panel) return rect;
-    const clip = scrollBounds(panel);
-    if (el !== panel) return intersection(rect, clip);
-    // Keep the actual scrollbar reachable when all cards are scrolled out of view.
-    return { ...clip, left: clip.right, right: panel.scrollHeight > panel.clientHeight ? rect.right : clip.right };
+    const clip = panels.get(panel) ?? scrollBounds(panel);
+    panels.set(panel, clip);
+    return intersection(rect, clip);
   });
   return bounds.flatMap((rect) => {
     const { left, top, right, bottom } = intersection(rect, viewport);
@@ -44,11 +43,13 @@ function collectRegions(surface: HTMLElement, elements: HTMLElement[], width: nu
 
 type Measurement = {
   key: string;
-  payload: { regions: ReturnType<typeof collectRegions>; viewportWidth: number; viewportHeight: number };
+  payload: { regions: ReturnType<typeof collectRegions>; launchGrids: ReturnType<typeof collectRegions>; viewportWidth: number; viewportHeight: number; privatePage: boolean; menuOpen: boolean; wheelPages: boolean; wheelIcons: boolean; nativeIconDrag: boolean };
 };
 
 export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean) {
   const refresh = useRef<() => void>();
+  const isVisible = useRef(visible);
+  isVisible.current = visible;
   useLayoutEffect(() => {
     const surface = ref.current;
     if (!surface || !window.__TAURI_INTERNALS__) return;
@@ -82,8 +83,13 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
     }
 
     const publish = () => {
-      const elements = [...surface.querySelectorAll<HTMLElement>(`${regionSelector}, ${scrollSelector}`)];
-      const current = new Set([surface, ...elements]);
+      const fullscreen = !!surface.querySelector('[data-desktop-fullscreen="true"]');
+      const elements = fullscreen ? [] : [
+        ...surface.querySelectorAll<HTMLElement>(regionSelector),
+        // The desktop widget is its own WebView. Shared dialogs render in document.body.
+        ...Array.from(document.body.querySelectorAll<HTMLElement>(portalSelector)).filter(el => !surface.contains(el)),
+      ];
+      const current = new Set([surface, ...surface.querySelectorAll<HTMLElement>(scrollSelector), ...elements]);
       for (const element of observed) {
         if (!current.has(element)) {
           resize.unobserve(element);
@@ -98,8 +104,17 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
       }
       const viewportWidth = document.documentElement.clientWidth;
       const viewportHeight = document.documentElement.clientHeight;
-      const regions = collectRegions(surface, elements, viewportWidth, viewportHeight);
-      const payload = { regions, viewportWidth, viewportHeight };
+      const regions = fullscreen ? [{ x: 0, y: 0, width: viewportWidth, height: viewportHeight }]
+        : collectRegions(elements, viewportWidth, viewportHeight);
+      const privatePage = !!surface.querySelector('[data-desktop-private-page="true"]');
+      const menuOpen = !!surface.querySelector('.dw-context[role="menu"], [data-card-settings], .dw-style-panel');
+      const wheelPages = !!surface.querySelector('[data-desktop-wheel-pages="true"]:not([data-card-moving="true"])') && !menuOpen;
+      const wheelIcons = isVisible.current && !menuOpen
+        && !!surface.querySelector('[data-desktop-wheel-icons="true"]:not([data-card-moving="true"])');
+      const nativeIconDrag = !menuOpen && !!surface.querySelector('[data-native-drop-enabled="true"]');
+      const launchGrids = menuOpen || !isVisible.current || document.querySelector(modalSelector)
+        ? [] : collectRegions([...surface.querySelectorAll<HTMLElement>("[data-grid-can-drop]")], viewportWidth, viewportHeight);
+      const payload = { regions, launchGrids, viewportWidth, viewportHeight, privatePage, menuOpen, wheelPages, wheelIcons, nativeIconDrag };
       const key = `${visibility}:${JSON.stringify(payload)}`;
       pending = inFlight?.key === key ? undefined : { key, payload };
       flush();
@@ -115,14 +130,15 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
     }
 
     const mutations = new MutationObserver(schedule);
-    mutations.observe(surface, {
+    mutations.observe(document.body, {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["style", "data-desktop-fullscreen", "data-desktop-region"],
+      attributeFilter: ["style", "data-desktop-fullscreen", "data-desktop-region", "data-desktop-private-page", "data-desktop-wheel-pages", "data-desktop-wheel-icons", "data-card-moving", "data-native-drop-enabled", "data-grid-can-drop"],
     });
     window.addEventListener("resize", schedule);
-    surface.addEventListener("scroll", schedule, true);
+    document.addEventListener("scroll", schedule, true);
+    document.addEventListener("animationend", schedule, true);
     refresh.current = () => {
       visibility++;
       schedule();
@@ -133,7 +149,8 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
       resize.disconnect();
       mutations.disconnect();
       window.removeEventListener("resize", schedule);
-      surface.removeEventListener("scroll", schedule, true);
+      document.removeEventListener("scroll", schedule, true);
+      document.removeEventListener("animationend", schedule, true);
     };
   }, [ref]);
   useLayoutEffect(() => refresh.current?.(), [visible]);

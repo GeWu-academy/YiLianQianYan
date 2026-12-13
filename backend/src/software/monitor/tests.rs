@@ -48,6 +48,7 @@ fn software_capability_evidence_binds_closed_window_and_preserves_application_no
         state: "waiting_window",
         notification_state: "watching",
         content_state: "checking",
+        checked_at: None,
         latest: None,
         latest_lifecycle: None,
         latest_notification: None,

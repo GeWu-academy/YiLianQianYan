@@ -17,9 +17,10 @@ use std::{
 };
 
 pub(crate) const VERIFIED_SOFTWARE_TEXT_INPUT_MARKER: &str = "MOUNTED_EDITOR_VALUE_VERIFIED";
+mod wechat;
 
 pub fn software_tools(runtime: Arc<SoftwareRuntime>) -> Vec<Arc<dyn Tool>> {
-    [
+    let mut tools: Vec<Arc<dyn Tool>> = [
         "software_sessions",
         "software_observe",
         "software_control",
@@ -32,7 +33,9 @@ pub fn software_tools(runtime: Arc<SoftwareRuntime>) -> Vec<Arc<dyn Tool>> {
             runtime: runtime.clone(),
         }) as Arc<dyn Tool>
     })
-    .collect()
+    .collect();
+    tools.push(Arc::new(wechat::WechatSend(runtime)));
+    tools
 }
 struct SoftwareTool {
     name: &'static str,
@@ -45,6 +48,7 @@ struct Arguments {
     app: Option<String>,
     read_pixels: Option<bool>,
     read_chat: Option<bool>,
+    query: Option<String>,
     group: Option<String>,
     replace: Option<bool>,
     expected_label: Option<String>,
@@ -91,6 +95,19 @@ impl SoftwareTool {
             return Err(SoftwareError::new(
                 "invalid_arguments",
                 "微信会话读取需要单独调用软件观察",
+            ));
+        }
+        if args.query.as_deref().is_some_and(|query| {
+            self.name != "software_observe"
+                || query.trim().is_empty()
+                || query.chars().count() > 120
+                || query.chars().any(char::is_control)
+                || args.read_chat == Some(true)
+                || args.read_pixels == Some(true)
+        }) {
+            return Err(SoftwareError::new(
+                "invalid_control_query",
+                "请仅指定控件的名称或自动化标识，不要同时请求聊天正文或截图。",
             ));
         }
         let draft = self.name == "software_wechat_draft";
@@ -204,10 +221,10 @@ impl Tool for SoftwareTool {
     }
     fn description(&self) -> &str {
         match self.name {
-            "software_sessions" => "列出明确允许AI观察的软件会话及当前代次；不读取聊天、密码或窗口正文。登记不等于授权。",
+            "software_sessions" => "检查已连接的微信及授权情况。wechat 为当前范围内微信的连接、许可和监管数量；sessions 仅列允许观察的窗口。supervision 给出监管状态和最近事件，isolated 表示独立桌面。仅 controls 为 watching 时报告控件监管生效。不读取窗口正文。",
             "software_wechat_draft" => "用本机识别定位已授权微信会话的消息输入框，输入一行草稿并回读，绝不发送。通常省略 target，由本机锁定唯一已授权微信窗口。group 填用户点名的群名；明确指当前聊天可省略。value 是要输入的文本。replace=true 将整份草稿设为 value，否则追加。",
-            "software_observe" => "观察已挂载桌面软件。传 app 为软件登记名称或 EXE 名称（不含扩展名），唯一窗口可省略。返回控件层级、名称、可用动作、选中和展开状态。已许可内容读取时还返回可见文字。",
-            _ => "对指定会话当前观察中的控件执行填写、选择、勾选/取消勾选、展开/折叠、聚焦或点击；每次通过高风险策略和精确授权，不使用屏幕坐标。结果不确定必须检查原操作，禁止重放。",
+            "software_observe" => "观察已挂载软件。app 为登记名或 EXE 名称（不含扩展名）。查找某个按钮、输入框时用 query 直接查控件名称或自动化标识，不受首页 64 项限制。仅已许可才返回可见文字。",
+            _ => "按最近观察的 actions 操作控件，必须通过本次审批。隔离桌面和其他虚拟桌面可直接用 set_value、select、check、uncheck、expand、collapse，禁止切前台、模拟键鼠或聚焦。invoke 应给出操作后新增的 expected_label。结果不确定必须检查原操作，禁止重放。",
         }
     }
     fn parameters(&self) -> Value {
@@ -222,6 +239,7 @@ impl Tool for SoftwareTool {
             properties["app"] = json!({"type":"string","description":"已登记的软件名称；可改用最近观察给出的 target"});
         }
         if self.name == "software_observe" {
+            properties["query"] = json!({"type":"string","minLength":1,"maxLength":120,"description":"在授权窗口中按控件名称或 AutomationId 查找，如 发送。不能和 read_chat/read_pixels 混用。"});
             properties["read_pixels"] = json!({"type":"boolean","description":"控件未提供所需文字时，可设 true 在本机对目标窗口单帧 OCR。需单独许可，仅返回文字，无法据此点击。"});
             properties["read_chat"] = json!({"type":"boolean","description":"设为 true 读取当前微信会话的标题、消息列表和未发送草稿。需要正文许可，支持最小化读取。"});
         }
@@ -385,6 +403,7 @@ impl Tool for SoftwareTool {
                     .take(32)
                     .map(|(registration, session)| {
                         let mut entry = json!(session);
+                        entry["supervision"] = runtime.supervision_status(&session);
                         entry["app"] = json!(registration.config.name);
                         entry["target"] = json!(session.target());
                         entry["allow_observe"] = json!(registration.config.allow_observe);
@@ -394,8 +413,12 @@ impl Tool for SoftwareTool {
                         entry
                     })
                     .collect();
+                let wechat = runtime
+                    .wechat_status(conversation)
+                    .map_err(|e| SoftwareError::new("software_scope_unavailable", e))?;
                 return Ok(
-                    json!({"sessions":sessions,"truncated":truncated,"next":"列出的窗口均已允许 software_observe 读取控件名称和状态。查看按钮请直接观察，即使 allow_content 为 false。"}),
+                    json!({"sessions":sessions,"wechat":wechat,"truncated":truncated,
+                    "next":"sessions 只含获准观察的窗口。微信实际连接数量见 wechat.connected；列表为空时不得推断微信未连接。"}),
                 );
             }
             let target = args
@@ -431,7 +454,9 @@ impl Tool for SoftwareTool {
                         json!({"observation":{"source":"window_ocr", "target":target,"visible_text":visible_text,"truncated":truncated}}),
                     );
                 }
-                let observation = runtime.observe(target)?;
+                let observation = runtime.observe_matching(target, args.query.as_deref())?;
+                let desktop = observation.window_evidence.as_ref();
+                let away = desktop.is_some_and(|proof| proof.on_other_desktop());
                 let mut controls = Vec::new();
                 for c in &observation.controls {
                     let actions: Vec<_> = [
@@ -445,7 +470,7 @@ impl Tool for SoftwareTool {
                         "collapse",
                     ]
                     .into_iter()
-                    .filter(|action| c.supports(action))
+                    .filter(|action| c.supports(action) && !(away && *action == "focus"))
                     .collect();
                     let mut entry = json!({"id":c.id,"role":c.role,"depth":c.path.len(),"enabled":c.enabled,"actions":actions});
                     for (field, val) in [
@@ -465,7 +490,8 @@ impl Tool for SoftwareTool {
                     controls.push(entry);
                 }
                 Ok(
-                    json!({"observation":{"id":observation.id,"target":observation.target,"controls":controls,"truncated":observation.truncated}}),
+                    json!({"observation":{"id":observation.id,"target":observation.target,"controls":controls,"truncated":observation.truncated,
+                        "window":desktop,"background_only":away}}),
                 )
             } else {
                 runtime.ensure_ai_allowed(&target, "control")?;

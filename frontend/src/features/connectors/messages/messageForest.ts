@@ -16,6 +16,10 @@ export function conversationFamilies(conversations: ConversationEntry[]): Conver
     const source = conversation.branch && owner.get(conversation.branch.parent_node_id);
     return source ? [[conversation.id, source] as const] : [];
   }));
+  return groupConversationFamilies(conversations, parent);
+}
+
+export function groupConversationFamilies(conversations: Array<{ id: string; title: string }>, parent: Map<string, string>): ConversationFamily[] {
   const families = new Map<string, ConversationFamily>();
   const byId = new Map(conversations.map(conversation => [conversation.id, conversation]));
   for (const conversation of conversations) {

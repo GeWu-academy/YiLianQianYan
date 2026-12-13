@@ -34,7 +34,7 @@ export default function HarnessProfileDetails({ profile, snapshot, onClose }: {
       </div>
       <p className="whitespace-pre-wrap break-words">{profile.description ||
         (systemDefault ? "使用当前运行时注册的工具与可用技能，适用于未指定能力范围的对话和工作流。" : "组合中包含的技能、工具和工作流适用于新的对话轮次和工作流运行。")}</p>
-      <p className="text-[var(--text-secondary)]">智能体负责决定如何调用工具。技能提供可加载的操作步骤，工作流按节点顺序执行。工具权限按工作空间、参数和当次调用核验。</p>
+      <p className="text-[var(--text-secondary)]">智能体负责决定如何调用工具。技能提供可加载的操作步骤，工作流按节点顺序执行。工具权限按空间、参数和当次调用核验。</p>
       <section className="space-y-1 border-t border-[var(--border-soft)] pt-3">
         <h4 className="font-medium">对话智能体</h4>
         {agent ? <p><Link className="underline" to={`/agents?agent=${encodeURIComponent(agent.id)}`}>{agent.name}</Link> · {agentReady ? "已绑定" : "来源插件未纳入此组合"}</p>

@@ -33,6 +33,30 @@ pub struct SkillUsageHistory {
 }
 
 impl Database {
+    pub fn learning_from_results_enabled(&self) -> Result<bool, String> {
+        use rusqlite::OptionalExtension;
+        self.conn()
+            .query_row(
+                "SELECT value FROM settings WHERE key='skill_learning_from_results'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map(|value| value.as_deref() != Some("off"))
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn set_learning_from_results(&self, enabled: bool) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "INSERT INTO settings(key,value) VALUES('skill_learning_from_results',?1)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                [if enabled { "on" } else { "off" }],
+            )
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
     pub fn initialize_skill_usage(&self) -> Result<(), String> {
         self.apply_product_migration(&SKILL_USAGE)
             .map_err(|error| error.to_string())

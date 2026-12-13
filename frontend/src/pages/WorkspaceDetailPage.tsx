@@ -13,7 +13,7 @@ import {
 import TaskDetailPanel from "../components/tasks/TaskDetailPanel";
 import { closeDetailsOnEscape, useContentTransition } from "../components/ui/surfaceMotion";
 import PageShell from "../components/layout/PageShell";
-import { WORKSPACE_PROJECT_STAGES, type WorkspaceProject } from "../api/workspaces";
+import { WORKSPACE_PROJECT_STAGES, spaceCategoryOptions, type SpaceCategory, type WorkspaceProject } from "../api/workspaces";
 import {
   Badge,
   Button,
@@ -78,6 +78,7 @@ export default function WorkspaceDetailPage() {
   const [editName, setEditName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editRootPath, setEditRootPath] = useState("");
+  const [editCategory, setEditCategory] = useState<SpaceCategory>("project");
   const [editProject, setEditProject] = useState<WorkspaceProject>(emptyProject);
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -151,6 +152,7 @@ export default function WorkspaceDetailPage() {
     setEditName(workspace.name);
     setEditDescription(workspace.description || "");
     setEditRootPath(workspace.root_path || "");
+    setEditCategory(workspace.category ?? "project");
     setEditProject(workspace.project ?? emptyProject);
     setUpdateError(null);
     setShowEdit(true);
@@ -184,15 +186,16 @@ export default function WorkspaceDetailPage() {
       name: editName.trim(),
       description: editDescription.trim(),
       root_path: editRootPath.trim() || undefined,
-      project: editProject,
+      category: editCategory,
+      project: editCategory === "project" ? editProject : undefined,
     });
     setUpdating(false);
     if (result.ok) {
       setShowEdit(false);
-      showToast("工作空间信息已保存", "success");
+      showToast("空间信息已保存", "success");
       void reload();
     } else {
-      setUpdateError(result.error || "更新工作空间失败");
+      setUpdateError(result.error || "更新空间失败");
     }
   };
 
@@ -201,31 +204,31 @@ export default function WorkspaceDetailPage() {
     const result = await deleteWorkspace(id);
     setDeleting(false);
     if (result.ok) {
-      showToast("工作空间已归档", "success");
+      showToast("空间已归档", "success");
       navigate("/workspaces?view=archived");
     } else {
-      setError(result.error || "归档工作空间失败");
+      setError(result.error || "归档空间失败");
       setShowDeleteConfirm(false);
     }
   };
 
   return (
     <PageShell
-      title={<div className="workspace-breadcrumb"><Link to={workspace?.status === "archived" ? "/workspaces?view=archived" : "/workspaces"}>工作空间</Link><span>/</span><h1>{workspace?.name || "工作空间"}</h1></div>}
+      title={<div className="workspace-breadcrumb"><Link to={workspace?.status === "archived" ? "/workspaces?view=archived" : "/workspaces"}>空间</Link><span>/</span><h1>{workspace?.name || "空间"}</h1></div>}
       variant="workspace"
       maxWidth="none"
       className="page-canvas ui-opt-workspaces workspace-preview-page"
       actions={<div className="workspace-detail-actions">
         <Button type="button" onClick={() => void startConversation()} disabled={!workspace || workspace.status === "archived"} loading={starting}><Send size={16} />开始对话</Button>
-        <details className="workspace-row-menu workspace-detail-menu ui-detail-menu" onKeyDown={closeDetailsOnEscape}><summary aria-label="工作空间操作"><MoreHorizontal size={19} /></summary><div>
+        <details className="workspace-row-menu workspace-detail-menu ui-detail-menu" onKeyDown={closeDetailsOnEscape}><summary aria-label="空间操作"><MoreHorizontal size={19} /></summary><div>
           <button type="button" onClick={handleOpenEdit} disabled={!workspace}><Edit3 size={14} />编辑空间</button>
-          {workspace?.status === "active" && <button type="button" onClick={() => setShowServiceSettings(true)}><SlidersHorizontal size={14} />工作空间模型覆盖</button>}
+          {workspace?.status === "active" && <button type="button" onClick={() => setShowServiceSettings(true)}><SlidersHorizontal size={14} />空间模型覆盖</button>}
           {workspace?.status !== "archived" && <button type="button" onClick={() => setShowDeleteConfirm(true)} disabled={!workspace}><Trash2 size={14} />归档空间</button>}
         </div></details>
       </div>}
     >
-      {error ? <div className="p-4"><ErrorState title="工作空间暂时无法加载" description={error} onRetry={() => void reload()} /></div> : !workspace ? <div className="p-5" role="status">正在读取工作空间…</div> : <>
-        {workspace.project && (workspace.project.stage || workspace.project.frontend || workspace.project.backend) && (
+      {error ? <div className="p-4"><ErrorState title="空间暂时无法加载" description={error} onRetry={() => void reload()} /></div> : !workspace ? <div className="p-5" role="status">正在读取空间…</div> : <>
+        {(workspace.category ?? "project") === "project" && workspace.project && (workspace.project.stage || workspace.project.frontend || workspace.project.backend) && (
           <details className="workspace-project-summary ui-disclosure">
             <summary>项目进度 {workspace.project.stage && <span>{WORKSPACE_PROJECT_STAGES[workspace.project.stage]}</span>}</summary>
             <dl>
@@ -240,14 +243,14 @@ export default function WorkspaceDetailPage() {
         }} />
         {startError && <div className="px-4 pt-3"><ErrorState title="对话未能开始" description={startError} /></div>}
         <div ref={workspacePanel} className="workspace-active-panel" id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
-          {tab === "files" && <WorkspaceFilesPanel key={`${id}:${workspace.root_path}`} workspaceId={id} rootPath={workspace.root_path} readOnly={workspace.status === "archived"} onEdit={handleOpenEdit} onShowChanges={() => setShowGit(true)} />}
+          {tab === "files" && <WorkspaceFilesPanel key={`${id}:${workspace.root_path}`} workspaceId={id} rootPath={workspace.root_path} readOnly={workspace.status === "archived"} onEdit={handleOpenEdit} onShowChanges={(workspace.category ?? "project") === "project" ? () => setShowGit(true) : undefined} />}
           {tab === "pages" && <WorkspacePagesPanel key={id} workspace={workspace} onTaskCreated={() => void reload()} renderResource={file => <ResourceCard file={file} />} />}
           {tab === "artifacts" && <div className="workspace-results-scroll scrollbar-thin"><WorkspaceArtifacts workspaceId={id} includeStudy /></div>}
           {tab === "tasks" && <>
-            <div className="workspace-tasks-toolbar"><Tabs tabs={[{ id: "goals", label: "目标任务" }, { id: "records", label: "任务记录" }]} activeId={taskView} onChange={setTaskView} aria-label="工作空间任务类型" /><Button size="sm" className={taskView === "records" ? undefined : "invisible"} onClick={() => { setCreateError(null); setShowCreate(true); }} disabled={taskView !== "records" || workspace.status === "archived"}><Plus size={15} />新建任务</Button></div>
+            <div className="workspace-tasks-toolbar"><Tabs tabs={[{ id: "goals", label: "目标任务" }, { id: "records", label: "任务记录" }]} activeId={taskView} onChange={setTaskView} aria-label="空间任务类型" /><Button size="sm" className={taskView === "records" ? undefined : "invisible"} onClick={() => { setCreateError(null); setShowCreate(true); }} disabled={taskView !== "records" || workspace.status === "archived"}><Plus size={15} />新建任务</Button></div>
             {taskView === "goals" ? <WorkspaceGoalTasks key={`${id}:${searchParams.get("graph") ?? ""}`} workspaceId={id} initialGraphId={searchParams.get("graph") ?? ""} onSelectGraph={graphId => setSearchParams(current => { const next = new URLSearchParams(current); next.set("tab", "tasks"); next.set("graph", graphId); return next; }, { replace: true })} /> : (
               <Panel padding={false} className="workspace-task-list-panel">
-                <div className="workspace-task-list scrollbar-thin" role="region" aria-label="工作空间任务列表">
+                <div className="workspace-task-list scrollbar-thin" role="region" aria-label="空间任务列表">
                   {taskError ? <ErrorState title="任务列表暂时无法加载" description={taskError} onRetry={() => void reload()} />
                     : tasks === null ? <div className="space-y-3 p-4" role="status" aria-label="正在读取任务记录"><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div>
                     : tasks.length === 0 ? <EmptyState icon={<FolderOpen size={22} />} title="还没有任务记录" />
@@ -275,10 +278,11 @@ export default function WorkspaceDetailPage() {
       }} title="任务详情" size="xl">
         {selectedTask && <TaskDetailPanel task={selectedTask} workspaceName={workspace?.name} onChanged={() => void reload()} />}
       </Modal>
-      <Modal open={showGit} onClose={() => setShowGit(false)} title="修改对比与 Git 操作" size="xl">
+      <Modal open={showGit} onClose={() => setShowGit(false)} title="修改对比与 Git 操作" layout="viewer">
         <div className="workspace-git-dialog"><GitNodeManager visible={showGit} workspaceId={id} /></div>
       </Modal>
       <Modal
+        layout="editor"
         open={showCreate}
         onClose={() => setShowCreate(false)}
         title="新建任务"
@@ -321,9 +325,10 @@ export default function WorkspaceDetailPage() {
 
       {/* Edit Workspace Modal */}
       <Modal
+        layout="editor"
         open={showEdit}
         onClose={() => setShowEdit(false)}
-        title="编辑工作空间"
+        title="编辑空间"
         footer={
           <>
             <Button variant="secondary" onClick={() => setShowEdit(false)}>
@@ -353,11 +358,13 @@ export default function WorkspaceDetailPage() {
             <Textarea
               value={editDescription}
               onChange={(e) => setEditDescription(e.target.value)}
-              placeholder="描述此工作空间的用途"
+              placeholder="描述此空间的用途"
               rows={3}
             />
           </FormField>
-          <Select label="项目阶段" value={editProject.stage ?? ""} disabled={updating}
+          <Select label="空间类型" options={spaceCategoryOptions} value={editCategory} disabled={updating}
+            onChange={event => setEditCategory(event.target.value as SpaceCategory)} />
+          {editCategory === "project" && <><Select label="项目阶段" value={editProject.stage ?? ""} disabled={updating}
             options={[{ value: "", label: "未记录" }, ...Object.entries(WORKSPACE_PROJECT_STAGES).map(([value, label]) => ({ value, label }))]}
             onChange={event => setEditProject(project => ({ ...project, stage: (event.target.value || null) as WorkspaceProject["stage"] }))} />
           <div className="grid gap-3 sm:grid-cols-2">
@@ -365,15 +372,15 @@ export default function WorkspaceDetailPage() {
               onChange={event => setEditProject(project => ({ ...project, frontend: event.target.value }))} />}</FormField>
             <FormField label="后端进度">{props => <Textarea {...props} rows={3} maxLength={1000} value={editProject.backend} disabled={updating}
               onChange={event => setEditProject(project => ({ ...project, backend: event.target.value }))} />}</FormField>
-          </div>
+          </div></>}
         </div>
       </Modal>
 
       {/* Archive Workspace Confirmation */}
       <ConfirmDialog
         open={showDeleteConfirm}
-        title="归档工作空间"
-        description="工作空间会移到「已归档」，可以随时恢复。任务历史和本地文件会保留。"
+        title="归档空间"
+        description="空间会移到「已归档」，可以随时恢复。任务历史和本地文件会保留。"
         confirmLabel="确认归档"
         tone="danger"
         loading={deleting}

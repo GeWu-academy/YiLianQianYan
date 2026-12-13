@@ -16,6 +16,7 @@ pub struct ToolExecutionContext {
     pub(crate) tool_call_id: String,
     pub(crate) conversation_id: Option<String>,
     authorization_epoch: Option<u64>,
+    consumed_approval: bool,
     pub(crate) authorized_resources: Vec<crate::safety::grant::AuthorizedResource>,
     invocation: Option<crate::safety::subject::ToolInvocation>,
     delegation: Option<crate::safety::subject::DelegatedSubject>,
@@ -32,6 +33,7 @@ impl ToolExecutionContext {
             tool_call_id: tool_call_id.into(),
             conversation_id: None,
             authorization_epoch: None,
+            consumed_approval: false,
             authorized_resources,
             invocation: None,
             delegation: None,
@@ -70,6 +72,13 @@ impl ToolExecutionContext {
     }
     pub(crate) fn authorization_epoch(&self) -> Option<u64> {
         self.authorization_epoch
+    }
+    pub(crate) fn with_consumed_approval(mut self, approved: bool) -> Self {
+        self.consumed_approval = approved;
+        self
+    }
+    pub(crate) fn consumed_approval(&self) -> bool {
+        self.consumed_approval
     }
 
     pub(crate) fn authorized_network(

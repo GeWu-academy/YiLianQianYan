@@ -5,20 +5,25 @@ import { createMemory, deleteMemoryActivity, listMemoryActivity, type MemoryActi
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Input, Modal, Select, Textarea } from "../../components/ui";
 import { useMemoryStore } from "../../stores/memoryStore";
 import { MEMORY_CATEGORY_OPTIONS } from "./memoryCenterModel";
+import ActivityRevisionEditor from "./ActivityRevisionEditor";
+import ActivityMap from "./ActivityMap";
 import { stageCompanionFeedback } from "./memoryCandidateApi";
 const activityTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 
 const actionLabel: Record<MemoryActivity["kind"], string> = {
   chat_message: "发送消息",
+  assistant_message: "助手回复",
   automation_message: "自动委托输入",
   memory_created: "添加记忆",
   memory_edited: "更新记忆",
   memory_withdrawn: "撤回记忆",
   memory_deleted: "永久清除记忆",
 };
-const originLabel = { user_message: "用户原话", automation_message: "委托运行", manual: "用户确认", auto: "AI 提取 · 待核对", document: "资料导入" };
+const originLabel = { assistant: "助手回复", user_message: "用户原话", automation_message: "委托运行", manual: "用户确认", auto: "AI 提取 · 待核对", document: "资料导入" };
 
 export default function MemoryActivityView({ recent, onPromoted, onPurged, onReview }: { recent: boolean; onPromoted: () => void; onPurged: (id: string) => void; onReview: () => void }) {
+  const [plot,setPlot]=useState<"list"|"2d"|"3d">("list");
+  const [chosenRevision,setChosenRevision]=useState<number>();
   const [entries, setEntries] = useState<MemoryActivity[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [pending, setPending] = useState(true);
@@ -85,6 +90,7 @@ export default function MemoryActivityView({ recent, onPromoted, onPurged, onRev
         category: promotion.category,
         source: "manual",
         source_conversation_id: open.conversation_id,
+        metadata: open.source_message_id ? JSON.stringify({ source_message_id: open.source_message_id }) : undefined,
       });
       setPromotion(null);
       setOpen(null);
@@ -117,16 +123,20 @@ export default function MemoryActivityView({ recent, onPromoted, onPurged, onRev
 
   return <section className="memory-layer-scroll" aria-label={recent ? "近期记忆" : "底层记忆"}>
     <div className="memory-reference-toolbar"><Input aria-label="搜索记忆记录" placeholder="搜索记录正文…" value={query} onChange={event => setQuery(event.target.value)} /></div>
+    {!recent && <div className="management-status-tabs" aria-label="底层记忆视图">
+      {(["list","2d","3d"] as const).map((id,i)=><button key={id} type="button" aria-pressed={plot===id} onClick={()=>setPlot(id)}>{["记录列表","二维轨迹","三维版本"][i]}</button>)}
+    </div>}
     <p className="memory-layer-intro">{recent
       ? "最近 30 天仍可定位的对话消息。可以整理为长期记忆。"
       : "保留的消息摘录与记忆变更记录。此处的消息摘录不会进入记忆检索。"}</p>
     {error && <ErrorState title="读取记忆记录失败" description={error} onRetry={() => void load()} />}
     {pending && !entries.length && <p className="memory-layer-hint" role="status">正在读取记忆记录…</p>}
     {!pending && !error && !entries.length && <EmptyState icon={<History size={26} />} title={query.trim() ? "没有匹配的记忆记录" : recent ? "暂无近期对话记录" : "暂无底层记录"} />}
-    {entries.length > 0 && <ol className="memory-activity-timeline">
+    {entries.length>0 && !recent && plot!=="list" && <ActivityMap entries={entries} mode={plot} onOpen={(entry,revision)=>{setChosenRevision(revision);setOpen(entry);}}/>}
+    {entries.length > 0 && (recent || plot==="list") && <ol className="memory-activity-timeline">
       {entries.map(entry => <li key={entry.id}>
         <span className="memory-activity-icon" aria-hidden="true">{entry.kind === "chat_message" ? <MessageSquare size={16} /> : <History size={16} />}</span>
-        <button type="button" className="memory-activity-entry glass-card" onClick={() => setOpen(entry)}>
+        <button type="button" className="memory-activity-entry glass-card" onClick={() => {setChosenRevision(undefined);setOpen(entry);}}>
           <span className="memory-activity-heading"><strong>{actionLabel[entry.kind]}</strong><time dateTime={new Date(entry.recorded_at).toISOString()}>{activityTime.format(entry.recorded_at)}</time></span>
           {entry.content && <span className="memory-activity-excerpt">{entry.content}</span>}
           {entry.source_removed && <span className="memory-activity-source">来源对话或消息已移除</span>}
@@ -134,7 +144,7 @@ export default function MemoryActivityView({ recent, onPromoted, onPurged, onRev
       </li>)}
     </ol>}
     {next !== null && <Button variant="secondary" size="sm" loading={pending} onClick={() => void load(next)}>加载更多</Button>}
-    <Modal open={Boolean(open && !removing)} title={promotion ? "保存为长期记忆" : open ? actionLabel[open.kind] : "记忆记录"} onClose={close}
+    <Modal layout={promotion || (!recent && open?.removable) ? "editor" : "viewer"} open={Boolean(open && !removing)} title={promotion ? "保存为长期记忆" : open ? actionLabel[open.kind] : "记忆记录"} onClose={close}
       footer={<>
         {promotion ? <>
           <Button variant="secondary" disabled={promoting} onClick={() => setPromotion(null)}>返回</Button>
@@ -157,10 +167,12 @@ export default function MemoryActivityView({ recent, onPromoted, onPurged, onRev
           {open.memory_status && <Badge tone={open.memory_status === "withdrawn" ? "warning" : "default"}>{open.memory_status === "withdrawn" ? "当时已撤回" : "当时可用于检索"}</Badge>}
         </div>
         {open.source_removed && <Badge tone="default">来源对话或消息已移除</Badge>}
-        {open.content && <p>{open.content}</p>}
+        {!recent && ["chat_message","automation_message","assistant_message"].includes(open.kind) ?
+          <ActivityRevisionEditor key={open.id} id={open.id} selected={chosenRevision} onSaved={()=>void load()} /> :
+          open.content && <p>{open.content}</p>}
         {feedback?.id === open.id && <p role={feedback.error ? "alert" : "status"}>{feedback.message}{!feedback.error && <Button variant="ghost" size="sm" onClick={onReview}>查看待审阅候选</Button>}</p>}
         <div className="flex flex-wrap gap-3">
-          {open.conversation_id && <Link to={`/chat/${encodeURIComponent(open.conversation_id)}`}>打开来源对话 <ArrowUpRight size={13} /></Link>}
+          {open.conversation_id && <Link to={`/chat/${encodeURIComponent(open.conversation_id)}${open.source_message_id ? `?message=${encodeURIComponent(open.source_message_id)}` : ""}`}>{open.source_message_id ? "定位来源消息" : "打开来源对话"} <ArrowUpRight size={13} /></Link>}
           {open.memory_id && <Link to={`/memory?record=${encodeURIComponent(open.memory_id)}`} onClick={() => setOpen(null)}>查看记忆和历史版本 <ArrowUpRight size={13} /></Link>}
         </div>
       </div>}

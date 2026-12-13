@@ -26,3 +26,36 @@
 .knowledge-chunk-card p, .knowledge-chunk-card pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--font-size-control); line-height: 1.65; }
 .knowledge-chunk-card p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-secondary); }
 .knowledge-source-highlight { background: var(--accent-soft); color: var(--accent-soft-fg); box-shadow: 0 1px var(--accent-primary); }
+.knowledge-collection-content .knowledge-documents-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+.knowledge-collection-content .knowledge-documents-cards .knowledge-document {
+  align-items: flex-start;
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.knowledge-import-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: .75rem;
+}
+.knowledge-import-progress progress {
+  flex: 1 1 100px;
+  min-width: 0;
+  height: 4px;
+  accent-color: var(--accent-primary);
+}
+.knowledge-library-scroll:has(.memory-network-workspace) > div {
+  min-height: min(480px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.knowledge-index-status,.knowledge-visibility { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 0; color:var(--text-secondary); font-size:var(--font-size-caption); }
+.knowledge-visibility select,.knowledge-library-toolbar select[aria-label="资料检索方式"] { padding:5px 8px; background:var(--surface-solid); color:var(--text-primary); border:1px solid var(--border-soft); border-radius:var(--radius-sm); }

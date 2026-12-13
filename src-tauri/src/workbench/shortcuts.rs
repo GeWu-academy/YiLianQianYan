@@ -18,22 +18,26 @@ use windows::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ,
         },
         UI::{
+            Controls::{IImageList, ImageList_GetIcon, HIMAGELIST, ILD_TRANSPARENT},
             Shell::{
                 ExtractIconExW, FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs,
-                FOLDERID_PublicDesktop, IShellLinkW, SHGetFileInfoW, SHGetKnownFolderPath,
-                ShellExecuteW, ShellLink, KF_FLAG_DEFAULT, SHFILEINFOW, SHGFI_ICON,
-                SHGFI_LARGEICON, SLGP_RAWPATH,
+                FOLDERID_PublicDesktop, IShellLinkW, SHGetFileInfoW, SHGetImageList,
+                SHGetKnownFolderPath, ShellExecuteW, ShellLink, KF_FLAG_DEFAULT, SHFILEINFOW,
+                SHGFI_SYSICONINDEX, SHIL_EXTRALARGE, SLGP_RAWPATH,
             },
             WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL, HICON, SW_SHOWNORMAL},
         },
     },
 };
 
+mod steam;
+pub(super) use steam::steam_app_id;
+
 #[derive(Serialize)]
 pub(crate) struct Shortcut {
-    id: String,
-    title: String,
-    status: &'static str,
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) status: &'static str,
 }
 
 fn known_folder(id: &GUID) -> Option<PathBuf> {
@@ -45,7 +49,7 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
     }
 }
 
-fn shortcut_id(source: u8, relative: &Path) -> String {
+pub(super) fn shortcut_id(source: u8, relative: &Path) -> String {
     // Stable across localized or redirected known-folder roots.
     let hash = relative
         .as_os_str()
@@ -100,7 +104,7 @@ fn collect(
     }
 }
 
-fn catalog() -> Vec<(Shortcut, PathBuf)> {
+pub(super) fn catalog(desktop_only: bool) -> Vec<(Shortcut, PathBuf)> {
     let mut entries = Vec::new();
     if let Some(fixture) = crate::browser::fixture_root() {
         let root = fixture.join("shortcuts");
@@ -113,6 +117,9 @@ fn catalog() -> Vec<(Shortcut, PathBuf)> {
         (2, FOLDERID_Programs, "开始菜单", 8),
         (3, FOLDERID_CommonPrograms, "公共开始菜单", 8),
     ] {
+        if desktop_only && index > 1 {
+            continue;
+        }
         if let Some(root) = known_folder(&folder) {
             collect(&root, &root, index, label, depth, &mut entries);
         }
@@ -126,8 +133,8 @@ fn catalog() -> Vec<(Shortcut, PathBuf)> {
     entries
 }
 
-fn target(id: &str) -> Result<PathBuf, String> {
-    catalog()
+pub(super) fn target(id: &str) -> Result<PathBuf, String> {
+    catalog(false)
         .into_iter()
         .find(|(shortcut, _)| shortcut.id == id)
         .map(|(_, path)| path)
@@ -176,36 +183,80 @@ unsafe fn linked_icon(path: PCWSTR) -> Option<HICON> {
     .then_some(icon)
 }
 
+pub(super) unsafe fn base_shell_icon(path: PCWSTR, pidl: bool) -> Option<HICON> {
+    let mut info = SHFILEINFOW::default();
+    let large_list = SHGetFileInfoW(
+        path,
+        Default::default(),
+        Some(&mut info),
+        size_of::<SHFILEINFOW>() as u32,
+        if pidl {
+            SHGFI_SYSICONINDEX | windows::Win32::UI::Shell::SHGFI_PIDL
+        } else {
+            SHGFI_SYSICONINDEX
+        },
+    );
+    if large_list == 0 {
+        return None;
+    }
+    // The index describes the Shell handler's artwork (including custom shortcut
+    // icons). Draw only that image: no overlay index or link-arrow drawing flag.
+    let icon = SHGetImageList::<IImageList>(SHIL_EXTRALARGE as i32)
+        .and_then(|list| list.GetIcon(info.iIcon, ILD_TRANSPARENT.0))
+        .unwrap_or_else(|_| {
+            ImageList_GetIcon(HIMAGELIST(large_list as isize), info.iIcon, ILD_TRANSPARENT)
+        });
+    (!icon.is_invalid()).then_some(icon)
+}
+
 fn icon_png(path: &Path) -> Result<Vec<u8>, String> {
     let _com = Apartment::open()?;
+    let registered_exe = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+    let canonical_drive = matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)));
     let path = wide(path);
-    let mut info = SHFILEINFOW::default();
     unsafe {
-        let result = SHGetFileInfoW(
-            PCWSTR(path.as_ptr()),
-            Default::default(),
-            Some(&mut info),
-            size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON,
-        );
-        let icon = if result == 0 || info.hIcon.is_invalid() {
-            linked_icon(PCWSTR(path.as_ptr())).ok_or("快捷方式图标不可用")?
+        // Software registrations retain a canonical Win32 path. The shell
+        // accepts a drive path here, while ExtractIconExW accepts either form.
+        let shell_path = if canonical_drive {
+            &path[4..]
         } else {
-            info.hIcon
+            &path[..]
         };
-        let pixels = render_icon(icon);
-        let _ = DestroyIcon(icon);
-        let mut png = Vec::new();
-        PngEncoder::new(&mut png)
-            .write_image(
-                &pixels?,
-                ICON_SIZE as u32,
-                ICON_SIZE as u32,
-                ExtendedColorType::Rgba8,
-            )
-            .map_err(super::strerr)?;
-        Ok(png)
+        let icon = if let Some(base) = base_shell_icon(PCWSTR(shell_path.as_ptr()), false) {
+            base
+        } else {
+            if registered_exe {
+                let mut icon = HICON::default();
+                if ExtractIconExW(PCWSTR(path.as_ptr()), 0, Some(&mut icon), None, 1) != 1
+                    || icon.is_invalid()
+                {
+                    return Err("无法读取已登记程序的图标".into());
+                }
+                icon
+            } else {
+                linked_icon(PCWSTR(path.as_ptr())).ok_or("快捷方式图标不可用")?
+            }
+        };
+        encode_icon(icon)
     }
+}
+
+pub(super) unsafe fn encode_icon(icon: HICON) -> Result<Vec<u8>, String> {
+    let pixels = render_icon(icon);
+    let _ = DestroyIcon(icon);
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(
+            &pixels?,
+            ICON_SIZE as u32,
+            ICON_SIZE as u32,
+            ExtendedColorType::Rgba8,
+        )
+        .map_err(super::strerr)?;
+    Ok(png)
 }
 
 const ICON_SIZE: i32 = 48;
@@ -260,7 +311,7 @@ fn widget(view: &Webview) -> Result<(), String> {
 pub(crate) async fn desktop_shortcuts(view: Webview) -> Result<Vec<Shortcut>, String> {
     widget(&view)?;
     tauri::async_runtime::spawn_blocking(|| {
-        catalog()
+        catalog(false)
             .into_iter()
             .map(|(shortcut, _)| shortcut)
             .collect()
@@ -269,16 +320,96 @@ pub(crate) async fn desktop_shortcuts(view: Webview) -> Result<Vec<Shortcut>, St
     .map_err(super::strerr)
 }
 
+// Resolve only enumerated shortcuts. A drop adds a reference; it never follows, moves or opens a file.
+fn drop_spelling(path: &Path) -> Option<&str> {
+    let text = path.to_str()?;
+    if matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)))
+    {
+        return text.strip_prefix(r"\\?\");
+    }
+    Some(text)
+}
+
+fn match_drop(paths: &[PathBuf], mut entries: Vec<(Shortcut, PathBuf)>) -> Vec<Shortcut> {
+    let mut found = Vec::new();
+    for path in paths {
+        let index = entries
+            .iter()
+            .position(|(_, known)| known == path)
+            .or_else(|| {
+                let name = drop_spelling(path)?;
+                entries.iter().position(|(_, known)| {
+                    drop_spelling(known).is_some_and(|s| s.eq_ignore_ascii_case(name))
+                })
+            });
+        if let Some(index) = index {
+            found.push(entries.swap_remove(index).0);
+        }
+    }
+    found
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_shortcuts_from_drop(
+    view: Webview,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<Shortcut>, String> {
+    widget(&view)?;
+    tauri::async_runtime::spawn_blocking(move || match_drop(&paths, catalog(true)))
+        .await
+        .map_err(super::strerr)
+}
+
+pub(super) fn all_desktop_drops(paths: &[PathBuf]) -> bool {
+    !paths.is_empty() && match_drop(paths, catalog(true)).len() == paths.len()
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_registered_icon(
+    view: Webview,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    super::trusted(&view)?;
+    let executable = super::bridge::registered_executable(&app, &id).await?;
+    let png = tauri::async_runtime::spawn_blocking(move || icon_png(&executable))
+        .await
+        .map_err(super::strerr)??;
+    Ok(tauri::ipc::Response::new(png))
+}
+
 #[tauri::command]
 pub(crate) async fn desktop_shortcut_icon(
     view: Webview,
     id: String,
 ) -> Result<tauri::ipc::Response, String> {
     widget(&view)?;
-    let png = tauri::async_runtime::spawn_blocking(move || icon_png(&target(&id)?))
-        .await
-        .map_err(super::strerr)??;
+    let png = tauri::async_runtime::spawn_blocking(move || {
+        if id.starts_with("4-") {
+            return super::surface_icons::art(&id);
+        }
+        icon_png(&target(&id)?)
+    })
+    .await
+    .map_err(super::strerr)??;
     Ok(tauri::ipc::Response::new(png))
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_steam_cover(
+    view: Webview,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    widget(&view)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let path = target(&id)?;
+        let app = steam_app_id(&path).ok_or("此快捷方式未关联 Steam 游戏")?;
+        steam::portrait(app).ok_or_else(|| "此游戏没有本地竖版封面".to_string())
+    })
+    .await
+    .map_err(super::strerr)??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -294,6 +425,9 @@ pub(crate) async fn desktop_shortcut_open(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let _com = Apartment::open()?;
+        if id.starts_with("4-") {
+            return super::surface_icons::open(&id);
+        }
         let path = wide(&target(&id)?);
         let result = unsafe {
             ShellExecuteW(
@@ -320,6 +454,74 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shortcut_artwork_matches_target_and_custom_icon_without_overlay() {
+        let _com = Apartment::open().unwrap();
+        let folder = std::env::temp_dir().join(format!("yilian-icon-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&folder).unwrap();
+        let target = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32")
+            .join("cmd.exe");
+        let custom_art = folder.join("art.ico");
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(
+                &[32u8, 170, 146, 255].repeat(48 * 48),
+                48,
+                48,
+                ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+        // A single PNG frame in a standard 48 px ICO directory.
+        let mut ico = vec![0, 0, 1, 0, 1, 0, 48, 48, 0, 0, 1, 0, 32, 0];
+        ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&22u32.to_le_bytes());
+        ico.extend(png);
+        fs::write(&custom_art, ico).unwrap();
+        let default_link = folder.join("regular.lnk");
+        let custom_link = folder.join("custom.lnk");
+        unsafe {
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            link.SetPath(PCWSTR(wide(&target).as_ptr())).unwrap();
+            let file = link.cast::<IPersistFile>().unwrap();
+            file.Save(PCWSTR(wide(&default_link).as_ptr()), true)
+                .unwrap();
+            link.SetIconLocation(PCWSTR(wide(&custom_art).as_ptr()), 0)
+                .unwrap();
+            file.Save(PCWSTR(wide(&custom_link).as_ptr()), true)
+                .unwrap();
+        }
+        let url = folder.join("custom.url");
+        let ini = format!("\u{feff}[InternetShortcut]\r\nURL=https://example.invalid/\r\nIconFile={}\r\nIconIndex=0\r\n", custom_art.display());
+        fs::write(
+            &url,
+            ini.encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        let expected = icon_png(&custom_art).unwrap();
+        let actual = [
+            icon_png(&default_link).unwrap(),
+            icon_png(&custom_link).unwrap(),
+            icon_png(&url).unwrap(),
+        ];
+        let target = icon_png(&target).unwrap();
+        for file in [default_link, custom_link, url, custom_art] {
+            fs::remove_file(file).unwrap();
+        }
+        fs::remove_dir(folder).unwrap();
+        assert!(
+            actual[0] == target,
+            "default shortcut uses the target's unmodified artwork"
+        );
+        assert!(
+            actual[1] == expected && actual[2] == expected,
+            "both shortcut formats preserve the whole custom icon"
+        );
+    }
+
+    #[test]
     fn shortcut_catalog_keeps_only_links_and_separates_source_roots() {
         let folder = std::env::temp_dir().join(format!("yilian-links-{}", std::process::id()));
         fs::create_dir(&folder).unwrap();
@@ -327,12 +529,28 @@ mod tests {
         fs::write(folder.join("工具.lnk"), b"fixture").unwrap();
         fs::write(folder.join("其它.exe"), b"fixture").unwrap();
         let mut entries = Vec::new();
-        collect(&folder, &folder, 0, "桌面", 0, &mut entries);
+        let canonical = folder.canonicalize().unwrap();
+        collect(&canonical, &canonical, 0, "桌面", 0, &mut entries);
         assert_eq!(entries.len(), 2);
         assert_ne!(
             shortcut_id(0, Path::new("工具.lnk")),
             shortcut_id(1, Path::new("工具.lnk"))
         );
+        let found = match_drop(
+            &[
+                folder.join("游戏.url"),
+                folder.join("工具.lnk"),
+                canonical.join("工具.lnk"),
+                folder.join("其它.exe"),
+                folder.join("elsewhere").join("工具.lnk"),
+            ],
+            entries,
+        );
+        assert_eq!(
+            found.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(),
+            ["游戏", "工具"]
+        );
+        assert_eq!(fs::read(folder.join("工具.lnk")).unwrap(), b"fixture");
         fs::remove_file(folder.join("其它.exe")).unwrap();
         fs::remove_file(folder.join("游戏.url")).unwrap();
         fs::remove_file(folder.join("工具.lnk")).unwrap();

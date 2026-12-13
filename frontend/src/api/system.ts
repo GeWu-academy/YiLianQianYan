@@ -170,7 +170,10 @@ export async function isServerAvailable(): Promise<boolean> {
 
 // ── Logs ──
 
+export interface LogModule { id: string; label: string; count: number }
 export interface LogEntry {
+  module?: string;
+  severity?: string;
   timestamp: number;
   level: string;
   source: string;
@@ -179,6 +182,7 @@ export interface LogEntry {
 
 export interface LogsResponse {
   entries: LogEntry[];
+  modules?: LogModule[];
   total: number;
   sources: string[];
   levels: string[];
@@ -194,8 +198,9 @@ export interface ToolDiagnosticsResponse {
   total: number;
 }
 
-export async function getToolDiagnostics(params: { status: "error" | "all"; count?: number }): Promise<ToolDiagnosticsResponse | null> {
+export async function getToolDiagnostics(params: { status: "error" | "all"; count?: number; q?: string }): Promise<ToolDiagnosticsResponse | null> {
   const qs = new URLSearchParams({ status: params.status, count: String(params.count ?? 200) });
+  if (params.q) qs.set("q",params.q);
   return request<ToolDiagnosticsResponse>("GET", `/api/logs/tools?${qs}`);
 }
 
@@ -204,11 +209,17 @@ export async function getLogs(params?: {
   level?: string;
   source?: string;
   drain?: boolean;
+  module?: string;
+  severity?: string;
+  q?: string;
 }): Promise<LogsResponse | null> {
   const qs = new URLSearchParams();
   if (params?.count) qs.set("count", String(params.count));
   if (params?.level) qs.set("level", params.level);
   if (params?.source) qs.set("source", params.source);
+  if (params?.module) qs.set("module", params.module);
+  if (params?.severity) qs.set("severity", params.severity);
+  if (params?.q) qs.set("q", params.q);
   if (params?.drain) qs.set("drain", "true");
   const query = qs.toString();
   return request<LogsResponse>("GET", `/api/logs${query ? `?${query}` : ""}`);

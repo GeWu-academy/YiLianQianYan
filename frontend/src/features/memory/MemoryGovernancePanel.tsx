@@ -69,7 +69,7 @@ export function MemoryGovernancePanel({ memory, onChanged, readOnly = false, gra
 
   const workspaceId = governance?.scope.startsWith("workspace:") ? governance.scope.slice("workspace:".length) : null;
   const workspace = workspaceId ? workspaces.find(item => item.id === workspaceId) : null;
-  const scopeLabel = workspaceId ? `工作空间${workspace ? ` · ${workspace.name}` : ""}`
+  const scopeLabel = workspaceId ? `空间${workspace ? ` · ${workspace.name}` : ""}`
     : governance?.scope.startsWith("conversation:") ? "来源对话" : "当前档案";
   const hasRelationship = Boolean(readMemoryRelationship(memory));
 

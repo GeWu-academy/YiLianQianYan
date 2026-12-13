@@ -531,3 +531,21 @@ fn protocol_prefix_is_complete_and_parent_deletion_prunes_descendant_metadata() 
         .all(|r| r.conversation_id != fork && r.conversation_id != nested));
     assert!(db.get_conversation(&fork).is_ok());
 }
+
+#[test]
+fn chat_history_summaries_preserve_branch_parent_without_loading_message_content() {
+    let db = Database::new(std::path::Path::new(":memory:")).unwrap();
+    let root = db.create_conversation("摘要测试").unwrap().id;
+    append(&db, &root, "prompt", "user", "private message contents", 1);
+    append(&db, &root, "reply", "assistant", "private answer", 2);
+    let branch = db.fork_message_canvas_conversation(&root, "reply").unwrap();
+    let summaries = db.chat_history_summaries().unwrap();
+    assert_eq!(summaries.len(), 2);
+    let child = summaries.iter().find(|row| row["id"] == branch).unwrap();
+    assert_eq!(child["parent_conversation_id"], root);
+    for row in summaries {
+        assert!(row.get("nodes").is_none());
+        assert!(row.get("messages").is_none());
+        assert!(!row.to_string().contains("private message contents"));
+    }
+}

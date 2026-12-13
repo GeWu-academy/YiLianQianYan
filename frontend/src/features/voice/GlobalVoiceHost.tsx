@@ -1,11 +1,10 @@
+import { useInitialVoiceSnapshot } from "./runtime/useInitialVoiceSnapshot";
 import { useCallConnection } from "./runtime/useCallConnection";
 import { useVoiceProductState } from "./model/useVoiceProductState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   dispatchVoiceTurn,
   endVoiceSession,
-  getPresence,
-  getVoiceSession,
   interruptVoiceSession,
   startVoiceSession,
   type ConversationalAnchor,
@@ -18,7 +17,6 @@ import {
   EMPTY_PRESENCE,
   contextFromSession,
   contextMatchesSession,
-  normalizeSnapshot,
   snapshotWithSession,
   transcriptFromTurn,
 } from "./model/projection";
@@ -42,6 +40,7 @@ import { useGlobalVoiceRuntime } from "./runtime/useGlobalVoiceRuntime";
 import "./globalVoice.css";
 import { desktopFloatingAvailable, useFloatingPublisher } from "./floatingSurface";
 import type { CallPresentation } from "./callPresentation";
+import { useDesktopVoicePublisher } from "./useDesktopVoicePublisher";
 
 // `./GlobalVoiceHost` stays the module's public entry. The context bridge,
 // the pure projections and the route policy now live in `context/` and
@@ -68,7 +67,8 @@ export default function GlobalVoiceHost({
   initialPresence = null,
   initialExpanded = false,
   contextPatch,
-}: GlobalVoiceHostProps) {
+  desktopOwner = false,
+}: GlobalVoiceHostProps & { desktopOwner?: boolean }) {
   const [snapshot, setSnapshot] = useState<VoiceRuntimeSnapshot | null>(initialSnapshot);
   const [, setPresence] = useState<PresenceSnapshot>(
     initialPresence ?? initialSnapshot?.presence ?? EMPTY_PRESENCE,
@@ -95,6 +95,7 @@ export default function GlobalVoiceHost({
   const chatOwnedSessionRef = useRef<string | null>(null);
   const pendingChatCaptureRef = useRef(false);
   const chatFinalSubscribersRef = useRef(new Set<(text: string) => void>());
+  const remoteDraft = useRef<{ deliver: (text: string) => void; finish?: (error?: string) => void } | null>(null);
   const pendingManualSpeechRef = useRef<string | null>(null);
   const manualSpeechOwnedSessionRef = useRef<string | null>(null);
   const manualSpeechStartedRef = useRef(false);
@@ -154,32 +155,14 @@ export default function GlobalVoiceHost({
     updateContext,
   ]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
-    void Promise.all([getVoiceSession(controller.signal), getPresence(controller.signal)]).then(
-      ([remoteSnapshot, remotePresence]) => {
-        if (cancelled) return;
-        const normalized = normalizeSnapshot(remoteSnapshot);
-        if (normalized) {
-          setSnapshot(normalized);
-          if (normalized.session && normalized.session.state !== "ended") {
-            setGlobalConversationEnabled(true);
-          }
-          if (normalized.session && !localContextTouchedRef.current) {
-            setVoiceContext(contextFromSession(normalized.session));
-          }
-        }
-        if (remotePresence) setPresence(remotePresence);
-      },
-    ).catch(() => {
-      // A missing backend should leave the host visible with an honest idle state.
-    });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, []);
+  useInitialVoiceSnapshot(useCallback((remote, presence) => {
+    if (remote) {
+      setSnapshot(remote);
+      if (remote.session && remote.session.state !== "ended") setGlobalConversationEnabled(true);
+      if (remote.session && !localContextTouchedRef.current) setVoiceContext(contextFromSession(remote.session));
+    }
+    if (presence) setPresence(presence);
+  }, []));
 
   useEffect(() => {
     if (!session || contextMatchesSession(voiceContext, session)) return;
@@ -238,8 +221,10 @@ export default function GlobalVoiceHost({
     pendingManualSpeechRef.current = null;
   }, [runtime]);
 
-  const finishChatOwnedSession = useCallback(() => {
+  const finishChatOwnedSession = useCallback((error?: string) => {
+    remoteDraft.current?.finish?.(error);
     chatDraftCaptureRef.current = false;
+    remoteDraft.current = null;
     pendingChatCaptureRef.current = false;
     if (!chatOwnedSessionRef.current) return;
     chatOwnedSessionRef.current = null;
@@ -256,7 +241,8 @@ export default function GlobalVoiceHost({
     now: () => Date.now(),
     monotonicNow: () => performance.now(),
     forEachChatFinal: (deliver) => {
-      for (const listener of chatFinalSubscribersRef.current) deliver(listener);
+      if (remoteDraft.current) deliver(remoteDraft.current.deliver);
+      else for (const listener of chatFinalSubscribersRef.current) deliver(listener);
     },
     setNotice,
     setSnapshot,
@@ -309,7 +295,10 @@ export default function GlobalVoiceHost({
       );
     },
     onFinal: handleFinalTranscript,
-    onError: setVoiceError,
+    onError: message => {
+      setVoiceError(message);
+      if (remoteDraft.current) finishChatOwnedSession(message);
+    },
   });
   invalidateContextRef.current = () => { capture.cancel(); playback.interrupt(); };
   useHandsFree({
@@ -344,7 +333,7 @@ export default function GlobalVoiceHost({
     const requestEpoch = runtime.bumpEpoch();
     runtime.abortContinuation();
     playback.interrupt();
-    const started = await startVoiceSession(voiceContext.focused_surface);
+    const started = await startVoiceSession(runtime.readContext().focused_surface);
     if (runtime.readEpoch() !== requestEpoch) return null;
     if (!started) {
       setNotice("语音会话未能启动，请检查后端与语音配置。");
@@ -356,7 +345,7 @@ export default function GlobalVoiceHost({
     setSnapshot((previous) => snapshotWithSession(previous, started));
     setPresence((previous) => ({ ...previous, activity: "working", interaction: "listening" }));
     return started;
-  }, [playback, runtime, voiceContext.focused_surface]);
+  }, [playback, runtime]);
 
   const endSession = useCallback(async () => {
     callPinnedRef.current=false;pendingAnchorSwitchRef.current=null;
@@ -426,24 +415,28 @@ export default function GlobalVoiceHost({
     finishChatOwnedSession();
   }, [capture.cancel, finishChatOwnedSession]);
 
-  const startChatCapture = useCallback(async () => {
-    if (capture.state.status !== "idle" && capture.state.status !== "error") return;
+  const startChatCapture = useCallback(async (deliver?: (text: string) => void, finish?: (error?: string) => void) => {
+    if ((capture.state.status !== "idle" && capture.state.status !== "error") || pendingChatCaptureRef.current) return false;
+    if (deliver && callPinnedRef.current) return false;
+    remoteDraft.current = deliver ? { deliver, finish } : null;
     chatDraftCaptureRef.current = true;
     setNotice(null);
     if (session && session.state !== "ended") {
-      if (voiceAnchorMatches) await startCapture(true);
+      if (session.conversational_anchor?.conversation_id === runtime.readContext().conversational_anchor?.conversation_id) await startCapture(true);
       else pendingChatCaptureRef.current = true;
-      return;
+      return true;
     }
     pendingChatCaptureRef.current = true;
     const started = await startSession(false);
     if (!started) {
       pendingChatCaptureRef.current = false;
       chatDraftCaptureRef.current = false;
-      return;
+      remoteDraft.current = null;
+      return false;
     }
     chatOwnedSessionRef.current = started.voice_session_id;
-  }, [capture.state.status, session, startCapture, startSession, voiceAnchorMatches]);
+    return true;
+  }, [capture.state.status, session, startCapture, startSession, runtime]);
 
   useEffect(() => {
     if (!pendingChatCaptureRef.current || !session || session.state === "ended" || !voiceAnchorMatches) return;
@@ -533,6 +526,13 @@ export default function GlobalVoiceHost({
   }, [capture.state.status, playback.state.status]);
 
   const productState=useVoiceProductState({capture:capture.state.status,playback:playback.state.status,notice,connecting,muted:microphoneMuted,awaitingConfirmation,session:session?.state});
+
+  useDesktopVoicePublisher(desktopOwner, {
+    updateContext, start: startChatCapture, stop: capture.stop, cancel: cancelChatCapture,
+    call: requestGlobalVoiceSession, speak: speakAssistantMessage,
+  }, {
+    status: capture.state.status, volume: capture.state.volume, session, conversationRefresh,
+  });
 
   const currentContextDescription = [
     voiceContext.active_task ? `当前任务：${voiceContext.active_task}` : "",

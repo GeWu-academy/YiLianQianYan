@@ -38,7 +38,9 @@ describe("Memory and Knowledge page boundaries", () => {
   });
 
   it("loads curated knowledge entries and connects their versioned citations to the library reader", () => {
-    for (const label of ["近期记忆", "长期记忆", "知识引用", "底层记忆"]) expect(memoryPageSource).toContain(label);
+    for (const label of ["近期记忆", "长期记忆", "底层记忆"]) expect(memoryPageSource).toContain(label);
+    expect(memoryPageSource).not.toContain("MemoryKnowledgeReferences");
+    expect(knowledgeLibrarySource).toContain("MemoryKnowledgeReferences");
     expect(referenceSource).toContain("listKnowledgeEntries");
     expect(referenceSource).toContain("knowledgeSourceUrl");
     expect(referenceSource).not.toContain("chunk_count");

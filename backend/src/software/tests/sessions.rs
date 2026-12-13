@@ -1,6 +1,114 @@
 use super::*;
 
 #[test]
+fn isolated_launch_reuses_receipt_only_for_the_same_desktop_and_keeps_permissions() {
+    let (_, runtime, host, registration) = setup(false);
+    host.candidates.lock().clear();
+    let operation = op();
+    let launch = |isolated| {
+        runtime.launch_on_desktop(
+            &registration.id,
+            registration.revision,
+            &registration.config.executable,
+            &operation,
+            isolated,
+        )
+    };
+    let first = launch(true).unwrap();
+    assert_eq!(first.window.mode, "isolated");
+    assert_eq!(launch(true).unwrap().id, first.id);
+    assert_eq!(
+        launch(false).unwrap_err().code,
+        "software_operation_conflict"
+    );
+    assert_eq!(host.launches.load(Ordering::Acquire), 1);
+    assert_eq!(
+        runtime.pin_preview(first.target()).unwrap_err().code,
+        "software_observation_not_authorized"
+    );
+    assert_eq!(runtime.supervision_status(&first)["enabled"], false);
+    assert!(runtime
+        .ensure_ai_allowed(&first.target(), "control")
+        .is_err());
+}
+
+#[test]
+fn desktop_moves_respect_generation_and_windows_refusal() {
+    let (_, runtime, host, registration) = setup(true);
+    let original = attached(&runtime, &host, &registration);
+    assert_eq!(
+        runtime
+            .move_desktop(original.target(), "invalid", &op())
+            .unwrap_err()
+            .code,
+        "invalid_desktop"
+    );
+    assert_eq!(
+        runtime
+            .move_desktop(
+                original.target(),
+                "00000000-0000-0000-0000-000000000001",
+                &op()
+            )
+            .unwrap_err()
+            .code,
+        "desktop_move_refused"
+    );
+    assert_eq!(runtime.sessions().unwrap()[0].window.mode, "independent");
+    let moved = runtime
+        .move_desktop(original.target(), &op(), &op())
+        .unwrap();
+    assert_eq!(moved.window.mode, "virtual");
+    assert!(moved.generation > original.generation);
+    assert_eq!(
+        runtime
+            .move_desktop(original.target(), &op(), &op())
+            .unwrap_err()
+            .code,
+        "stale_software_target"
+    );
+}
+
+#[test]
+fn preview_rechecks_screen_permission_and_stops_on_disconnect() {
+    let (_, runtime, host, registration) = setup(true);
+    let session = attached(&runtime, &host, &registration);
+    runtime.pin_preview(session.target()).unwrap();
+    assert!(runtime.read_preview(true).unwrap().get("png").is_none());
+    assert!(runtime.read_preview(false).unwrap()["png"].is_string());
+    host.hidden.store(true, Ordering::Release);
+    assert_eq!(runtime.read_preview(false).unwrap()["paused"], true);
+    host.hidden.store(false, Ordering::Release);
+    runtime.unpin_preview("unrelated");
+    assert_eq!(runtime.preview_session(), Some(session.id.clone()));
+    runtime
+        .db
+        .conn()
+        .execute(
+            "UPDATE local_onboarding SET profile=?1",
+            [r#"{"permissions":{"screen":false}}"#],
+        )
+        .unwrap();
+    assert!(runtime.read_preview(false).unwrap().is_null());
+    assert!(runtime.preview_session().is_none());
+    assert_eq!(
+        runtime.pin_preview(session.target()).unwrap_err().code,
+        "screen_capture_disabled"
+    );
+    runtime
+        .db
+        .conn()
+        .execute(
+            "UPDATE local_onboarding SET profile=?1",
+            [r#"{"permissions":{"screen":true}}"#],
+        )
+        .unwrap();
+    runtime.pin_preview(session.target()).unwrap();
+    runtime.release(session.target(), &op()).unwrap();
+    assert!(runtime.read_preview(false).unwrap().is_null());
+}
+
+#[test]
 fn permission_revocation_invalidates_binding_and_stops_session() {
     let (_, runtime, host, registration) = setup(true);
     let session = attached(&runtime, &host, &registration);
@@ -91,4 +199,42 @@ fn independent_release_restores_without_terminating_process_and_blocks_stale_tar
     runtime
         .remove(&registration.id, registration.revision)
         .unwrap();
+}
+
+#[test]
+fn release_receipt_uses_real_window_visibility_after_detaching() {
+    let (_, runtime, host, registration) = setup(false);
+    let session = attached(&runtime, &host, &registration);
+    let embedded = runtime
+        .present(
+            session.target(),
+            "embedded",
+            Some(Viewport {
+                x: 12,
+                y: 25,
+                width: 640,
+                height: 480,
+            }),
+            &op(),
+        )
+        .unwrap();
+    assert!(embedded.window.visible);
+    // Tray hide between the last UI refresh and detaching.
+    host.hidden.store(true, Ordering::Release);
+    let id = op();
+    let released = runtime.release(embedded.target(), &id).unwrap();
+    assert_eq!(released.state, "released");
+    assert!(!released.window.visible);
+    assert_eq!(released.window.identity, embedded.window.identity);
+    assert!(!runtime.sessions().unwrap()[0].window.visible);
+    let receipt = runtime
+        .history()
+        .unwrap()
+        .into_iter()
+        .find(|item| item.operation_id == id)
+        .unwrap();
+    assert!(receipt.window_evidence.unwrap().matches(&released));
+    runtime.release(embedded.target(), &id).unwrap();
+    assert_eq!(host.releases.load(Ordering::Acquire), 1);
+    assert_eq!(host.actions.load(Ordering::Acquire), 0);
 }

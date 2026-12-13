@@ -96,7 +96,7 @@ export default function KnowledgeBuildPanel({ open, onClose, onImported, initial
     finally { setBusy(false); }
   }
 
-  return <><Modal open={open} onClose={onClose} title="AI 构建知识" size="xl" className="knowledge-build-dialog" footer={<>
+  return <><Modal layout="editor" open={open && !historyOpen} onClose={onClose} title="AI 构建知识" size="xl" className="knowledge-build-dialog" footer={<>
     {selected && ongoing(selected) && <Button variant="secondary" disabled={busy} onClick={() => void cancel()}><Square size={14} />停止构建</Button>}
     {selected?.status === "completed" && <Button disabled={busy} loading={busy} onClick={() => selected.document_id ? onImported(selected.document_id) : void importResult()}>{selected.document_id ? <Check size={15} /> : <BookOpen size={15} />}{selected.document_id ? "查看已导入知识" : "导入知识库"}</Button>}
     <Button variant="secondary" onClick={onClose}>关闭</Button>
@@ -133,7 +133,7 @@ export default function KnowledgeBuildPanel({ open, onClose, onImported, initial
         </section>
       </div>
     </div>
-  </Modal><Modal open={open && historyOpen} onClose={() => setHistoryOpen(false)} title="构建历史" size="lg"><aside className="knowledge-build-history knowledge-build-history-dialog" aria-label="构建记录"><div className="flex items-center justify-between"><h4>全部构建</h4><Button size="sm" variant="ghost" disabled={loading} aria-label="刷新构建记录" onClick={() => void refresh()}><RefreshCw size={14} /></Button></div>{loading && <p role="status">正在读取…</p>}{!loading && !builds.length && <EmptyState title="暂无构建记录" />}{builds.map(build => <button type="button" key={build.id} onClick={() => {setSelectedId(build.id); setTopic(build.topic); setMode(build.mode); setHistoryOpen(false); setTab("structure");}}><strong>{build.topic}</strong><span>{build.mode === "deep" ? "深度" : "快速"} · {statusLabels[build.status]} · {new Date(build.created_at).toLocaleString("zh-CN")}</span></button>)}</aside></Modal></>;
+  </Modal><Modal layout="viewer" open={open && historyOpen} onClose={() => setHistoryOpen(false)} title="构建历史" size="lg"><aside className="knowledge-build-history knowledge-build-history-dialog" aria-label="构建记录"><div className="flex items-center justify-between"><h4>全部构建</h4><Button size="sm" variant="ghost" disabled={loading} aria-label="刷新构建记录" onClick={() => void refresh()}><RefreshCw size={14} /></Button></div>{loading && <p role="status">正在读取…</p>}{!loading && !builds.length && <EmptyState title="暂无构建记录" />}{builds.map(build => <button type="button" key={build.id} onClick={() => {setSelectedId(build.id); setTopic(build.topic); setMode(build.mode); setHistoryOpen(false); setTab("structure");}}><strong>{build.topic}</strong><span>{build.mode === "deep" ? "深度" : "快速"} · {statusLabels[build.status]} · {new Date(build.created_at).toLocaleString("zh-CN")}</span></button>)}</aside></Modal></>;
 }
 
 function SourceReference({ source, id }: { source?: KnowledgeBuildSource; id: string }) {

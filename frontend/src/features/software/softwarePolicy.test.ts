@@ -1,8 +1,31 @@
 import {describe, expect, it} from "vitest";
-import {clampSoftwareViewport, softwareVisibleViewport, filterSoftware, softwareSessionActive, softwareSessionUnknown} from "./softwarePolicy";
+import {clampSoftwareViewport, softwareVisibleViewport, filterSoftware, softwareSessionActive, softwareSessionUnknown, softwarePageTarget, softwareWindowOwner, softwareCanRemount} from "./softwarePolicy";
 import type {SoftwareRegistration, SoftwareSession} from "../../api/software";
 const software = (id: string, workspace_id: string): SoftwareRegistration => ({id, workspace_id, revision: 1, name: "微信", executable: "C:/Apps/Weixin.exe", adapter: "wechat", allow_observe: false, allow_actions: false});
 describe("software identity and presentation policy", () => {
+ const identity = {hwnd: "721", pid: 33, process_started_at: "134381000000000001", class_name: "Window", executable: "C:/App.exe"};
+ const session: SoftwareSession = {id: "live", registration_id: "program", generation: 2, state: "active", launched_by_host: false, last_error: null,
+  window: {mode: "independent", embedding_supported: true, identity, reason: null, visible: true, minimized: false, focused: false}};
+ it("prefers a requested window and honors manual detach only for that exact session", () => {
+  const choice = {sessionId: "live", independent: true};
+  expect(softwarePageTarget("live", choice)).toEqual({sessionId: "live", reopen: ""});
+  expect(softwarePageTarget("other", choice)).toEqual({sessionId: "other", reopen: "other"});
+  expect(softwarePageTarget("", {...choice, independent: false})).toEqual({sessionId: "live", reopen: "live"});
+  expect(softwarePageTarget("")).toEqual({sessionId: "", reopen: ""});
+ });
+ it("does not reattach a known window or mistake a recycled handle for that window", () => {
+  expect(softwareWindowOwner(session.window, [session])).toBe(session);
+  expect(softwareWindowOwner(session.window, [{...session, state: "lost"}])).toBeUndefined();
+  const later = {...session.window, identity: {...identity, process_started_at: "134381000000000002"}};
+  expect(softwareWindowOwner(later, [session])).toBeUndefined();
+ });
+ it("only remounts a visible supported active window that is not already embedded", () => {
+  expect(softwareCanRemount(session)).toBe(true);
+  for (const change of [{minimized: true}, {visible: false}, {embedding_supported: false}, {mode: "embedded"}]) {
+   expect(softwareCanRemount({...session, window: {...session.window, ...change}})).toBe(false);
+  }
+  for (const state of ["stopped", "lost", "released", "result_unknown"]) expect(softwareCanRemount({...session, state})).toBe(false);
+ });
  it("keeps same executable registrations separated by project", () => {
   const a = software("a", "project-a"), b = software("b", "project-b");
   expect(filterSoftware([a, b], "weixin.exe", "project-a")).toEqual([a]);

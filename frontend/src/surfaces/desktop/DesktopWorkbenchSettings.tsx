@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { WorkbenchAppearanceSettings } from "./WorkbenchAppearance";
+import "./desktopWorkbench.css";
 import { AppWindow, Monitor, RotateCcw } from "lucide-react";
 import { Button, ConfirmDialog } from "../../components/ui";
 import {
@@ -88,7 +90,7 @@ export default function DesktopWorkbenchSettings() {
             {layout && ` · ${layout.layout.pages.length} 个桌面页`}
           </p>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            按 <kbd>Win+D</kbd> 查看并切换桌面页。
+            按 <kbd>Win+D</kbd> 返回 Windows 桌面。点击右侧「编辑」，拖动组件摆放，拖动右下角调整大小，再点「完成」。
           </p>
         </div>
         {!state?.open && (
@@ -97,7 +99,9 @@ export default function DesktopWorkbenchSettings() {
           </Button>
         )}
       </div>
-      <label className="block text-sm">
+      {layout && <WorkbenchAppearanceSettings key={layout.scope} scope={layout.scope}/>}
+      <details className="text-sm"><summary>显示位置设置</summary>
+      <label className="mt-2 block text-sm">
         <span className="flex items-center gap-2">
           <Monitor size={15} />
           工作台显示器
@@ -123,6 +127,7 @@ export default function DesktopWorkbenchSettings() {
           ))}
         </select>
       </label>
+      </details>
       <div className="flex flex-wrap gap-2">
         {state?.open && (
           <Button

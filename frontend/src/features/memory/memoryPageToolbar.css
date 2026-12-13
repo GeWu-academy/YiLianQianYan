@@ -215,3 +215,15 @@
 .knowledge-entry-source blockquote { margin: 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--accent-border); color: var(--text-secondary); }
 .knowledge-entry-source-heading > strong { min-width: 0; overflow-wrap: anywhere; }
 .knowledge-entry-source .ui-button { justify-self: start; }
+
+.activity-map { min-width: 0; margin: 12px 0; }
+.activity-map > p { font-size: var(--font-size-caption); color: var(--text-secondary); margin: 0 0 8px; }
+.activity-map-stage { position: relative; height: clamp(280px, 46vh, 620px); }
+.activity-map-flat { max-width: 100%; overflow-x: auto; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--surface-solid); }
+.activity-map-flat line { stroke: var(--border-soft); }
+.activity-map-flat path { stroke: var(--accent-purple); fill: none; }
+.activity-map-flat circle { fill: var(--accent-soft-fg); stroke: var(--surface-solid); stroke-width: 2px; }
+.activity-map-flat text { font-size: 13px; fill: var(--text-primary); }
+.activity-map-flat [role="button"] { cursor: pointer; }
+.activity-map-flat [role="button"]:focus-visible circle { stroke: var(--focus-outline); stroke-width: 4px; }
+.activity-map-flat .activity-map-caption { fill: var(--text-secondary); font-size: 11px; }

@@ -25,6 +25,10 @@ export interface RestoredComposerDraft {
   resources: Array<{ id: string; name: string }>;
 }
 
+interface ConversationDraft { text: string; resources: RestoredComposerDraft["resources"] }
+// Drafts follow their conversation while this workspace is open, including the unsent first turn.
+const composerDrafts = new Map<string | null, ConversationDraft>();
+
 interface ChatInputProps {
   onSend: (text: string, resourceIds?: string[], options?: ChatRequestOptions) => void | boolean | Promise<void | boolean>;
   conversationId?: string | null;
@@ -33,6 +37,7 @@ interface ChatInputProps {
   acceptsSteering?: boolean;
   disabled?: boolean;
   onStop?: () => void;
+  initialAgentId?: string;
   suggestedText?: string;
   onTextUsed?: () => void;
   restoredDraft?: RestoredComposerDraft | null;
@@ -53,6 +58,7 @@ export default function ChatInput({
   acceptsSteering = false,
   disabled = false,
   onStop,
+  initialAgentId,
   suggestedText,
   onTextUsed,
   restoredDraft,
@@ -63,9 +69,13 @@ export default function ChatInput({
   modeChanging = false,
   modeError,
 }: ChatInputProps) {
-  const [input, setInput] = useState("");
+  const draftKey = conversationId ?? null;
+  const [input, setInput] = useState(() => composerDrafts.get(draftKey)?.text ?? "");
+  const inputRef = useRef(input);
+  inputRef.current = input;
   const [modelId, setModelId] = useState("");
-  const [agentId, setAgentId] = useState("");
+  const [agentId, setAgentId] = useState(initialAgentId ?? "");
+  useEffect(() => setAgentId(initialAgentId ?? ""), [initialAgentId, conversationId]);
   const [thinking, setThinking] = useState<ThinkingMode>("standard");
   const [resourceNotice, setResourceNotice] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -75,13 +85,22 @@ export default function ChatInput({
   const [queueOwner,setQueueOwner]=useState<{conversationId:typeof conversationId;queue:AttachmentQueue}|null>(null);
   const queue=queueOwner&&queueOwner.conversationId===conversationId?queueOwner.queue:null;
   useEffect(()=>{
+    const saved = composerDrafts.get(conversationId ?? null);
     const next=new AttachmentQueue({
       upload: uploadResource,
       preview:getResourcePreview,
       changed:()=>setAttachments(next.snapshot()),
     });
-    setAttachments([]);setResourceNotice("");setQueueOwner({conversationId,queue:next});
-    return()=>next.dispose();
+    next.restore(saved?.resources ?? []);
+    setInput(saved?.text ?? "");
+    setResourceNotice("");setQueueOwner({conversationId,queue:next});
+    return () => {
+      const key = conversationId ?? null;
+      const resources = next.snapshot().flatMap(item => item.state === "ready" && item.resourceId ? [{id:item.resourceId,name:item.name}] : []);
+      if (inputRef.current || resources.length) composerDrafts.set(key, {text:inputRef.current,resources});
+      else composerDrafts.delete(key);
+      next.dispose();
+    };
   },[conversationId]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -137,6 +156,8 @@ export default function ChatInput({
         setResourceNotice(queue.readyIds().length ? "发送未完成，附件已保留" : "发送未完成，输入已保留");
         return;
       }
+      composerDrafts.delete(draftKey);
+      inputRef.current = "";
       setInput(""); queue.snapshot().forEach(item => queue.remove(item.id));
       if (textareaRef.current) textareaRef.current.style.height = "auto";
     } catch { setResourceNotice("发送或资源绑定失败，附件已保留，请重试"); }

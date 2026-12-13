@@ -4,6 +4,7 @@ import { Plus, Clipboard, MoreHorizontal, RotateCcw, Star, Trash2 } from "lucide
 import {
   Button,
   Input,
+  Select,
   Textarea,
   Modal,
   EmptyState,
@@ -17,6 +18,9 @@ import { closeDetailsOnEscape, useContentTransition, usePanelScroll } from "../c
 import PageShell from "../components/layout/PageShell";
 import {
   type Workspace,
+  type SpaceCategory,
+  SPACE_CATEGORIES,
+  spaceCategoryOptions,
   WORKSPACE_PROJECT_STAGES,
   listWorkspaces,
   createWorkspace,
@@ -49,6 +53,8 @@ export default function WorkspacesPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
   const workspaceScroll = usePanelScroll<HTMLDivElement>(activeTab, workspaces !== null);
   const [error, setError] = useState<string | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<SpaceCategory | "">("");
+  const [newCategory, setNewCategory] = useState<SpaceCategory>("project");
   const [query, setQuery] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
@@ -85,6 +91,7 @@ export default function WorkspacesPage() {
   }, [reload]);
 
   const handleOpenCreate = () => {
+    setNewCategory(categoryFilter || "project");
     setName("");
     setDescription("");
     setRootPath("");
@@ -98,11 +105,13 @@ export default function WorkspacesPage() {
     setCreateError(null);
     const res = await createWorkspace({
       name: name.trim(),
+      category: newCategory,
       description: description.trim() || undefined,
       root_path: rootPath.trim() || undefined,
     });
     setCreating(false);
     if (res.ok) {
+      if (categoryFilter) setCategoryFilter(newCategory);
       setShowCreate(false);
       setName("");
       setDescription("");
@@ -149,7 +158,7 @@ export default function WorkspacesPage() {
       showToast(result.error, "error");
       return;
     }
-    showToast("工作空间已恢复到使用中", "success");
+    showToast("空间已恢复到使用中", "success");
     await reload();
   }
 
@@ -169,7 +178,7 @@ export default function WorkspacesPage() {
     }
     setWorkspaces(current => current?.filter(item => item.id !== workspace.id) ?? null);
     setDeleteRequest(null);
-    showToast("工作空间已删除", "success");
+    showToast("空间已删除", "success");
   }
 
   function changeTab(tab: string) {
@@ -211,7 +220,7 @@ export default function WorkspacesPage() {
     if (failures.length) {
       setBatchError({ summary: `${label}成功 ${succeeded.size} 个，失败 ${failures.length} 个`, failures });
     } else {
-      showToast(`已${label} ${succeeded.size} 个工作空间`, "success");
+      showToast(`已${label} ${succeeded.size} 个空间`, "success");
     }
     await reload();
     setBatchAction(null);
@@ -222,6 +231,7 @@ export default function WorkspacesPage() {
   const availableWorkspaces = viewingArchive ? archivedWorkspaces : activeWorkspaces;
   const q = query.trim().toLowerCase();
   const filteredWorkspaces = availableWorkspaces.filter(w => {
+    if (categoryFilter && (w.category ?? "project") !== categoryFilter) return false;
     if (!q) return true;
     return (
       w.name.toLowerCase().includes(q) ||
@@ -237,7 +247,7 @@ export default function WorkspacesPage() {
   const hiddenSelectedCount = selectedWorkspaces.length - visibleSelectedCount;
   const allSelected = filteredIds.size > 0 && visibleSelectedCount === filteredIds.size;
   const batchDelete = deleteRequest?.kind === "batch";
-  const deleteTarget = batchDelete ? `所选 ${deleteRequest.targets.length} 个工作空间` : `「${deleteRequest?.workspace.name ?? ""}」`;
+  const deleteTarget = batchDelete ? `所选 ${deleteRequest.targets.length} 个空间` : `「${deleteRequest?.workspace.name ?? ""}」`;
 
   const renderWorkspace = (workspace: Workspace) => {
     const path = `/workspaces/${encodeURIComponent(workspace.id)}`;
@@ -249,10 +259,11 @@ export default function WorkspacesPage() {
         <span className="workspace-project-card-icon" aria-hidden="true"><WorkspaceIcon name="workspace-switch" size={22} variant="mono" /></span>
         <div className="workspace-project-card-heading">
           <h3>{organizing ? workspace.name : <Link to={path}>{workspace.name}</Link>}</h3>
-          {(workspace.is_default || workspace.project?.stage) && <div className="workspace-project-card-tags">
-            {workspace.is_default && <span className="workspace-default-label"><Star size={12} aria-hidden="true" />默认工作空间</span>}
-            {workspace.project?.stage && <span className="workspace-project-stage">{WORKSPACE_PROJECT_STAGES[workspace.project.stage]}</span>}
-          </div>}
+          <div className="workspace-project-card-tags">
+            <span>{SPACE_CATEGORIES[workspace.category ?? "project"]}</span>
+            {workspace.is_default && <span className="workspace-default-label"><Star size={12} aria-hidden="true" />默认空间</span>}
+            {(workspace.category ?? "project") === "project" && workspace.project?.stage && <span className="workspace-project-stage">{WORKSPACE_PROJECT_STAGES[workspace.project.stage]}</span>}
+          </div>
         </div>
         {organizing ? <input
           type="checkbox"
@@ -269,7 +280,7 @@ export default function WorkspacesPage() {
           <Link to={`${path}?edit=1`}>编辑空间</Link>
           {workspace.status === "active" && !workspace.is_default && <button type="button" disabled={changingDefault}
             onClick={() => void changeDefault(workspace.id)}>
-            <Star size={14} />设为默认工作空间
+            <Star size={14} />设为默认空间
           </button>}
           {folder && <button type="button" onClick={event => void handleCopyPath(event, workspace.id, folder)}>
             <Clipboard size={14} />{copiedId === workspace.id ? "已复制" : "复制目录路径"}
@@ -303,7 +314,7 @@ export default function WorkspacesPage() {
 
   return (
     <PageShell
-      title="工作空间"
+      title="空间"
       variant="workspace"
       maxWidth="none"
       className="page-canvas ui-opt-workspaces workspace-preview-page"
@@ -332,15 +343,17 @@ export default function WorkspacesPage() {
           ]}
           activeId={activeTab}
           onChange={changeTab}
-          aria-label="工作空间状态"
+          aria-label="空间状态"
           variant="segment"
         />
         <div className="workspace-overview-tools">
-          <Input aria-label="搜索工作空间" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索工作空间" className="workspace-search" disabled={batchBusy} />
+          <Select aria-label="按空间类型筛选" value={categoryFilter} options={[{value: "", label: "所有类型"}, ...spaceCategoryOptions]}
+            onChange={event => setCategoryFilter(event.target.value as SpaceCategory | "")} disabled={batchBusy} />
+          <Input aria-label="搜索空间" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索空间" className="workspace-search" disabled={batchBusy} />
           <Link to="/workspaces?view=outputs" className="workspace-global-outputs">跨空间成果</Link>
         </div>
         </div>
-        {organizing && <div className="workspace-batch-toolbar" role="group" aria-label="工作空间批量操作">
+        {organizing && <div className="workspace-batch-toolbar" role="group" aria-label="空间批量操作">
           <div role="status" className="workspace-batch-count">
             <span>已选 {selectedWorkspaces.length} 个</span>
             {hiddenSelectedCount > 0 && <span className="ml-2">其中 {hiddenSelectedCount} 个不在当前结果</span>}
@@ -371,7 +384,7 @@ export default function WorkspacesPage() {
         {error && (
           <ErrorState
             className="mb-3"
-            title="工作空间暂时无法加载"
+            title="空间暂时无法加载"
             description={error}
             action={
               <Button size="sm" variant="secondary" onClick={() => void reload()}>
@@ -398,33 +411,43 @@ export default function WorkspacesPage() {
         ) : availableWorkspaces.length === 0 ? (
           <EmptyState
             icon={<WorkspaceIcon name="workspace-switch" size={40} />}
-            title={viewingArchive ? "还没有归档的工作空间" : "还没有使用中的工作空间"}
+            title={viewingArchive ? "还没有归档的空间" : "还没有使用中的空间"}
           />
         ) : filteredWorkspaces.length === 0 ? (
           <EmptyState
             variant="search"
-            title="没有匹配的工作空间"
+            title="没有匹配的空间"
             description="尝试调整搜索词。"
             action={
-              <Button variant="secondary" size="sm" disabled={batchBusy} onClick={() => setQuery("")}>
+              <Button variant="secondary" size="sm" disabled={batchBusy} onClick={() => { setQuery(""); setCategoryFilter(""); }}>
                 清除筛选
               </Button>
             }
           />
         ) : (
-          <div className="workspace-project-grid">{orderedWorkspaces.map(renderWorkspace)}</div>
+          <div className="space-category-sections">
+            {spaceCategoryOptions.map(({ value, label }) => {
+              const items = orderedWorkspaces.filter(workspace => (workspace.category ?? "project") === value);
+              if (!items.length) return null;
+              return <section key={value} aria-label={label + "空间"}>
+                <h2 className="space-category-heading">{label}<span>{items.length}</span></h2>
+                <div className="workspace-project-grid">{items.map(renderWorkspace)}</div>
+              </section>;
+            })}
+          </div>
         )}
         </section>
       </div></div>
 
-      <Modal open={searchParams.get("view") === "outputs"} onClose={() => setSearchParams({}, { replace: true })} title="跨空间成果" size="xl">
+      <Modal open={searchParams.get("view") === "outputs"} onClose={() => setSearchParams({}, { replace: true })} title="跨空间成果" layout="viewer">
         <WorkspaceArtifacts limit={100} embeddedPreview />
       </Modal>
 
       <Modal
         open={organizing && selectionReview !== null}
         onClose={() => setSelectionReview(null)}
-        title="已选工作空间"
+        title="已选空间"
+        layout="editor"
         size="md"
         footer={<>
           <Button variant="ghost" disabled={selectedWorkspaces.length === 0 && !selectionReview?.clearedIds.length}
@@ -444,9 +467,9 @@ export default function WorkspacesPage() {
       >
         <p role="status" className="mb-3 text-sm text-[var(--text-secondary)]">已选 {selectedWorkspaces.length} 个</p>
         {selectedWorkspaces.length === 0 ? (
-          <p className="text-sm text-[var(--text-secondary)]">还没有选中的工作空间</p>
+          <p className="text-sm text-[var(--text-secondary)]">还没有选中的空间</p>
         ) : (
-          <ul aria-label="已选工作空间" className="divide-y divide-[var(--border-soft)]">
+          <ul aria-label="已选空间" className="divide-y divide-[var(--border-soft)]">
             {selectedWorkspaces.map(workspace => (
               <li key={workspace.id} className="flex items-start gap-3 py-2">
                 <div className="min-w-0 flex-1 break-words">
@@ -469,7 +492,7 @@ export default function WorkspacesPage() {
 
       <ConfirmDialog
         open={deleteRequest !== null}
-        title={batchDelete ? "批量删除工作空间" : "删除工作空间"}
+        title={batchDelete ? "批量删除空间" : "删除空间"}
         description={`删除${deleteTarget}的入口。关联的本地文件夹、对话和任务历史会保留。`}
         tone="danger"
         confirmLabel={batchDelete ? "确认删除" : "删除空间"}
@@ -477,24 +500,33 @@ export default function WorkspacesPage() {
         onConfirm={handleDelete}
         onCancel={() => { if (!deleting && !batchBusy) setDeleteRequest(null); }}
       >
-        {batchDelete && <ul aria-label="将删除的工作空间" className="list-disc space-y-1 break-words pl-5 text-sm">
+        {batchDelete && <ul aria-label="将删除的空间" className="list-disc space-y-1 break-words pl-5 text-sm">
           {deleteRequest.targets.map(workspace => <li key={workspace.id}>{workspace.name}</li>)}
         </ul>}
       </ConfirmDialog>
-      <Modal open={showCreate} onClose={() => { setShowCreate(false); setCreateError(null); }} title="创建工作空间">
+      <Modal open={showCreate} onClose={() => { setShowCreate(false); setCreateError(null); }} title="创建空间" layout="editor" closeDisabled={creating} footer={<>
+            <Button variant="ghost" onClick={() => { setShowCreate(false); setCreateError(null); }}>
+              取消
+            </Button>
+            <Button onClick={handleCreate} disabled={!name.trim() || creating} loading={creating}>
+              创建
+            </Button>
+          </>}>
         <div className="space-y-3">
           {createError && (
             <p className="text-xs text-[var(--danger-fg)]" role="alert">
               {createError}
             </p>
           )}
+          <Select label="空间类型" options={spaceCategoryOptions} value={newCategory}
+            onChange={event => setNewCategory(event.target.value as SpaceCategory)} disabled={creating} />
           <WorkspaceFolderField value={rootPath} onChange={setRootPath} disabled={creating}
             onPick={path => setName(current => current || path.split(/[\\/]/).filter(Boolean).pop() || "")} />
           <Input
             label="名称"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="例如：YiLianQianYan 开发"
+            placeholder="例如：春游照片或读书笔记"
           />
           <Textarea
             label="描述"
@@ -503,14 +535,6 @@ export default function WorkspacesPage() {
             placeholder="可选描述信息"
             rows={3}
           />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={() => { setShowCreate(false); setCreateError(null); }}>
-              取消
-            </Button>
-            <Button onClick={handleCreate} disabled={!name.trim() || creating} loading={creating}>
-              创建
-            </Button>
-          </div>
         </div>
       </Modal>
     </PageShell>

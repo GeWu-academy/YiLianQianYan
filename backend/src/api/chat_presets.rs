@@ -12,6 +12,7 @@ pub(crate) fn defaults(role: Role) -> AgentDefinition {
     let allowed: &[&str] = match role {
         Role::Daily => &["ask_user", "save_memory", "update_memory"],
         Role::General => &[],
+        Role::Storyteller | Role::LanguagePartner | Role::MuseumGuide => &["ask_user"],
         Role::Research => &[
             "ask_user",
             "ai_search",
@@ -50,7 +51,13 @@ pub(crate) fn defaults(role: Role) -> AgentDefinition {
     AgentDefinition {
         id: AgentId::new(role.agent_id()).expect("built-in ID"),
         name: role.name().into(),
-        description: role.guidance().into(),
+        description: match role {
+            Role::Storyteller => "一起编一个能由你选择结局的故事",
+            Role::LanguagePartner => "用角色对话练习点餐、问路和日常交流",
+            Role::MuseumGuide => "从一件展品或一张图片开始探索",
+            _ => role.guidance(),
+        }
+        .into(),
         instructions: role.guidance().into(),
         allowed_tools: allowed.iter().map(|name| name.to_string()).collect(),
         model: None,
@@ -79,4 +86,27 @@ pub(crate) fn ensure(db: &Database) -> Result<(), String> {
         db.insert_builtin_agent_definition(&defaults(role))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod roleplay_tests {
+    use super::*;
+
+    #[test]
+    fn roleplay_characters_appear_in_the_regular_agent_catalog() {
+        for (id, name) in [
+            ("interaction-storyteller", "小涟故事屋"),
+            ("interaction-language-partner", "口语搭档"),
+            ("interaction-museum-guide", "博物馆向导"),
+        ] {
+            assert!(is_preset(id), "{id} missing from built-in agent catalog");
+            let role = Role::ALL
+                .into_iter()
+                .find(|role| role.agent_id() == id)
+                .unwrap();
+            let agent = defaults(role);
+            assert_eq!(agent.name, name);
+            assert!(!agent.instructions.is_empty());
+        }
+    }
 }

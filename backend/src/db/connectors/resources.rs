@@ -69,13 +69,10 @@ impl Database {
             ),
             ("mcp", "SELECT id,name FROM mcp_servers"),
             ("model", "SELECT id,label FROM llm_models"),
-            (
-                "memory",
-                "SELECT id,substr(content,1,80) FROM memories WHERE category!='knowledge'",
-            ),
+            ("memory", "SELECT id,substr(content,1,80) FROM memories"),
             (
                 "knowledge",
-                "SELECT id,substr(content,1,80) FROM memories WHERE category='knowledge'",
+                "SELECT memory_id,substr(content,1,80) FROM knowledge_document_chunks",
             ),
         ] {
             let mut stmt = conn.prepare(sql).map_err(err)?;

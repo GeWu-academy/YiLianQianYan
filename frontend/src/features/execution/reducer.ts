@@ -99,7 +99,7 @@ function asExecutionStatus(value: unknown): ExecutionStatus {
     : "queued";
 }
 
-function persistedStatus(value: ExecutionStatus): ToolCallRecord["status"] {
+export function persistedStatus(value: ExecutionStatus): ToolCallRecord["status"] {
   switch (value) {
     case "running":
     case "queued":

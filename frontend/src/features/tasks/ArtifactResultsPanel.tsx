@@ -22,7 +22,7 @@ export default function ArtifactResultsPanel({source,completed=false}:{source?:E
   if(!source)return <section className="p-3 text-xs">选择执行记录后可查看输出产物。</section>;
   const generate=async()=>{setBusy(true);setError("");try{await materializeArtifact(source.kind==="node"?{...source,workspace_id:workspaceId}:source,"执行结果");if(latest.current===key)await reload();}catch(error){if(latest.current===key)setError(error instanceof Error?error.message:"产物保存失败");}finally{if(latest.current===key)setBusy(false);}};
   return <section aria-label="真实输出产物" className="space-y-2 rounded border border-[var(--border)] p-3 text-xs"><h3 className="font-medium">输出产物</h3><p>仅从完成且验证通过的执行记录生成真实文件；输入附件与产物分别保存。</p>
-    {source.kind==="node"?<select aria-label="产物所属工作空间" value={workspaceId} onChange={event=>setWorkspaceId(event.target.value)} className="w-full bg-[var(--surface)]"><option value="">选择实际工作空间</option>{workspaces.map(workspace=><option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}</select>:null}
+    {source.kind==="node"?<select aria-label="产物所属空间" value={workspaceId} onChange={event=>setWorkspaceId(event.target.value)} className="w-full bg-[var(--surface)]"><option value="">选择实际空间</option>{workspaces.map(workspace=><option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}</select>:null}
     <button type="button" disabled={!completed||busy||(source.kind==="node"&&!workspaceId)} onClick={()=>void generate()}>生成并保存 Markdown 产物</button>
     {error?<p role="alert" className="text-[var(--danger)]">{error}</p>:null}{!artifacts.length?<p>尚无已保存产物</p>:artifacts.map(artifact=><ArtifactResultCard key={artifact.id} artifact={artifact}/>)}
   </section>;

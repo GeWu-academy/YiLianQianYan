@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { AlertTriangle, Check, X, Ban } from "lucide-react";
 import { Button, Badge } from "../ui";
+import WechatSendReview from "../approval/WechatSendReview";
+import { wechatMessage, wechatSend } from "../../features/software/wechatAction";
 import type { PendingApproval } from "../../types/approval";
 import {
   approveWorkflowApproval,
@@ -27,6 +29,8 @@ export default function WorkflowApprovalCard({
   const [message, setMessage] = useState("");
 
   const busy = busyAction !== null;
+  const isSend = approval.tool_name === wechatSend;
+  const incomplete = isSend && !wechatMessage(approval.arguments || {});
 
   const run = (
     actionType: "approve" | "reject",
@@ -80,20 +84,20 @@ export default function WorkflowApprovalCard({
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-2.5">
         <div className="flex items-center gap-2 min-w-0">
           <AlertTriangle className="w-4 h-4 shrink-0 text-[var(--warning)]" />
-          <h4 className="font-semibold text-sm truncate">需要审批执行</h4>
+          <h4 className="font-semibold text-sm">{isSend ? "确认发送微信消息" : "需要审批执行"}</h4>
         </div>
         <Badge tone={RISK_TONE[approval.risk_level] || "default"}>
-          风险 {approval.risk_level}
+          {isSend ? ({critical:"严重风险",high:"高风险",medium:"中风险",low:"低风险",unknown:"风险待确认"})[approval.risk_level] : "风险 " + approval.risk_level}
         </Badge>
       </div>
 
       <div className="text-sm space-y-1.5">
-        <div className="flex items-center gap-2">
+        {isSend ? <WechatSendReview args={approval.arguments || {}}/> : <div className="flex items-center gap-2">
           <span className="text-xs text-[var(--text-secondary)]">执行工具：</span>
           <code className="px-2 py-0.5 rounded text-xs bg-[var(--surface-muted)] font-mono text-[var(--text)] border border-[var(--border-soft)]">
             {approval.tool_name}
           </code>
-        </div>
+        </div>}
         {approval.reason && (
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             {approval.reason}
@@ -107,17 +111,17 @@ export default function WorkflowApprovalCard({
         </p>
       )}
 
-      <div className="flex items-center gap-2 pt-1 border-t border-[var(--border-soft)]">
+      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-soft)]">
         <Button
           size="sm"
           variant="primary"
           onClick={handleApprove}
-          disabled={busy}
+          disabled={busy || incomplete}
           loading={busyAction === "approve"}
           loadingLabel="批准中…"
         >
           <Check className="w-3.5 h-3.5" />
-          批准
+          {isSend ? "仅发送这一条" : "批准"}
         </Button>
         <Button
           size="sm"
@@ -128,7 +132,7 @@ export default function WorkflowApprovalCard({
           loadingLabel="拒绝中…"
         >
           <X className="w-3.5 h-3.5" />
-          拒绝
+          {isSend ? "拒绝发送" : "拒绝"}
         </Button>
         <Button
           size="sm"

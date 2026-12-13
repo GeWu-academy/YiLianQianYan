@@ -17,7 +17,7 @@ import {
   type Workflow,
 } from "../../api/client";
 import { ArrowDown, ShieldAlert, FolderOpen } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import ConversationWorkspaceControl, { DefaultWorkspaceLink } from "./ConversationWorkspaceControl";
 import ConversationGoalControl from "./ConversationGoalControl";
 import ConversationOutputsModal from "../../features/outputs/ConversationOutputsModal";
@@ -31,6 +31,7 @@ import { chatRuntime } from "../../features/execution/chatRuntime";
 import { toToolCallRecords } from "../../features/execution/reducer";
 import { workspaceModes, type ChatRequestOptions, type WorkspaceMode } from "./chatRequestOptions";
 import type { PendingApproval } from "../../types/approval";
+import { wechatSend } from "../../features/software/wechatAction";
 import type { Message } from "../../types";
 import type { AgentRunState } from "../../features/execution/model";
 import {
@@ -39,6 +40,7 @@ import {
   scrollMessageListToBottom,
 } from "../layout/workspaceLayout";
 import { createConversationOwnership } from "./conversationOwnership";
+import { MAX_ATTACHMENTS } from "../../features/resources/attachmentQueue";
 import ChatInput, { type RestoredComposerDraft } from "./ChatInput";
 import UserInputCard from "./UserInputCard";
 import ChatHeader from "./ChatHeader";
@@ -51,7 +53,7 @@ import { ConversationLanes } from "./ConversationLanes";
 
 interface ChatViewProps {
   conversationId: string | null;
-  onConversationChange: (id: string | null) => void;
+  onConversationChange: (id: string | null, agentId?: string) => void;
   showConversationToggle: boolean;
   showExecutionToggle: boolean;
   conversationToggleRef?: RefObject<HTMLButtonElement>;
@@ -69,6 +71,7 @@ interface ChatViewProps {
   onRequestGlobalVoiceSession?: () => void;
   onManualSpeech?: (text: string) => void;
   onOpenModelSettings?: () => void;
+  initialAgentId?: string;
   initialSuggestedText?: string;
   onWorkspaceModeChange?: (mode: WorkspaceMode) => void;
   headerActions?: ReactNode;
@@ -105,6 +108,7 @@ export default function ChatView({
   onRequestGlobalVoiceSession,
   onManualSpeech,
   onOpenModelSettings,
+  initialAgentId,
   initialSuggestedText,
   onWorkspaceModeChange,
   headerActions,
@@ -117,8 +121,12 @@ export default function ChatView({
   const subscribe = useCallback((listener: () => void) => chatRuntime.subscribe(runtimeId, listener), [runtimeId]);
   const getSnapshot = useCallback(() => chatRuntime.snapshot(runtimeId), [runtimeId]);
   const runtime = useSyncExternalStore(subscribe, getSnapshot);
+  const selectedAgentId = runtime.conversation?.selected_agent_id ?? (runtime.conversation?.messages.length ? undefined : initialAgentId);
   const { messages, modelRoute, loading: isLoading, run: runState, pendingApprovals, pendingInputs, resolving } = runtime;
-  const { search: locationSearch } = useLocation();
+  const pendingWechat = pendingApprovals.filter(item => item.tool_name === wechatSend).length;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const locationSearch = location.search;
   const sourceMessageId = new URLSearchParams(locationSearch).get("message");
   const locatedSource = useRef<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -128,6 +136,15 @@ export default function ChatView({
   const [allWorkflows, setAllWorkflows] = useState<Workflow[]>([]);
   const [suggestedText, setSuggestedText] = useState("");
   const [restoredDraft, setRestoredDraft] = useState<RestoredComposerDraft | null>(null);
+  useEffect(() => {
+    const transfer = location.state?.desktopFileDraft;
+    if (!conversationId || transfer?.conversationId !== conversationId || !Array.isArray(transfer.resources)) return;
+    const resources = transfer.resources.filter((item: { id?: string; name?: string } | null) =>
+      item && typeof item.id === "string" && typeof item.name === "string").slice(0, MAX_ATTACHMENTS);
+    setRestoredDraft({id: "desktop-" + location.key, text: "", resources});
+    const { desktopFileDraft: _consumed, ...remaining } = location.state;
+    navigate(location.pathname + location.search + location.hash, {replace:true,state:remaining});
+  }, [conversationId,location,navigate]);
   const [retrying, setRetrying] = useState(false);
   const [branching, setBranching] = useState(false);
   const retryInFlight = useRef(false);
@@ -172,6 +189,7 @@ export default function ChatView({
   useEffect(() => {
     if (!runtime.finished) { setFinished(false); return; }
     setFinished(true);
+    notifyConversationHistoryChanged();
     const timer = window.setTimeout(() => setFinished(false), 1800);
     return () => window.clearTimeout(timer);
   }, [runtime.finished, runtimeId]);
@@ -349,7 +367,7 @@ export default function ChatView({
         ticket = ownership.capture();
         routeId.current = targetId;
         setCurrentConvId(targetId);
-        onConversationChange(targetId);
+        onConversationChange(targetId, options?.agent_id);
       }
       const removedRestoredResources = new Set(inParallel ? [] : restoredDraft?.resources.filter((resource) => !resourceIds.includes(resource.id)).map((resource) => resource.id) ?? []);
       if (removedRestoredResources.size > 0 || resourceIds.length > 0) {
@@ -547,12 +565,14 @@ export default function ChatView({
           >
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-[var(--warning)] shrink-0" />
-              <span>有 {pendingApprovals.length} 项操作等待确认</span>
+              <span>{pendingWechat ? `有 ${pendingWechat} 条微信消息等待逐条核对，尚未发送` : `有 ${pendingApprovals.length} 项操作等待确认`}
+                {pendingWechat > 0 && pendingApprovals.length > pendingWechat && `。另有 ${pendingApprovals.length - pendingWechat} 项操作待确认`}
+              </span>
             </div>
             <button
               type="button"
               onClick={onToggleExecution}
-              className="font-medium text-[var(--accent-primary)] hover:underline focus-visible:outline-none"
+              className="shrink-0 font-medium text-[var(--accent-soft-fg)] hover:underline"
             >
               查看待确认
             </button>
@@ -572,6 +592,7 @@ export default function ChatView({
           onSend={handleSend}
           conversationId={currentConvId}
           onStop={handleStop}
+          initialAgentId={selectedAgentId}
           suggestedText={suggestedText}
           onTextUsed={() => setSuggestedText("")}
           restoredDraft={restoredDraft}
@@ -631,6 +652,7 @@ export default function ChatView({
               allowSendWhileRunning={Boolean(currentConvId)}
               acceptsSteering={Boolean(runtime.steeringTurnId)}
               onStop={handleStop}
+              initialAgentId={selectedAgentId}
               suggestedText={suggestedText}
               onTextUsed={() => setSuggestedText("")}
               restoredDraft={restoredDraft}

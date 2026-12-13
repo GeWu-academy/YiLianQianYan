@@ -10,6 +10,7 @@ use std::{sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 const ROUTE_KIND: &str = "interaction_route";
+pub(super) const DIRECT_REPLY: &str = "reply/v1";
 
 pub(super) async fn refine(
     understanding: &mut Understanding,
@@ -22,6 +23,8 @@ pub(super) async fn refine(
     if mode != WorkspaceMode::Auto
         || runtime.model_pool_id.is_some()
         || !understanding.semantic_candidate(text)
+        || route_entry(&runtime.context_manifest)
+            .is_some_and(|entry| entry.version.as_deref() == Some(DIRECT_REPLY))
         || crate::safety::contains_sensitive_content(text)
     {
         return Ok(());
@@ -50,10 +53,17 @@ pub(super) async fn refine(
 
 fn apply_scope(runtime: &mut ChatRuntime, scope: Scope, version: Option<&str>) {
     runtime.tools = Arc::new(runtime.tools.filtered(|name| {
+        if version == Some(DIRECT_REPLY) {
+            return false;
+        }
         if matches!(name, "save_memory" | "update_memory") {
             return matches!(version, Some("memory" | "memory/v2"));
         }
         match scope {
+            Scope::WechatSend => matches!(
+                name,
+                "software_wechat_send" | "ask_user" | "software_sessions"
+            ),
             Scope::Conversation => name == "ask_user",
             Scope::Read => chat_understanding::allows_read_tool(name),
             Scope::WechatDraft => {
@@ -65,12 +75,44 @@ fn apply_scope(runtime: &mut ChatRuntime, scope: Scope, version: Option<&str>) {
                 matches!(name, "ask_user" | "software_sessions" | "software_observe")
                     || scope == Scope::SoftwareControl && name == "software_control"
             }
-            Scope::Work => true,
+            Scope::Work => name != "software_wechat_send",
         }
     }));
+    if matches!(
+        scope,
+        Scope::SoftwareRead | Scope::SoftwareControl | Scope::WechatDraft | Scope::WechatSend
+    ) {
+        let mut names: Vec<_> = runtime
+            .tools
+            .all()
+            .into_iter()
+            .map(|tool| tool.name())
+            .collect();
+        names.sort_unstable();
+        if names.is_empty() {
+            runtime.prompt.push_str("\n本轮没有可用工具");
+        } else {
+            runtime.prompt.push_str("\n本轮仅可调用 ");
+            runtime.prompt.push_str(&names.join("、"));
+        }
+        runtime
+            .prompt
+            .push_str("。缺少所需工具时说明本轮能力限制，不推断软件未连接。");
+        if names.contains(&"software_observe") {
+            runtime
+                .prompt
+                .push_str("查找指定控件时可用 software_observe 的 query 按名称或自动化标识搜索。");
+        }
+    }
 }
 
 fn guidance(understanding: &Understanding) -> &'static str {
+    if understanding.scope == Scope::WechatSend {
+        return "本轮要发送一条微信单聊消息。收件人和完整正文必须由用户明确指定；缺少或有歧义时先 ask_user 确认，绝不猜测或把指令当正文。仅调用一次 software_wechat_send，recipient 为聊天对象，value 保留用户原文。待用户逐条核准。只有 WECHAT_SEND_VERIFIED 表示本机已发出，不能推断对方收到或已读。草稿、按键、点击和程序启动都不是发送证据。失败、取消或未确认均不自动重试。";
+    }
+    if understanding.reasons.contains(&"wechat_status") {
+        return "先用 software_sessions 实查微信连接和监管状态。查看 wechat 字段，授权列表为空不等于软件未连接。分别说明连接、观察、操作和后台监管；不读取聊天正文，不自行更改权限。";
+    }
     if matches!(
         understanding.scope,
         Scope::SoftwareRead | Scope::SoftwareControl
@@ -96,29 +138,147 @@ fn guidance(understanding: &Understanding) -> &'static str {
     {
         return "先了解实际工程和约束，完成操作后用真实结果验证。";
     }
+    if understanding.scope == Scope::Conversation {
+        return "按当前角色和用户要求直接作答；续写、翻译或改写时沿用本对话上一轮的内容。";
+    }
     "回答当前请求，说明真正完成的结果和仍需确认的事项。"
 }
 
-pub(super) fn apply(runtime: &mut ChatRuntime, understanding: &Understanding) {
-    let version = match (
-        understanding.scope == Scope::WechatDraft,
-        understanding.memory_change,
-    ) {
-        (true, true) => "memory/v2",
-        (true, false) => "standard/v2",
-        (false, true) => "memory",
-        (false, false) => "standard",
+/// Use the ordinary answer path for a specified text deliverable. A pending action,
+/// an unresolved reference or an explicit request for an input control keeps its tools.
+fn direct_answer(
+    runtime: &ChatRuntime,
+    route: &Understanding,
+    text: &str,
+    previous: Option<&str>,
+    resources: &[String],
+) -> bool {
+    if route.memory_change
+        || route.uncertain_reference
+        || route.actions.contains(&Action::Execute)
+        || route
+            .domains
+            .iter()
+            .any(|domain| matches!(domain, Domain::Image | Domain::Web | Domain::Voice))
+        || !matches!(route.scope, Scope::Conversation | Scope::Read)
+    {
+        return false;
+    }
+    let interactive = |message: &str| {
+        let message = message.to_ascii_lowercase();
+        [
+            "表单",
+            "问卷",
+            "卡片",
+            "按钮",
+            "可交互",
+            "交互式",
+            "图表",
+            "散点图",
+            "柱状图",
+            "折线图",
+            "网页",
+            "页面",
+            "暂停",
+            "等我确认",
+            "先问我",
+            "ask_user",
+            "html",
+            "chart",
+            "form",
+        ]
+        .iter()
+        .any(|term| message.contains(term))
+    };
+    if interactive(text)
+        || previous.is_some_and(interactive)
+            && (route.actions.contains(&Action::Continue)
+                || route.actions.contains(&Action::Correct))
+    {
+        return false;
+    }
+    let roleplay = matches!(
+        runtime.agent_id.as_deref(),
+        Some(
+            "interaction-storyteller" | "interaction-language-partner" | "interaction-museum-guide"
+        )
+    );
+    if !resources.is_empty() {
+        // The current upload already supplied its complete text. Images, truncated
+        // previews and requests for additional sources still need the read tools.
+        return route.reasons.contains(&"provided_attachment")
+            && resources.iter().all(|id| {
+                runtime.context_manifest.entries.iter().any(|entry| {
+                    entry.kind == "resource"
+                        && entry.source_id == *id
+                        && entry.status == ContextStatus::Resolved
+                        && entry.chars > 0
+                })
+            });
+    }
+    if roleplay {
+        return true;
+    }
+    if route.scope == Scope::Read {
+        return false;
+    }
+    route.actions.contains(&Action::Share)
+        || [
+            "只答",
+            "只输出",
+            "只回复",
+            "仅回答",
+            "直接回答",
+            "翻译",
+            "译成",
+            "改写",
+            "换个说法",
+            "短一点",
+        ]
+        .iter()
+        .any(|term| text.contains(term))
+}
+
+pub(super) fn apply(
+    runtime: &mut ChatRuntime,
+    understanding: &Understanding,
+    text: &str,
+    previous: Option<&str>,
+    resources: &[String],
+) {
+    let direct = direct_answer(runtime, understanding, text, previous, resources);
+    if !direct {
+        runtime.prompt.push_str(crate::api::rich_content::PROMPT);
+    }
+
+    let version = if direct {
+        DIRECT_REPLY
+    } else {
+        match (
+            understanding.scope == Scope::WechatDraft,
+            understanding.memory_change,
+        ) {
+            (true, true) => "memory/v2",
+            (true, false) => "standard/v2",
+            (false, true) => "memory",
+            (false, false) => "standard",
+        }
     };
     apply_scope(runtime, understanding.scope, Some(version));
     let scope = match understanding.scope {
         Scope::Conversation => "conversation",
         Scope::Read => "read",
         Scope::WechatDraft => "wechat_draft",
+        Scope::WechatSend => "wechat_send",
         Scope::SoftwareRead => "software_read",
         Scope::SoftwareControl => "software_control",
         Scope::Work => "work",
     };
-    let prompt = guidance(understanding);
+    let prompt = if direct {
+        "按照用户指定的语言和格式直接给出答案。静态表格用 Markdown 管道表格，包含表头和分隔行。续写或改写时承接前文。"
+    } else {
+        guidance(understanding)
+    };
     runtime.prompt.push_str("\n\n");
     runtime.prompt.push_str(prompt);
     runtime.context_manifest.record(
@@ -149,19 +309,26 @@ pub(super) fn apply(runtime: &mut ChatRuntime, understanding: &Understanding) {
     }
 }
 
-pub(super) fn restore(
-    runtime: &mut ChatRuntime,
+pub(super) fn restored_scope(
     entry: &crate::execution::context_manifest::ContextEntry,
-) -> Result<(), String> {
-    let scope = match entry.source_id.as_str() {
+) -> Result<Scope, String> {
+    Ok(match entry.source_id.as_str() {
         "conversation" => Scope::Conversation,
         "read" => Scope::Read,
         "wechat_draft" => Scope::WechatDraft,
+        "wechat_send" => Scope::WechatSend,
         "software_read" => Scope::SoftwareRead,
         "software_control" => Scope::SoftwareControl,
         "work" => Scope::Work,
         _ => return Err("无法恢复此轮的交互范围".into()),
-    };
+    })
+}
+
+pub(super) fn restore(
+    runtime: &mut ChatRuntime,
+    entry: &crate::execution::context_manifest::ContextEntry,
+) -> Result<(), String> {
+    let scope = restored_scope(entry)?;
     apply_scope(runtime, scope, entry.version.as_deref());
     if let Some(reason) = &entry.reason {
         runtime.prompt.push_str("\n\n");

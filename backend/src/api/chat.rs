@@ -938,6 +938,7 @@ pub async fn chat_handler(
             Some(&event_tx),
             req.options.model_profile_id.as_deref().filter(|_| cli_provider.is_none()),
             selected_agent.as_deref(),
+            route.as_ref(),
         ) => runtime,
     }
     .map_err(|error| chat_error(StatusCode::BAD_REQUEST, "connector_runtime_invalid", error))?;
@@ -955,6 +956,7 @@ pub async fn chat_handler(
     let llm_client = req.options.client(llm_client);
     let mut turn_options = req.options.clone();
     turn_options.workspace_mode = Some(mode);
+    turn_options.user_selected_agent = ordinary && req.options.agent_id.is_some();
     turn_options.agent_id = selected_agent;
     db.save_chat_options(&conv_id, &turn_options)
         .map_err(|error| {
@@ -989,10 +991,10 @@ pub async fn chat_handler(
             }
         }
         if route.actions.contains(&Action::Continue) || route.actions.contains(&Action::Correct) {
-            if let Some((id, _)) = previous_user {
+            if let Some((id, _)) = &previous_user {
                 route.sources.push(Source {
                     kind: "previous_user_message",
-                    id,
+                    id: id.clone(),
                 });
             }
         }
@@ -1002,7 +1004,13 @@ pub async fn chat_handler(
                 id: reference.goal_id.clone(),
             });
         }
-        understanding::apply(&mut runtime, route);
+        understanding::apply(
+            &mut runtime,
+            route,
+            &message,
+            previous_user.as_ref().map(|(_, text)| text.as_str()),
+            &req.resource_ids,
+        );
     }
     let config = runtime.config.clone();
     let tool_registry = runtime.tools.clone();
@@ -2771,9 +2779,38 @@ mod tests {
         let prompt = messages[0]["content"].as_str().unwrap();
         assert!(prompt.contains("“短一点”“换个说法”"));
         assert!(prompt.contains("直接给修订结果"));
+        assert!(!prompt.contains("## Available Skills"));
+        assert!(!prompt.contains("bash（PowerShell）"));
+        assert!(!prompt.contains("yilian-rich"));
+        assert!(requests[0]["tools"].as_array().is_none_or(Vec::is_empty));
         assert!(!prompt.contains("目录上下文："));
         assert_eq!(messages[messages.len() - 2]["content"], draft);
         assert_eq!(messages.last().unwrap()["content"], "短一点");
+    }
+
+    #[tokio::test]
+    async fn explicit_input_control_keeps_the_question_tool_and_component_schema() {
+        let (base_url, requests, mock) = start_mock_llm().await;
+        let database = TempDatabase::new();
+        let (server, token) = test_server(&database, &base_url);
+        send_chat(
+            server,
+            &token,
+            json!({"message":"先问我，用卡片让我选一种颜色。"}),
+        )
+        .await;
+        mock.abort();
+        let requests = requests.lock().await;
+        let answer = requests.last().unwrap();
+        assert!(answer["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["function"]["name"] == "ask_user"));
+        assert!(answer["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("yilian-rich"));
     }
 
     #[tokio::test]

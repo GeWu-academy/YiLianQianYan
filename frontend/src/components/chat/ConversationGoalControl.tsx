@@ -69,7 +69,7 @@ export default function ConversationGoalControl({ conversationId, busy = false }
           : <Button size="sm" variant="ghost" disabled={busy} title={busy ? "当前一轮结束后可关联目标" : undefined} onClick={() => setOpen(true)}><ListTodo size={14} />关联已有目标</Button>}
     <Modal open={open} onClose={() => { if (!saving) setOpen(false); }} title="关联目标任务" size="md" footer={<><Button variant="secondary" disabled={saving} onClick={() => setOpen(false)}>取消</Button><Button loading={saving} disabled={!selected || saving || busy || choicesLoading || Boolean(choiceError)} onClick={() => void bind()}>确认关联</Button></>}>
       <div className="space-y-4">
-        <p className="text-sm text-[var(--text-secondary)]">选择已确认的目标；对话已选工作空间时，仅列出该空间的目标。关联后，对话、任务画布和空间展示同一目标及执行记录；此对话将持续使用该目标。</p>
+        <p className="text-sm text-[var(--text-secondary)]">选择已确认的目标；对话已选空间时，仅列出该空间的目标。关联后，对话、任务画布和空间展示同一目标及执行记录；此对话将持续使用该目标。</p>
         {busy && <p role="status">当前一轮结束后可关联目标</p>}
         {choiceError ? <p role="alert" className="text-sm text-[var(--danger)]">{choiceError}</p>
           : choicesLoading ? <p role="status">正在读取已有目标…</p>

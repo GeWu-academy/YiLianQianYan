@@ -20,6 +20,14 @@ use windows::{
 use yilian_backend::software::{SoftwareError, WindowIdentity};
 
 pub(super) fn capture(target: &WindowIdentity) -> Result<Vec<u8>, SoftwareError> {
+    capture_client(target, false)
+}
+
+pub(super) fn preview(target: &WindowIdentity) -> Result<Vec<u8>, SoftwareError> {
+    capture_client(target, true)
+}
+
+fn capture_client(target: &WindowIdentity, thumbnail: bool) -> Result<Vec<u8>, SoftwareError> {
     let hwnd = identity::verify(target)?;
     let mut rect = RECT::default();
     let unavailable = || {
@@ -65,6 +73,10 @@ pub(super) fn capture(target: &WindowIdentity) -> Result<Vec<u8>, SoftwareError>
             .and_then(|bitmap| {
                 let old = SelectObject(dc, bitmap.into());
                 let mut out = Vec::new();
+                if !bits.is_null() {
+                    // Some client classes never paint their background.
+                    ptr::write_bytes(bits.cast::<u8>(), 0, width as usize * height as usize * 4);
+                }
                 if !old.is_invalid()
                     && !bits.is_null()
                     && PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(3)).as_bool()
@@ -93,6 +105,13 @@ pub(super) fn capture(target: &WindowIdentity) -> Result<Vec<u8>, SoftwareError>
     };
     identity::verify(target)?;
     let frame = RgbImage::from_raw(width as u32, height as u32, rgb).ok_or_else(unavailable)?;
+    let frame = if thumbnail && (width > 800 || height > 600) {
+        DynamicImage::ImageRgb8(frame)
+            .thumbnail(800, 600)
+            .into_rgb8()
+    } else {
+        frame
+    };
     let mut output = Cursor::new(Vec::new());
     frame
         .write_to(&mut output, ImageFormat::Png)

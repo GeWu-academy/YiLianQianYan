@@ -243,3 +243,19 @@
   .memory-chronicle-heading h2 { font-size: 17px; }
   .memory-chronicle .memory-network-modes { justify-content: flex-start; flex-basis: 510px; }
 }
+
+.memory-axis-key { margin: 0; color:var(--memory-muted); font-size:13px; }
+.memory-network[data-chronological] .react-flow__node.memory-world-node { background:var(--memory-paper); border:1px solid var(--memory-rule); border-radius:10px; box-shadow:0 2px 7px #3927410d; }
+.memory-network[data-chronological] .memory-world-node:has([aria-pressed="true"]) { border:2px solid var(--memory-accent); }
+.memory-network[data-chronological] .chronology-record { display:flex; flex-direction:column; justify-content:center; gap:3px; height:100%; min-width:0; padding:8px 12px; text-align:start; }
+.memory-network[data-chronological] .chronology-record strong { padding:0; color:var(--memory-ink); font-size:14px; }
+.memory-network[data-chronological] .chronology-record small { display:block; color:var(--memory-muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chronology-record-meta { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--memory-muted); }
+.chronology-record-meta time { margin-inline-start:auto; }
+.chronology-record-meta b { font:inherit; color:var(--memory-accent); padding-inline-start:6px; border-inline-start:1px solid var(--memory-rule); }
+.memory-network[data-chronological] .react-flow__node.memory-world-entity { border:0; border-radius:0; border-bottom:2px solid var(--memory-relation); background:transparent; box-shadow:none; }
+.memory-network[data-chronological] .memory-world-entity button { align-content:end; justify-items:start; text-align:start; padding:3px 5px; font-weight:600; color:var(--memory-ink); }
+.memory-network[data-chronological] .memory-world-entity small { font-weight:400; color:var(--memory-muted); }
+
+.memory-inspector-context { display:grid; gap:4px; }
+.memory-inspector-context button { color:var(--memory-accent); text-align:start; text-decoration:underline; font-size:13px; padding:3px 0; }

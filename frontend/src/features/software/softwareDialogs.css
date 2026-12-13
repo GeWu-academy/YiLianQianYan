@@ -1,0 +1,239 @@
+/* These dialogs also open from the icon board, outside the software workspace. */
+:root[data-color-scheme] .shared-dialog.software-dialog {
+  --dialog-panel-width: 654px;
+  --sd-paper: var(--surface-solid);
+  --sd-soft: color-mix(in srgb, var(--surface-muted) 78%, var(--sd-paper));
+  --sd-line: color-mix(in srgb, var(--text-primary) 13%, transparent);
+  --sd-accent: color-mix(in srgb, var(--accent-primary) 52%, var(--sd-line));
+  --sd-selected: color-mix(in srgb, var(--accent-primary) 11%, var(--sd-paper));
+  --frost-border-opacity: 0;
+  background: var(--sd-paper);
+  backdrop-filter: none;
+  border: 1px solid var(--sd-line);
+  border-radius: 17px;
+  box-shadow: 0 24px 80px rgb(23 26 44 / 16%), 0 4px 14px rgb(23 26 44 / 9%);
+  height: auto;
+  max-height: min(738px, calc(100dvh - 32px));
+  min-width: 0;
+}
+.shared-dialog.software-dialog > div:first-child[aria-hidden] { display: none; }
+.shared-dialog.software-dialog > div:nth-child(2) { padding-block: 11px; }
+.shared-dialog.software-dialog > div:nth-child(3) { padding-block: 18px; }
+.shared-dialog.software-dialog > .shared-dialog-footer {
+  background: var(--sd-soft);
+  border-color: var(--sd-line);
+  padding-block: 11px;
+}
+.software-dialog :is(.ui-button, .ui-input, select) { border-radius: 9px; }
+.software-dialog .ui-button { flex-shrink: 0; }
+.software-dialog .shared-dialog-footer .ui-button { min-width: 84px; max-width: 100%; }
+.software-dialog .shared-dialog-footer .software-error {
+  flex: 1 1 210px;
+  align-self: center;
+  min-width: 0;
+  max-height: min(120px, 20dvh);
+  overflow: auto;
+  margin: 0;
+}
+.software-dialog :is(.software-form, .software-dialog-content, .software-desktop-content) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.software-dialog :is(.software-form, .software-dialog-content, .software-desktop-content) > *,
+.software-dialog :is(fieldset, .sd-program-file > div, .sd-program-fields > div) { min-width: 0; }
+.software-dialog :is(.sd-note, .software-permissions p, .software-desktop-content p, .software-candidate details, .sd-loading) {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.software-dialog :is(.software-error, .software-hint[role="status"]) {
+  color: var(--danger-fg);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.software-dialog .sd-section-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+.software-dialog .sd-section-label svg { color: var(--text-secondary); flex-shrink: 0; }
+.software-dialog .sd-program { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.software-dialog .sd-program-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.software-dialog .sd-program-file { display: flex; align-items: end; gap: 8px; min-width: 0; }
+.software-dialog .sd-program-file .ui-button { min-height: 36px; }
+.software-dialog :is(.software-field,.ui-label) {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 18px;
+}
+.software-dialog .software-field { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+.software-dialog :is(.software-field select, .sd-program .ui-input) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  padding: 5px 10px;
+  margin: 0;
+  border: 1px solid var(--sd-line);
+  background: var(--sd-paper);
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+}
+.software-dialog :is(.software-field select, .sd-program .ui-input):disabled { background: var(--sd-soft); color: var(--text-secondary); }
+.software-dialog :is(.software-field select, .sd-program .ui-input):focus { border-color: var(--accent-primary); }
+.software-dialog :is(input[type="checkbox"], input[type="radio"]) {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin: 2px 0 0;
+  accent-color: var(--accent-primary);
+}
+.software-dialog .software-permissions {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  min-inline-size: 0;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.software-dialog .software-permissions legend { padding: 0 0 9px; }
+.software-dialog :is(.software-permissions label, .software-review-check) {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.software-dialog .sd-permission-options {
+  display: grid;
+  gap: 7px;
+  margin: 4px 0;
+  padding: 11px 13px;
+  background: var(--sd-soft);
+  border-radius: 10px;
+}
+.software-dialog label:has(input:disabled) { cursor: default; color: var(--text-secondary); }
+.software-dialog .sd-app-row {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 11px;
+}
+.software-dialog .sd-app-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--sd-selected);
+  color: var(--accent-soft-fg);
+}
+.software-dialog .sd-app-row strong { font-size: 14px; font-weight: 600; }
+.software-dialog .sd-app-row span[role="status"] { display: block; color: var(--text-secondary); font-size: 12px; }
+.software-dialog .software-desktop-content section {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 11px;
+  border: 0;
+  background: none;
+  border-top: 1px solid var(--sd-line);
+  border-radius: 0;
+  padding: 14px 0 0;
+}
+.software-dialog .software-desktop-content section > button { justify-self: start; }
+.software-dialog :is(.sd-destinations, .software-candidates) { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+.software-dialog .software-desktop-row, .software-dialog .software-candidate {
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--sd-line);
+  border-radius: 11px;
+}
+.software-dialog .software-desktop-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.software-dialog .software-desktop-row small { display: block; color: var(--text-secondary); font-size: 12px; }
+.software-dialog .software-desktop-row strong { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; color: var(--accent-soft-fg); }
+.software-dialog .sd-empty { padding-block: 22px; }
+.software-dialog .software-candidate label { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; cursor: pointer; padding-right: 94px; min-height: 28px; }
+.software-dialog .software-candidate :is(input, strong) { margin: 0; }
+.software-dialog .software-candidate { display: grid; grid-template-columns: minmax(0,1fr); gap: 0; position: relative; }
+.software-dialog .software-candidate:has(input:enabled):hover { border-color: var(--sd-accent); }
+.software-dialog .software-candidate details { min-width: 0; padding-left: 25px; }
+.software-dialog .software-candidate summary {
+  position: absolute; top: 10px; right: 8px; width: fit-content; display: flex; align-items: center;
+  gap: 5px; min-height: 30px; padding-inline: 8px; cursor: pointer; border-radius: 7px;
+}
+.software-dialog .software-candidate summary:is(:hover,:focus-visible) { background: var(--sd-soft); color: var(--text-primary); }
+.software-dialog .software-candidate details[open] summary svg { transform: rotate(180deg); }
+.software-dialog .software-candidate details p { margin-top: 6px; }
+.software-dialog :is(.software-path, .software-facts dd, .software-history p) { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.software-dialog .software-facts {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 9px;
+  background: var(--sd-soft);
+  border-radius: 11px;
+  padding: 14px;
+}
+.software-dialog .software-facts > div { display: grid; grid-template-columns: 86px minmax(0,1fr); column-gap: 10px; }
+.software-dialog .software-facts dt { color: var(--text-secondary); }
+.software-dialog .software-facts dd { color: var(--text-primary); }
+.software-dialog .sd-identity summary { cursor: pointer; width: fit-content; color: var(--text-secondary); }
+.software-dialog .sd-identity[open] summary { margin-bottom: 8px; }
+.software-dialog .software-desktop-options {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 9px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.software-dialog .software-desktop-options legend { padding: 0 0 9px; font-weight: 600; }
+.software-dialog .software-desktop-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  border: 1px solid var(--sd-line);
+  padding: 11px;
+  border-radius: 10px;
+}
+.software-dialog .software-desktop-options p { grid-column: 1/-1; }
+.software-dialog .software-desktop-row[data-selected], .software-dialog .software-candidate:has(input:checked),
+.software-dialog .software-desktop-options label:has(input:checked) {
+  border-color: var(--sd-accent);
+  background: var(--sd-selected);
+}
+@media (max-width: 540px) {
+  .shared-dialog.software-dialog > div:not([aria-hidden]) { padding-inline: 14px; }
+  .software-dialog .shared-dialog-footer .software-error { flex-basis: 100%; }
+  .software-dialog .sd-program-fields { grid-template-columns: minmax(0,1fr); }
+  .software-dialog .software-facts > div { grid-template-columns: minmax(0,1fr); gap: 3px; }
+  .software-dialog .software-desktop-row { flex-wrap: wrap; }
+  .software-dialog .sd-app-row strong { font-size: 13px; }
+}
+@media (max-width: 360px) {
+  .software-dialog .sd-program-file { flex-wrap: wrap; }
+  .software-dialog .sd-app-row { grid-template-columns: minmax(0,1fr) auto; }
+  .software-dialog .sd-app-mark { display: none; }
+  .software-dialog .software-desktop-options { grid-template-columns: minmax(0,1fr); }
+  .software-dialog .software-candidate label { padding-right: 0; }
+  .software-dialog .software-candidate summary { position: static; padding-inline: 0; }
+}

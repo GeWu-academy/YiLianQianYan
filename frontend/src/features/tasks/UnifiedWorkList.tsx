@@ -63,7 +63,7 @@ export default function UnifiedWorkList({ workspaceId, workspaces, onOpenTask }:
       <div role="group" aria-label="统一工作状态" className="flex flex-wrap gap-1">{([['all', '全部'], ['active', '进行中'], ['attention', '需要处理'], ['completed', '已完成']] as const).map(([key, label]) => <Button key={key} size="sm" variant={filter === key ? "primary" : "secondary"} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</Button>)}</div>
       <Button size="sm" variant="ghost" onClick={reload} aria-label="刷新统一工作"><RefreshCw size={15} /></Button>
     </div>
-    {data && <p className="shrink-0 text-xs text-[var(--text-secondary)]">显示 {visible.length} / {data.items.length} 项。后台任务在离开页面后继续。{data.truncated && ` 列表最多显示 ${data.limit} 项，可按工作空间缩小范围。`}</p>}
+    {data && <p className="shrink-0 text-xs text-[var(--text-secondary)]">显示 {visible.length} / {data.items.length} 项。后台任务在离开页面后继续。{data.truncated && ` 列表最多显示 ${data.limit} 项，可按空间缩小范围。`}</p>}
     {error && <div role="alert" className="shrink-0 text-sm text-[var(--danger)]"><p>工作记录读取失败：{error}</p>{data && <p className="text-xs">当前显示上次读取的结果。</p>}<Button size="sm" variant="secondary" onClick={reload}>重新读取</Button></div>}
     {!!data?.projection_issues?.length && <div className="shrink-0 rounded border border-[var(--warning-border)] p-3 text-xs">
       <p role="alert">部分工作状态尚未同步。重建只更新本地记录。</p>
@@ -96,7 +96,7 @@ export default function UnifiedWorkList({ workspaceId, workspaces, onOpenTask }:
         <h2 className="break-words font-medium">{detailsTitle}</h2>
         <dl className="space-y-2 text-[var(--text-secondary)]">
           <div><dt>记录编号</dt><dd className="break-all font-mono text-xs">{details.id}</dd></div>
-          {details.workspace_id && <div><dt>工作空间编号</dt><dd className="break-all font-mono text-xs">{details.workspace_id}</dd></div>}
+          {details.workspace_id && <div><dt>空间编号</dt><dd className="break-all font-mono text-xs">{details.workspace_id}</dd></div>}
           {details.title && details.title !== detailsTitle && <div><dt>原始名称</dt><dd className="break-words">{details.title}</dd></div>}
           {!workStatusLabels[details.status] && <div><dt>状态代码</dt><dd className="break-all font-mono text-xs">{details.status}</dd></div>}
         </dl>

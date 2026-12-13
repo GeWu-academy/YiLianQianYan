@@ -9,7 +9,10 @@ export function useDesktopShortcuts(visible: boolean) {
     const version = ++shortcutRequest.current;
     setShortcutError("");
     void listDesktopShortcuts().then((items) => {
-      if (version === shortcutRequest.current) setShortcuts(items);
+      if (version === shortcutRequest.current) setShortcuts(previous =>
+        previous?.length === items.length && items.every((item, i) =>
+          item.id === previous[i].id && item.title === previous[i].title && item.status === previous[i].status)
+          ? previous : items);
     }).catch((cause) => {
       if (version === shortcutRequest.current) setShortcutError(String(cause));
     });
@@ -17,10 +20,18 @@ export function useDesktopShortcuts(visible: boolean) {
   useEffect(() => {
     if (!visible || !navigator.userAgent.includes("Windows")) return;
     loadShortcuts();
-    window.addEventListener("focus", loadShortcuts);
+    // Native context menus give the WebView focus. Keep directory scans off
+    // the first frame and coalesce repeated focus changes.
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(loadShortcuts, 200);
+    };
+    window.addEventListener("focus", refresh);
     return () => {
       shortcutRequest.current++;
-      window.removeEventListener("focus", loadShortcuts);
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
     };
   }, [visible]);
   return { shortcuts, shortcutError, loadShortcuts };

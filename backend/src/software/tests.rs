@@ -61,6 +61,32 @@ impl FixtureHost {
     }
 }
 impl SoftwareHost for FixtureHost {
+    fn send_wechat_message(
+        &self,
+        target: &WindowIdentity,
+        recipient: &str,
+        text: &str,
+        cancel: &AtomicBool,
+    ) -> Result<WechatSendReceipt, SoftwareError> {
+        self.verify(target)?;
+        assert_eq!((recipient, text), ("测试联系人", "一条模拟消息"));
+        assert!(!cancel.load(Ordering::Acquire));
+        self.actions.fetch_add(1, Ordering::AcqRel);
+        Ok(WechatSendReceipt {
+            recipient: recipient.to_string(),
+            reused_draft: true,
+            matched_before: 2,
+            append_evidence: None,
+            matched_after: if self.unknown.load(Ordering::Acquire) {
+                2
+            } else {
+                3
+            },
+            editor_cleared: true,
+            outgoing_verified: true,
+            observed_at: chrono::Utc::now().timestamp_millis(),
+        })
+    }
     fn discover(&self, _: &Registration) -> Result<Vec<WindowCandidate>, SoftwareError> {
         Ok(self.candidates.lock().clone())
     }
@@ -86,6 +112,32 @@ impl SoftwareHost for FixtureHost {
         } else {
             Ok(self.window())
         }
+    }
+    fn launch_isolated(
+        &self,
+        registration: &Registration,
+    ) -> Result<WindowCandidate, SoftwareError> {
+        let target = self.launch(registration)?;
+        *self.mode.lock() = "isolated".into();
+        Ok(target)
+    }
+    fn move_desktop(
+        &self,
+        target: &WindowIdentity,
+        desktop: &str,
+    ) -> Result<WindowState, SoftwareError> {
+        self.verify(target)?;
+        if desktop == "00000000-0000-0000-0000-000000000001" {
+            return Err(SoftwareError::new(
+                "desktop_move_refused",
+                "Windows refused",
+            ));
+        }
+        *self.mode.lock() = "virtual".into();
+        Ok(self.window())
+    }
+    fn preview_png(&self, target: &WindowIdentity) -> Result<Vec<u8>, SoftwareError> {
+        self.wechat_frame_png(target)
     }
     fn present(
         &self,
@@ -215,6 +267,8 @@ fn attached(runtime: &SoftwareRuntime, host: &FixtureHost, registration: &Regist
 
 #[path = "tests/observations.rs"]
 mod observations;
+#[path = "tests/wechat_send.rs"]
+mod wechat_send;
 
 #[test]
 fn registration_permissions_default_closed_and_no_launch_on_discovery() {

@@ -38,13 +38,18 @@ export interface KnowledgeEntryDraft {
  summary: string;
  sources: KnowledgeSourceAnchor[];
 }
-export interface KnowledgeDetail{memberships:KnowledgeMembership[];build_id:string|null;document:KnowledgeDocument;chunks:KnowledgeChunk[];text:string;version:string}
-async function call<T>(method:string,path:string,body?:unknown):Promise<T>{const result=await requestResult<T>(method,path,body);if(!result.ok)throw new Error(result.error);return result.data;}
+export type KnowledgeVisibility = "library" | "chat" | "task" | "shared";
+export interface KnowledgeDetail{visibility?:KnowledgeVisibility;memberships:KnowledgeMembership[];build_id:string|null;document:KnowledgeDocument;chunks:KnowledgeChunk[];text:string;version:string}
+export class KnowledgeRequestError extends Error {
+ constructor(message: string, readonly status: number) { super(message); }
+}
+async function call<T>(method:string,path:string,body?:unknown):Promise<T>{const result=await requestResult<T>(method,path,body);if(!result.ok)throw new KnowledgeRequestError(result.error,result.status);return result.data;}
 export const listKnowledge=(collectionId?:string)=>call<KnowledgeList>("GET",`/api/knowledge/documents${collectionId?`?${new URLSearchParams({collection_id:collectionId})}`:""}`);
 export const ensureKnowledgeCollection=(name:string)=>call<{collection:KnowledgeCollection}>("POST","/api/knowledge/collections",{name});
 export const getKnowledge=(id:string, includeChunks = true)=>call<KnowledgeDetail>("GET",`/api/knowledge/documents/${encodeURIComponent(id)}${includeChunks ? "" : "?include_chunks=false"}`);
 export const listKnowledgeChunks=(id:string, query:string, offset:number)=>call<{chunks:KnowledgeChunk[];next_offset:number|null}>("GET",`/api/knowledge/documents/${encodeURIComponent(id)}/chunks?${new URLSearchParams({q:query,offset:String(offset)})}`);
-export const searchKnowledge=(query:string,collectionId?:string)=>call<{hits:KnowledgeSearchHit[]}>("GET",`/api/knowledge/search?${new URLSearchParams({q:query,...(collectionId?{collection_id:collectionId}:{})})}`);
+export const setKnowledgeVisibility=(id:string,visibility:KnowledgeVisibility)=>call<{visibility:KnowledgeVisibility}>("PUT",`/api/knowledge/documents/${encodeURIComponent(id)}/visibility`,{visibility});
+export const searchKnowledge=(query:string,collectionId?:string,mode:"text"|"vector"|"semantic"="text")=>call<{hits:KnowledgeSearchHit[];needs_index?:boolean}>("GET",`/api/knowledge/search?${new URLSearchParams({q:query,...(mode!=="text"?{mode}:{}),...(collectionId?{collection_id:collectionId}:{})})}`);
 export const deleteKnowledge=(id:string)=>call<{deleted:boolean}>("DELETE",`/api/knowledge/documents/${encodeURIComponent(id)}`);
 const knowledgeEntriesPath = "/api/knowledge/entries";
 export const listKnowledgeEntries = (q: string, offset = 0) => call<{ entries: KnowledgeEntrySummary[]; next_offset: number | null }>(
@@ -56,3 +61,6 @@ export const saveKnowledgeEntry = (draft: KnowledgeEntryDraft, id?: string) => i
  : call<KnowledgeEntry>("POST", knowledgeEntriesPath, draft);
 export const deleteKnowledgeEntry = (id: string) => call<{ deleted: boolean }>("DELETE", `${knowledgeEntriesPath}/${encodeURIComponent(id)}`);
 export async function importKnowledge(file:File,location?:KnowledgeImportLocation){if(file.size>25*1024*1024)throw new Error("文件超过25 MiB上传上限");const resource=await ingestResource(file);if(!resource)throw new Error("文件上传失败，请检查文件格式和大小");return call<{document:KnowledgeDocument;created:boolean}>("POST","/api/knowledge/documents",{resource_id:resource.id,...(location?{location}:{})});}
+
+export const knowledgeEmbeddingConfig=()=>call<{configured:boolean;local:boolean;model:string}>("GET","/api/knowledge/semantic-index");
+export const indexKnowledgeBatch=(collection_id?:string)=>call<{indexed:number;more:boolean;dimension:number}>("POST","/api/knowledge/semantic-index",{collection_id});

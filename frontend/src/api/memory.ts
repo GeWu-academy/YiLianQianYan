@@ -141,14 +141,16 @@ export async function listMemories(query?: MemoryQuery, library = false): Promis
 
 export interface MemoryActivity {
   id: string;
-  kind: "chat_message" | "automation_message" | "memory_created" | "memory_edited" | "memory_withdrawn" | "memory_deleted";
+  source_message_id?: string | null;
+  kind: "chat_message" | "assistant_message" | "automation_message" | "memory_created" | "memory_edited" | "memory_withdrawn" | "memory_deleted";
   recorded_at: number;
   content: string | null;
   conversation_id: string | null;
   source_removed: boolean;
   memory_id: string | null;
   removable: boolean;
-  origin: "user_message" | "automation_message" | "manual" | "auto" | "document" | null;
+  revision_times?: number[];
+  origin: "assistant" | "user_message" | "automation_message" | "manual" | "auto" | "document" | null;
   memory_status: "active" | "withdrawn" | null;
 }
 
@@ -156,6 +158,18 @@ export async function listMemoryActivity(recent: boolean, offset = 0, query = ""
   const result = await requestResult<{ entries: MemoryActivity[]; next_offset: number | null }>(
     "GET", `/api/memories/activity?${new URLSearchParams({ recent: String(recent), offset: String(offset), q: query })}`,
   );
+  if (!result.ok) throw new Error(result.error);
+  return result.data;
+}
+
+export interface ActivityRevision {revision:number;content:string;recorded_at:number}
+export async function getActivityRevisions(id:string) {
+  const result=await requestResult<{versions:ActivityRevision[]}>("GET",`/api/memories/activity/${encodeURIComponent(id)}`);
+  if (!result.ok) throw new Error(result.error);
+  return result.data.versions;
+}
+export async function reviseActivity(id:string,expected_revision:number,content:string) {
+  const result=await requestResult<{revision:number}>("PUT",`/api/memories/activity/${encodeURIComponent(id)}`,{expected_revision,content});
   if (!result.ok) throw new Error(result.error);
   return result.data;
 }

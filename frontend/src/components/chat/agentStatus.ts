@@ -14,8 +14,8 @@ export function resolveAgentStatus({
   finished: boolean;
 }): AgentStatus {
   if (hasApproval) return "approval";
-  if (finished) return "finished";
   if (connection === "error") return "error";
+  if (finished) return "finished";
   if (isLoading || connection === "connecting" || connection === "connected") {
     return "running";
   }
@@ -26,6 +26,6 @@ export const AGENT_STATUS_LABELS: Record<AgentStatus, string> = {
   idle: "小涟正在等待你的指令",
   running: "正在为你处理任务……",
   approval: "有一步需要你的确认",
-  finished: "已经处理好了",
+  finished: "本轮已结束",
   error: "任务没有成功完成",
 };

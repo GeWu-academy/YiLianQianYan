@@ -63,6 +63,34 @@ fn semantic_labels_do_not_change_execution_or_memory_policy() {
 }
 
 #[test]
+fn wechat_intents_separate_status_drafts_delivery_and_discussion() {
+    let scope = |text| understand(text, None, false, false, WorkspaceMode::Auto).scope;
+    assert_eq!(scope("你是否可以监管我的微信"), Scope::SoftwareRead);
+    assert_eq!(
+        scope("使用忆涟千言的ai去完成测试，以微信为例，尝试给测试联系人发abc这条消息，已获得授权"),
+        Scope::WechatSend
+    );
+    assert_eq!(scope("用微信给小明发送一条消息：你好"), Scope::WechatSend);
+    assert_eq!(scope("在微信输入框输入你好，先别发送"), Scope::WechatDraft);
+    for s in [
+        "微信输入框里是什么？",
+        "微信支持发送图片吗？",
+        "怎么在微信上发送消息？",
+        "仅检查微信，别发送",
+        "解释微信发送回执的机制",
+        "微信给我发了几条消息",
+        "我微信发给他了吗",
+        "微信是否已发送",
+        "只看微信里发给我的消息，不要操作",
+    ] {
+        assert!(
+            !matches!(scope(s), Scope::WechatDraft | Scope::WechatSend),
+            "{s}"
+        );
+    }
+}
+
+#[test]
 fn wechat_draft_instruction_permits_only_draft_work() {
     for text in [
         "帮我在微信的 cs一群 把草稿补成 cs2，先别发。",

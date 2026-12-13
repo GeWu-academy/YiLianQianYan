@@ -180,7 +180,14 @@ unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> windows::core::BO
     if let Ok(window) = candidate(hwnd) {
         if matches!(
             window.identity.class_name.as_str(),
-            "IME" | "MSCTFIME UI" | "Default IME"
+            "IME"
+                | "MSCTFIME UI"
+                | "Default IME"
+                | "CicLoaderWndClass"
+                | "CiceroUIWndFrame"
+                | "UAC Input Indicator"
+                | "UAC_InputIndicatorOverlayWnd"
+                | "Touch Tooltip Window"
         ) {
             return true.into();
         }

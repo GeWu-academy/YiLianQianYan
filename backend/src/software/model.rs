@@ -83,6 +83,20 @@ pub struct SessionTarget {
     pub session_id: String,
     pub generation: u64,
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DesktopChoice {
+    pub id: String,
+    pub host: bool,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SoftwareDesktops {
+    pub isolated: bool,
+    pub choices: Vec<DesktopChoice>,
+    pub reason: Option<String>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub id: String,
@@ -149,6 +163,40 @@ pub struct Observation {
     pub window_evidence: Option<WindowEvidence>,
 }
 
+/// A visible window can lose an older copy as a new one scrolls into view.
+/// Keep the actual counts and record how the native adapter located the new row.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WechatAppend {
+    TailOverlap,
+    FreshTimeMarker,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WechatSendReceipt {
+    pub recipient: String,
+    pub reused_draft: bool,
+    pub matched_before: usize,
+    pub matched_after: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub append_evidence: Option<WechatAppend>,
+    pub editor_cleared: bool,
+    pub outgoing_verified: bool,
+    pub observed_at: i64,
+}
+
+impl WechatSendReceipt {
+    pub(crate) fn confirms_local_send(&self, recipient: &str) -> bool {
+        !recipient.is_empty()
+            && self.recipient == recipient
+            && self.editor_cleared
+            && self.outgoing_verified
+            && self.observed_at > 0
+            && self.matched_after > 0
+            && (self.append_evidence.is_some() || self.matched_after > self.matched_before)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WechatConversation {
     pub title: String,
@@ -199,8 +247,12 @@ impl WindowEvidence {
             && self.minimized == session.window.minimized
     }
 
+    pub(crate) fn on_other_desktop(&self) -> bool {
+        matches!(self.mode.as_str(), "isolated" | "virtual")
+    }
+
     pub(super) fn is_background(&self) -> bool {
-        !self.visible || self.minimized
+        self.on_other_desktop() || !self.visible || self.minimized
     }
 }
 
@@ -254,6 +306,18 @@ pub trait SoftwareHost: Send + Sync {
     }
     fn discover(&self, registration: &Registration) -> Result<Vec<WindowCandidate>, SoftwareError>;
     fn launch(&self, registration: &Registration) -> Result<WindowCandidate, SoftwareError>;
+    fn launch_isolated(&self, _: &Registration) -> Result<WindowCandidate, SoftwareError> {
+        Err(super::unavailable())
+    }
+    fn desktops(&self, _: &WindowIdentity) -> Result<SoftwareDesktops, SoftwareError> {
+        Err(super::unavailable())
+    }
+    fn move_desktop(&self, _: &WindowIdentity, _: &str) -> Result<WindowState, SoftwareError> {
+        Err(super::unavailable())
+    }
+    fn preview_png(&self, _: &WindowIdentity) -> Result<Vec<u8>, SoftwareError> {
+        Err(super::unavailable())
+    }
     fn verify(&self, target: &WindowIdentity) -> Result<WindowState, SoftwareError>;
     /// A metadata-only check for the original process lifetime.
     fn monitor_process_alive(&self, _target: &WindowIdentity) -> Result<bool, SoftwareError> {
@@ -280,6 +344,24 @@ pub trait SoftwareHost: Send + Sync {
         viewport: Option<Viewport>,
     ) -> Result<WindowState, SoftwareError>;
     fn release(&self, target: &WindowIdentity) -> Result<(), SoftwareError>;
+    fn send_wechat_message(
+        &self,
+        _target: &WindowIdentity,
+        _recipient: &str,
+        _text: &str,
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<WechatSendReceipt, SoftwareError> {
+        Err(super::unavailable())
+    }
+    fn find_controls(
+        &self,
+        _target: &WindowIdentity,
+        _nonce: &str,
+        _read_content: bool,
+        _query: &str,
+    ) -> Result<Vec<SoftwareControl>, SoftwareError> {
+        Err(super::unavailable())
+    }
     fn write_wechat_draft(
         &self,
         _target: &WindowIdentity,

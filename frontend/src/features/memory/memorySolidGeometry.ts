@@ -41,6 +41,20 @@ function vertex(data: number[], point: MemoryPoint3, normal: MemoryPoint3, color
   data.push(point.x, point.y, point.z, normal.x, normal.y, normal.z, ...color, anchorZ);
 }
 
+// A revision is a checkpoint on a vertical history. Flat, faceted markers
+// distinguish superseded versions from the rounded effective version even in monochrome.
+function revisionMarker(data:number[], center:MemoryPoint3,radius:number,color:Color){
+  const rim=[{x:radius,y:0,z:0},{x:0,y:radius,z:0},{x:-radius,y:0,z:0},{x:0,y:-radius,z:0}];
+  for(let side=0;side<4;side++){
+    const left=rim[side],right=rim[(side+1)%4];
+    for(const sign of [-1,1]){
+      const top={x:0,y:0,z:radius*.72*sign};
+      const normal=unit(multiply(cross(subtract(left,top),subtract(right,top)),sign));
+      for(const offset of [top,left,right])vertex(data,add(center,offset),normal,color,center.z);
+    }
+  }
+}
+
 function sphere(data: number[], center: MemoryPoint3, radius: number, color: Color, compact: boolean) {
   const columns = compact ? 12 : longitudeSegments;
   const rows = compact ? 8 : latitudeSegments;
@@ -156,7 +170,9 @@ export function buildMemorySolidGeometry(
     const radius = memoryVersionRadius(point);
     const color = point.auxiliary ? colors.auxiliary : point.current
       ? (point.memoryId === focusedId ? colors.selected : colors.current) : point.base ? colors.base : colors.historic;
-    sphere(point.base ? base : upper, point, radius, color, !point.current || Boolean(point.auxiliary));
+    const batch=point.base?base:upper;
+    if(point.current||point.auxiliary)sphere(batch,point,radius,color,Boolean(point.auxiliary));
+    else revisionMarker(batch,point,radius*1.22,color);
     if (point.current && !point.historyOnly) sphere(projection, point, radius, color, Boolean(point.auxiliary));
     spheres++;
   }

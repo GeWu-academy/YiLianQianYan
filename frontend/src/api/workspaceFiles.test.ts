@@ -17,6 +17,6 @@ describe("workspace file preview endpoints", () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(bytes, { headers: { "Content-Type": "application/pdf" } })).mockResolvedValueOnce(new Response("missing", { status: 404 })); vi.stubGlobal("fetch", fetchMock);
     const result = await getWorkspaceFileContent("workspace", "file.pdf");
     expect(result.type).toBe("application/pdf"); expect([...new Uint8Array(await result.arrayBuffer())]).toEqual([...bytes]);
-    await expect(getWorkspaceFileContent("workspace", "missing.pdf")).rejects.toThrow("工作空间文件内容暂不可用");
+    await expect(getWorkspaceFileContent("workspace", "missing.pdf")).rejects.toThrow("空间文件内容暂不可用");
   });
 });

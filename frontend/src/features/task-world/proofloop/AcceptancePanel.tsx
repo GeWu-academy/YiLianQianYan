@@ -231,7 +231,7 @@ export default function AcceptancePanel({
                               onClick={() => onOpenArtifact(ev.artifact_id!)}
                               className="inline-flex items-center gap-0.5 text-[var(--accent)] hover:underline"
                             >
-                              打开产物 <ExternalLink size={10} />
+                              下载产物 <ExternalLink size={10} />
                             </button>
                           )}
                         </div>

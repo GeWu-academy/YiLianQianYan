@@ -1,3 +1,4 @@
+import { emitNative, listenNative } from "./nativeVoiceEvents";
 import { useEffect, useRef, useState, type PointerEvent, type MouseEvent } from "react";
 import "./floatingSurface.css";
 export type FloatingKind = "call" | "monitor";
@@ -5,8 +6,6 @@ interface Envelope<T> { kind: FloatingKind; state: T; theme: Record<string,strin
 interface Command {kind:FloatingKind;action:string}
 export const desktopFloatingAvailable=()=>typeof window!=="undefined"&&window.__TAURI_INTERNALS__!==undefined;
 async function invokeNative<T>(command:string,args:Record<string,unknown>){return(await import("@tauri-apps/api/core")).invoke<T>(command,args);}
-async function emitNative(target:string,event:string,payload:unknown){return(await import("@tauri-apps/api/event")).emitTo(target,event,payload);}
-async function listenNative<T>(event:string,handler:(event:{payload:T})=>void){return(await import("@tauri-apps/api/event")).listen<T>(event,handler);}
 async function nativeWindow(){return(await import("@tauri-apps/api/window")).getCurrentWindow();}
 export async function openFloatingSurface(kind:FloatingKind,expanded=true){if(desktopFloatingAvailable()){await invokeNative("open_floating_surface",{kind,expanded});await emitNative(`${kind}-overlay`,"floating:layout",{kind,expanded});}}
 export async function openDesktopPet(){await invokeNative("open_floating_surface",{kind:"pet",expanded:false});}

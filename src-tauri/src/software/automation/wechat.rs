@@ -8,6 +8,14 @@ use windows::{
 };
 use yilian_backend::software::{SoftwareError, WechatConversation, WindowIdentity};
 
+mod bubble;
+mod ledger;
+mod sender;
+mod surface;
+pub(in crate::software) use sender::send;
+#[cfg(test)]
+mod tests;
+
 fn unavailable() -> SoftwareError {
     SoftwareError::new(
         "wechat_conversation_unavailable",

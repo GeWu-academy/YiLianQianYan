@@ -315,7 +315,7 @@ mod fullscreen_tests {
     use super::is_fullscreen_application;
     use windows::Win32::Foundation::RECT;
     #[test]
-    fn only_same_screen_fullscreen_apps_hide_the_workbench() {
+    fn only_same_screen_fullscreen_apps_hide_the_floating_pet() {
         let side = RECT {
             left: -1920,
             top: 40,
@@ -365,6 +365,7 @@ pub(crate) async fn desktop_widget_set(
     crate::desktop_perception::trusted_main(&view)?;
     crate::workbench::set_open(&app, open).await
 }
+
 fn label(kind: &str) -> Result<&'static str, String> {
     match kind {
         "call" => Ok(CALL_LABEL),
@@ -397,7 +398,7 @@ pub async fn open_floating_surface(
         crate::refresh_floating_tray_item(&app);
         return Ok(());
     }
-    WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         &app,
         name,
         WebviewUrl::App(format!("floating/{kind}?expanded={expanded}").into()),
@@ -413,9 +414,14 @@ pub async fn open_floating_surface(
     .decorations(false)
     .resizable(false)
     .always_on_top(true)
-    .skip_taskbar(true)
-    .build()
-    .map_err(|e| e.to_string())?;
+    .skip_taskbar(true);
+    #[cfg(all(debug_assertions, feature = "native-browser-fixture"))]
+    let builder = builder.data_directory(
+        crate::browser::fixture_root()
+            .ok_or("缺少测试资料目录")?
+            .join("main-webview"),
+    );
+    builder.build().map_err(|e| e.to_string())?;
     crate::refresh_floating_tray_item(&app);
     Ok(())
 }

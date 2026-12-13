@@ -22,7 +22,7 @@ export default function usePageDocument(id: string | null, workspace: string) {
     if (!applies()) return;
     if (!result.ok || result.data.workspace_id !== workspace) {
       setStatus("error");
-      setError(result.ok ? "页面不属于当前工作空间。" : result.error);
+      setError(result.ok ? "页面不属于当前空间。" : result.error);
       return;
     }
     local.current = {};

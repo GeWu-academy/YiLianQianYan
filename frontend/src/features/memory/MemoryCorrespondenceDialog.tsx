@@ -51,7 +51,7 @@ export default function MemoryCorrespondenceDialog({ snapshot, record, selection
     }
   }
 
-  return <Modal open title={correction ? "提议关联记忆纠正" : record ? "对应关系与历史" : "建立记忆对应关系"} size="md"
+  return <Modal layout={correction || !record ? "editor" : "viewer"} open title={correction ? "提议关联记忆纠正" : record ? "对应关系与历史" : "建立记忆对应关系"} size="md"
     onClose={() => { if (!busy) onClose(); }} footer={<>
       <Button variant="secondary" onClick={() => correction ? setCorrection(false) : onClose()} disabled={busy}>{correction ? "返回关系" : "关闭"}</Button>
       <Button loading={busy} disabled={!canSave} onClick={() => void save()}>{correction ? "提交待审阅" : "保存关系"}</Button>

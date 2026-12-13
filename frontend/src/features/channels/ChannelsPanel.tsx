@@ -325,7 +325,7 @@ export default function ChannelsPanel() {
     />}
     {editorOpen && <ChannelEditor channel={editorChannel} initialProvider={initialProvider} providers={orderedProviders.filter(provider => provider.supported)} presets={presets} presentation={editorChannel ? "drawer" : "modal"} onClose={() => { setEditorOpen(false); setEditorChannel(null); }} onSaved={afterSaved} />}
     {loginChannel && loginState && <ChannelLoginDialog channel={loginChannel} initialLogin={loginState} onClose={() => { setLoginChannel(null); setLoginState(null); refresh(); }} onUpdated={refresh} />}
-    <Modal open={deleteTarget !== null} onClose={() => { if (!busyChannelId) setDeleteTarget(null); }} title="删除消息渠道" variant="danger" size="md" footer={(
+    <Modal open={deleteTarget !== null} onClose={() => { if (!busyChannelId) setDeleteTarget(null); }} title="删除消息渠道" layout="compact" variant="danger" size="md" footer={(
       <><Button variant="secondary" disabled={Boolean(busyChannelId)} onClick={() => setDeleteTarget(null)}>取消</Button><Button variant="danger" disabled={Boolean(busyChannelId)} loading={Boolean(busyChannelId)} loadingLabel="删除中…" onClick={() => void removeChannel()}>停止并删除渠道</Button></>
     )}>
       {deleteTarget && <div className="channel-delete-copy"><p>将停止“{deleteTarget.name}”的连接，并删除该渠道配置、凭据、收件箱记录和会话关联。</p><p>已有本地对话与聊天消息会保留。已发送到平台的消息不会被撤回。</p></div>}

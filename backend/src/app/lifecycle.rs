@@ -125,6 +125,10 @@ pub struct DesktopBackendShutdown {
 }
 
 impl DesktopBackendShutdown {
+    pub fn organizer(&self) -> crate::desktop_organizer::Store {
+        self.server.desktop_organizer()
+    }
+
     pub async fn prepare(&self) -> Result<(), DesktopShutdownError> {
         let mut listener = self.http_listener.lock().await;
         prepare_shutdown(&self.server).await?;
@@ -211,6 +215,10 @@ async fn serve_in_background_inner(
         .await
         .map_err(|error| error.to_string())?;
     let address = listener.local_addr().map_err(|error| error.to_string())?;
+    server
+        .desktop_organizer()
+        .recover()
+        .map_err(|error| error.to_string())?;
     tracing::info!("Server listening on http://{}", address);
 
     let router = with_shutdown_admission(router, &server);

@@ -353,8 +353,14 @@ impl SecurityExecutionGateway {
             .and_then(|tool| tool.authorization_epoch());
         match self.evaluate_with_role(request, role, final_risk)? {
             PolicyDecision::Allow(context) => {
-                self.execute_allowed(request, context, authorization_epoch, on_execution_start)
-                    .await
+                self.execute_allowed(
+                    request,
+                    context,
+                    authorization_epoch,
+                    false,
+                    on_execution_start,
+                )
+                .await
             }
             PolicyDecision::RequireApproval(context) => {
                 Ok(SecurityExecutionOutcome::RequiresApproval {
@@ -440,7 +446,7 @@ impl SecurityExecutionGateway {
         self.record_policy_decided(request, &decision)?;
         match decision {
             PolicyDecision::Allow(context) => {
-                self.execute_allowed(request, context, authorization_epoch, || {})
+                self.execute_allowed(request, context, authorization_epoch, true, || {})
                     .await
             }
             PolicyDecision::Deny(context) => {
@@ -466,6 +472,7 @@ impl SecurityExecutionGateway {
         request: &SecurityExecutionRequest,
         context: DecisionContext,
         authorization_epoch: Option<u64>,
+        consumed_approval: bool,
         on_execution_start: F,
     ) -> Result<SecurityExecutionOutcome, SecurityGatewayError>
     where
@@ -494,7 +501,8 @@ impl SecurityExecutionGateway {
             },
             self.delegation.clone(),
         )
-        .with_authorization_epoch(authorization_epoch);
+        .with_authorization_epoch(authorization_epoch)
+        .with_consumed_approval(consumed_approval);
         let start_time = std::time::Instant::now();
         let tool_result = match self
             .tool_registry
@@ -1345,6 +1353,15 @@ impl SecurityExecutionGateway {
             }
         }
         context.authorized_resources = authorized_resources;
+        // Local chat delivery is never covered by a general desktop grant.
+        // Only the consumed approval path can execute this exact request.
+        if request.tool_name == "software_wechat_send" {
+            if matches!(rbac, PolicyDecision::Deny(_)) {
+                return Ok(rbac);
+            }
+            context.reason = "微信发送需要核对收件人和正文，仅本次有效".into();
+            return Ok(PolicyDecision::RequireApproval(context));
+        }
         if robot_message_scope.is_some() && matches!(rbac, PolicyDecision::Deny(_)) {
             return Ok(rbac);
         }

@@ -3,6 +3,8 @@ import type { ExecutionAuditEvent } from "../../api/executionAudit";
 import type { PendingApproval } from "../../types/approval";
 import { formatToolActionSummary } from "../../components/chat/toolDisplay";
 import type { ExecutionRecord } from "./model";
+import { wechatOutcome } from "../software/wechatAction";
+import { persistedStatus } from "./reducer";
 
 export type TimelineTone = "neutral" | "waiting" | "success" | "error";
 type TimelinePhase = "request" | "decision" | "start" | "dispatch" | "end" | "result" | "verification";
@@ -50,6 +52,7 @@ export function projectTurnTimeline(turn: ConversationTurn, actions: ExecutionRe
     const denied = events?.get("policy_decided");
     const decision = resolved?.decision_status ?? action.approvalStatus;
     const detail = formatToolActionSummary(action.name, action.args);
+    const outcome = wechatOutcome({...action,status:persistedStatus(action.executionStatus)});
     const approvalTime = requested?.created_at ?? pendingTimes.get(action.toolCallId);
     const firstTimedStage = approvalTime ?? resolved?.created_at ?? started?.created_at ?? action.startedAt ?? denied?.created_at ?? finished?.created_at ?? action.finishedAt;
     let orderAt = firstTimedStage != null && Number.isFinite(firstTimedStage) ? firstTimedStage : turn.started_at;
@@ -72,8 +75,9 @@ export function projectTurnTimeline(turn: ConversationTurn, actions: ExecutionRe
       add("result", "执行被拦截", "error", denied.created_at, denied.details?.reason || action.result);
     } else if (finished || action.executionStatus === "succeeded" || action.executionStatus === "failed") {
       const failed = finished ? finished.decision_status === "failed" : action.executionStatus === "failed" && action.verificationStatus !== "failed";
-      add(finished ? "end" : "result", failed ? "执行失败" : "执行结束", failed ? "error" : "neutral",
-        finished?.created_at ?? action.finishedAt, failed ? action.result : undefined);
+      add(finished ? "end" : "result", outcome?.title ?? (failed ? "执行失败" : "执行结束"),
+        outcome?.state === "unconfirmed" ? "waiting" : failed ? "error" : "neutral",
+        finished?.created_at ?? action.finishedAt, outcome?.description ?? (failed ? action.result : undefined));
     } else if (action.executionStatus === "interrupted") {
       add("result", "执行中断", "error", action.finishedAt, action.result);
     }

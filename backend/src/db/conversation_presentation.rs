@@ -98,6 +98,10 @@ impl Database {
 
     pub fn present_conversation(&self, mut value: Value) -> Result<Value, String> {
         let id = value["id"].as_str().ok_or("会话缺少标识")?.to_owned();
+        let options = self.load_chat_options(&id)?;
+        if options.user_selected_agent {
+            value["selected_agent_id"] = json!(options.agent_id);
+        }
         let attachments = self.message_attachments(&id)?;
         value["origin"] = self
             .conversation_origins()?

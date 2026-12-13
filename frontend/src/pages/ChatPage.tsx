@@ -23,8 +23,8 @@ import { createConversation } from "../api/conversations";
 import { getTaskGraphDetail } from "../api/taskWorld";
 import { resolveCurrentTaskDestination } from "../components/chat/currentTaskEntry";
 import { getConversationGoal } from "../api/conversationGoal";
-import { getMessageCanvas, type MessageCanvasConversation } from "../api/connectorMessages";
-import { conversationFamilies } from "../features/connectors/messages/messageForest";
+import { listChatHistory, type ChatHistoryEntry } from "../api/conversations";
+import { groupConversationFamilies } from "../features/connectors/messages/messageForest";
 import { CONVERSATION_HISTORY_CHANGED } from "../components/chat/conversationHistoryEvents";
 
 export default function ChatPage() {
@@ -34,6 +34,8 @@ export default function ChatPage() {
   const initialSuggestedText = typeof (location.state as { suggestedText?: unknown } | null)?.suggestedText === "string"
     ? (location.state as { suggestedText: string }).suggestedText
     : undefined;
+  const agentChoice = (location.state as {agentId?: unknown} | null)?.agentId;
+  const initialAgentId = typeof agentChoice === "string" ? agentChoice : undefined;
   const conversationId = id || null;
   const {
     context,
@@ -53,20 +55,20 @@ export default function ChatPage() {
   const [executionCollapsed, setExecutionCollapsed] = useState(true);
   const [activityMode,setActivityMode]=useState<ActivityMode>("auto");
   const [gitOpen,setGitOpen]=useState(false);
-  const [familyEntries, setFamilyEntries] = useState<MessageCanvasConversation[]>([]);
+  const [familyEntries, setFamilyEntries] = useState<ChatHistoryEntry[]>([]);
   const [familyError, setFamilyError] = useState("");
   const [historyLoading, setHistoryLoading] = useState(true);
   const historyRequest = useRef(0);
   const [branchFamilyId,setBranchFamilyId]=useState<string|null>(null);
-  const families = useMemo(() => conversationFamilies(familyEntries), [familyEntries]);
+  const families = useMemo(() => groupConversationFamilies(familyEntries, new Map(familyEntries.flatMap(row => row.parent_conversation_id ? [[row.id, row.parent_conversation_id] as const] : []))), [familyEntries]);
   const activeFamily = families.find(family => conversationId && family.conversationIds.includes(conversationId));
   const refreshHistory = useCallback(async () => {
     const request = ++historyRequest.current;
     try {
-      const overview = await getMessageCanvas();
+      const rows = await listChatHistory();
       if (request === historyRequest.current) {
-        setFamilyEntries(overview.conversations); setFamilyError("");
-        if (conversationId && !overview.conversations.some(conversation => conversation.id === conversationId)) navigate("/chat", { replace: true });
+        setFamilyEntries(rows); setFamilyError("");
+        if (conversationId && !rows.some(conversation => conversation.id === conversationId)) navigate("/chat", { replace: true });
       }
     }
     catch (error) { if (request === historyRequest.current) setFamilyError(error instanceof Error ? error.message : String(error)); }
@@ -76,8 +78,8 @@ export default function ChatPage() {
     let active = true;
     const refresh = () => { if (active) void refreshHistory(); };
     refresh(); window.addEventListener(CONVERSATION_HISTORY_CHANGED, refresh);
-    const timer = window.setInterval(refresh, 5000);
-    return () => { active = false; historyRequest.current++; window.removeEventListener(CONVERSATION_HISTORY_CHANGED, refresh); window.clearInterval(timer); };
+    window.addEventListener("focus", refresh);
+    return () => { active = false; historyRequest.current++; window.removeEventListener(CONVERSATION_HISTORY_CHANGED, refresh); window.removeEventListener("focus", refresh); };
   }, [conversationId, refreshHistory]);
   useEffect(() => { if (conversationRefresh) void refreshHistory(); }, [conversationRefresh, refreshHistory]);
   const handleActivityMode = useCallback((mode: ActivityMode) => setActivityMode(mode), []);
@@ -202,8 +204,8 @@ export default function ChatPage() {
   );
 
   const onConversationChange = useCallback(
-    (nextId: string | null) => {
-      navigate(nextId ? `/chat/${nextId}` : "/chat");
+    (nextId: string | null, agentId?: string) => {
+      navigate(nextId ? `/chat/${nextId}` : "/chat", { state: agentId ? { agentId } : null });
     },
     [navigate]
   );
@@ -343,7 +345,12 @@ export default function ChatPage() {
         conversationHistoryOpen={historyOpen}
         conversationTitle={conversationTitle}
         executionToggleRef={executionToggleRef}
-        onToggleConversations={() => historyOpen ? closeHistory() : workspaceMode === "narrow" ? openDrawer("conversations") : setHistoryCollapsed(false)}
+        onToggleConversations={() => {
+          if (historyOpen) { closeHistory(); return; }
+          void refreshHistory();
+          if (workspaceMode === "narrow") openDrawer("conversations");
+          else setHistoryCollapsed(false);
+        }}
         onToggleExecution={handleToggleExecution}
         onVoiceAnchorChange={onVoiceAnchorChange}
         conversationRefreshRevision={
@@ -356,6 +363,7 @@ export default function ChatPage() {
         onRequestGlobalVoiceSession={startVoiceCall}
         onManualSpeech={speakAssistantMessage}
         onOpenModelSettings={() => navigate("/settings?section=model")}
+        initialAgentId={initialAgentId}
         initialSuggestedText={initialSuggestedText}
         renderExecution={(controller) => {
           if (workspaceMode === "full") {

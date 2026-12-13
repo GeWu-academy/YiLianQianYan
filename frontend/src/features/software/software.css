@@ -17,30 +17,10 @@
  .software-category-sidebar { display: none; }
  .software-page .software-category-toggle { display: inline-flex; }
 }
-.software-workspace { display: grid; grid-template-columns: minmax(170px, 200px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0; }
-.software-workspace.is-focused { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.software-catalog { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-right: 1px solid var(--border-soft); min-height: 0; min-width: 0; }
 .software-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
 .software-field select { width: 100%; min-width: 0; border: 1px solid var(--border-soft); border-radius: var(--radius-md); padding: 8px; color: var(--text); background: var(--surface-solid); font-weight: 400; }
-.software-list { flex: 1; min-height: 0; overflow-y: auto; }
-.software-list-item { width: 100%; display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding: 12px 10px; border: 1px solid transparent; border-radius: var(--radius-md); text-align: left; color: var(--text); }
-.software-list-item:hover { background: var(--surface-hover); }
-.software-list-item.is-selected { background: var(--accent-soft); border-color: var(--accent-border, var(--border-soft)); }
-.software-list-item > span { min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
-.software-list-item small { color: var(--text-secondary); font-size: 11px; }
-.software-main { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; overflow-y: auto; min-height: 0; min-width: 0; }
-.software-main > * { flex-shrink: 0; min-width: 0; }
-.software-loading { padding: 24px; }
-.software-session-panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex-shrink: 0; padding-bottom: 8px; border-bottom: 1px solid var(--border-soft); }
-.software-session-toolbar, .software-title-state, .software-toolbar-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
-.software-session-toolbar { justify-content: space-between; }
-.software-title-state h2 { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
-.software-hint { color: var(--text-secondary); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
-.software-monitor-details summary { width: fit-content; max-width: 100%; cursor: pointer; }
-.software-session-picker { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-secondary); }
-.software-session-picker select { width: 210px; max-width: 100%; min-width: 0; height: 32px; padding: 4px 6px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); color: var(--text); background: var(--surface-solid); }
+.software-hint { color:var(--text-secondary); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
 .software-path { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--text-secondary); }
-.software-row-actions, .software-permission-summary, .software-session-state { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .software-facts { display: flex; flex-direction: column; gap: 8px; font-size: 12px; min-width: 0; }
 .software-facts > div { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; }
 .software-facts dt { color: var(--text-secondary); }
@@ -48,10 +28,20 @@
 .software-notice, .software-unknown { padding: 10px 12px; background: var(--warning-soft); border: 1px solid var(--warning-border); border-radius: var(--radius-md); font-size: 12px; line-height: 1.7; color: var(--warning-fg); overflow-wrap: anywhere; }
 .software-unknown { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .software-error { color: var(--danger); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
-.software-viewport { display: flex; align-items: center; justify-content: center; min-height: 180px; flex: 1 1 0; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--surface-solid); min-width: 0; text-align: center; color: var(--text-secondary); }
-.software-viewport:empty { border-color: transparent; background: transparent; }
-.software-viewport > div { display: flex; align-items: center; flex-direction: column; gap: 10px; padding: 24px; max-width: 440px; min-width: 0; }
-.software-viewport p { font-size: 14px; }
+.software-desktop-content, .software-desktop-options, .software-desktop-content section {
+ display:grid; gap:12px; min-width:0; font-size:14px; overflow-wrap:anywhere;
+}
+.software-desktop-content section, .software-desktop-options {
+ border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:14px;
+}
+.software-desktop-heading, .software-desktop-row, .software-desktop-content h3, .software-desktop-options label {
+ display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+}
+.software-desktop-heading, .software-desktop-row { justify-content:space-between; }
+.software-desktop-content section>button { justify-self:start; }
+.software-desktop-content h3 { font-size:14px; margin:0; }
+.software-desktop-options p, .software-desktop-content p { margin:0; line-height:1.6; color:var(--text-secondary); }
+.software-desktop-row strong { font-size:13px; }
 .software-form, .software-dialog-content { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .software-dialog-content > p { font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
 .software-permissions { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border-soft); padding: 12px; border-radius: var(--radius-md); }
@@ -60,8 +50,11 @@
 .software-permissions input, .software-review-check input, .software-candidate input { margin-top: 3px; flex-shrink: 0; accent-color: var(--accent-primary); }
 .software-permissions p { color: var(--text-secondary); font-size: 12px; line-height: 1.7; }
 .software-candidates { display: flex; flex-direction: column; gap: 10px; }
+.software-discovery-header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: 13px; }
+.software-discovery-header > span { min-width: 0; overflow-wrap: anywhere; }
 .software-candidate { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); padding: 12px; min-width: 0; }
 .software-candidate label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; cursor: pointer; }
+.software-candidate label:has(input:disabled) { color: var(--text-secondary); cursor: default; }
 .software-candidate label > span, .software-candidate details { font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .software-candidate summary { cursor: pointer; }
 .software-candidate:has(input:checked) { border-color: var(--accent-primary); background: var(--accent-soft); }
@@ -71,16 +64,6 @@
 .software-history li > div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .software-history p, .software-history time { color: var(--text-secondary); }
 @media (max-width: 760px) {
- .software-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
- .software-catalog { border-right: 0; border-bottom: 1px solid var(--border-soft); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 12px; }
- .software-list { grid-column: 1 / -1; display: flex; gap: 6px; max-height: 115px; flex-wrap: wrap; }
- .software-list-item { width: auto; max-width: 100%; flex: 1 1 140px; padding: 8px; margin: 0; }
- .software-main { padding: 8px; }
- .software-toolbar-meta { gap: 4px; }
- .software-title-state h2 { max-width: min(240px, 100%); }
- .software-action-label { display: none; }
- .software-page .page-header .ui-button:has(.software-action-label) { min-inline-size: 34px; padding-inline: 8px; }
- .software-page .page-header .ui-button:has(.software-action-label) > span > [aria-hidden="true"] { display: none; }
  .software-facts > div { grid-template-columns: 62px minmax(0, 1fr); gap: 8px; }
 }
 

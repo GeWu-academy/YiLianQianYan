@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 mod scope;
-use scope::requests_wechat_draft;
 pub(crate) use scope::{allows_read_tool, explicit_read_only};
+pub(crate) use scope::{requests_wechat_draft, requests_wechat_send};
 
 use crate::{db::conversation_modes::WorkspaceMode, integrations::llm::types::ChatMessage};
 
@@ -49,64 +49,15 @@ pub enum Scope {
     Conversation,
     Read,
     WechatDraft,
+    WechatSend,
     SoftwareRead,
     SoftwareControl,
     Work,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    Daily,
-    General,
-    Research,
-    Creative,
-    Development,
-}
-
-impl Role {
-    pub const ALL: [Self; 5] = [
-        Self::Daily,
-        Self::General,
-        Self::Research,
-        Self::Creative,
-        Self::Development,
-    ];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Daily => "daily",
-            Self::General => "general",
-            Self::Research => "research",
-            Self::Creative => "creative",
-            Self::Development => "development",
-        }
-    }
-
-    pub fn guidance(self) -> &'static str {
-        match self {
-            Self::Daily => "自然、温和地交流，回应用户关心的事，避免机械安慰。",
-            Self::General => "用简练的进展和交付结果回应，区分已验证事项与待办。",
-            Self::Research => "交叉核对资料，区分正文证据、搜索摘要和推断，注明来源。",
-            Self::Creative => "按受众、用途和交付格式创作，先呈现可用的成果。",
-            Self::Development => "根据实际工程与约束逐步操作，验证正常入口，报告验证结果。",
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Daily => "日常交流",
-            Self::General => "通用工作",
-            Self::Research => "研究分析",
-            Self::Creative => "内容创作",
-            Self::Development => "软件开发",
-        }
-    }
-
-    pub fn agent_id(self) -> String {
-        format!("interaction-{}", self.id())
-    }
-}
+#[path = "chat_roles.rs"]
+mod roles;
+pub use roles::Role;
 
 #[derive(Debug, Serialize)]
 pub struct Understanding {
@@ -451,8 +402,10 @@ pub(crate) fn understand_with_software(
     }
 
     let software_scope = scope::mounted_scope(&text, previous_user, software_names);
+    let send = requests_wechat_send(&text, previous_user);
     let draft = requests_wechat_draft(&text, previous_user);
-    if draft || software_scope == Some(Scope::SoftwareControl) {
+    let wechat_status = scope::wechat_status_request(&text);
+    if send || draft || software_scope == Some(Scope::SoftwareControl) {
         execution = true;
         add(&mut actions, Action::Execute);
     }
@@ -469,12 +422,41 @@ pub(crate) fn understand_with_software(
         _ => Exchange::Uncertain,
     };
     let mut reasons = Vec::new();
+    if attachments
+        && !research
+        && !execution
+        && !task_context
+        && text.contains("附件")
+        && !has(
+            &text,
+            &[
+                "联网",
+                "网上",
+                "网络",
+                "浏览器",
+                "本地文件",
+                "工作区",
+                "项目",
+                "目录",
+                "网址",
+                "网站",
+            ],
+        )
+    {
+        reasons.push("provided_attachment");
+    }
     let scope = if mode == WorkspaceMode::Chat {
         reasons.push("manual_chat");
         Scope::Conversation
+    } else if send {
+        reasons.push("wechat_send");
+        Scope::WechatSend
     } else if draft {
         reasons.push("wechat_draft");
         Scope::WechatDraft
+    } else if wechat_status {
+        reasons.push("wechat_status");
+        Scope::SoftwareRead
     } else if let Some(scope) = software_scope {
         reasons.push("mounted_window_request");
         scope
@@ -497,7 +479,9 @@ pub(crate) fn understand_with_software(
         reasons.push("conversation_or_unspecified_action");
         Scope::Conversation
     };
-    let constraints = if scope == Scope::WechatDraft {
+    let constraints = if scope == Scope::WechatSend {
+        vec!["one_message_approval"]
+    } else if scope == Scope::WechatDraft {
         vec!["draft_only"]
     } else if restriction {
         vec!["no_external_mutation"]
@@ -531,7 +515,7 @@ impl Understanding {
             Role::Daily
         } else if matches!(
             self.scope,
-            Scope::WechatDraft | Scope::SoftwareRead | Scope::SoftwareControl
+            Scope::WechatDraft | Scope::WechatSend | Scope::SoftwareRead | Scope::SoftwareControl
         ) {
             Role::General
         } else if mode == WorkspaceMode::Create || self.actions.contains(&Action::Produce) {

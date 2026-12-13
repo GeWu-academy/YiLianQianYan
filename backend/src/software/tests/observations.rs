@@ -171,6 +171,28 @@ fn software_capability_evidence_uses_current_window_and_observed_operations() {
 
     runtime.observe(session.target()).unwrap();
     assert_eq!(state(&evidence(), "perceive"), "verified");
+    for mode in ["isolated", "virtual"] {
+        *host.mode.lock() = mode.into();
+        let remote = evidence();
+        assert_eq!(state(&remote, "display"), "partial");
+        assert_eq!(state(&remote, "background_run"), "verified");
+        assert_eq!(state(&remote, "background_interaction"), "unverified");
+        let background = runtime.observe(session.target()).unwrap();
+        assert_eq!(state(&evidence(), "background_interaction"), "partial");
+        let err = runtime
+            .control(
+                session.target(),
+                &background.id,
+                &background.controls[0].id,
+                "focus",
+                None,
+                &op(),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "foreground_required");
+        assert_eq!(host.actions.load(Ordering::Acquire), 0);
+    }
+    *host.mode.lock() = "independent".into();
     host.hidden.store(true, Ordering::Release);
     let hidden = evidence();
     assert_eq!(state(&hidden, "display"), "unavailable");

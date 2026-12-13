@@ -19,9 +19,9 @@ export default function WorkspaceSectionShell({ workspaceId, active, children }:
     });
     return () => { current = false; };
   }, [workspaceId, revision]);
-  return <PageShell title={<div className="workspace-breadcrumb"><Link to={workspace?.status === "archived" ? "/workspaces?view=archived" : "/workspaces"}>工作空间</Link><span>/</span><h1>{workspace?.name ?? "工作空间"}</h1></div>}
+  return <PageShell title={<div className="workspace-breadcrumb"><Link to={workspace?.status === "archived" ? "/workspaces?view=archived" : "/workspaces"}>空间</Link><span>/</span><h1>{workspace?.name ?? "空间"}</h1></div>}
     variant="workspace" maxWidth="none" className="workspace-preview-page">
-    {error ? <ErrorState className="m-4" title="工作空间暂时无法加载" description={error} onRetry={() => setRevision(value => value + 1)} /> : !workspace ? <p role="status" className="p-4">正在读取工作空间…</p> : <>
+    {error ? <ErrorState className="m-4" title="空间暂时无法加载" description={error} onRetry={() => setRevision(value => value + 1)} /> : !workspace ? <p role="status" className="p-4">正在读取空间…</p> : <>
       <WorkspaceSectionNav workspaceId={workspaceId} active={active} />
       {workspace.status === "archived" && <p role="status" className="px-5 pt-2 text-xs text-[var(--text-secondary)]">此空间已归档，可查看已保存记录。</p>}
       {children(workspace)}

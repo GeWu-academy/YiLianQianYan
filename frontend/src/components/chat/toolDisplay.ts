@@ -1,6 +1,11 @@
 import type { ToolCallRecord } from "../../types";
 
 const TOOL_LABELS: Record<string, string> = {
+  software_sessions: "可用软件窗口",
+  software_observe: "观察软件窗口",
+  software_control: "操作软件控件",
+  software_wechat_draft: "填写微信草稿",
+  software_wechat_send: "发送微信消息",
   bash: "执行命令",
   powershell: "PowerShell",
   filesystem: "文件操作",
@@ -98,6 +103,11 @@ export function formatToolActionSummary(
   const url = stringArg(args, "url", "uri", "href");
   const query = stringArg(args, "query", "pattern", "text");
   const application = stringArg(args, "application", "app");
+
+  if (normalizedName === "software_wechat_send") return "核对微信收件人并仅发送一条消息";
+  if (normalizedName === "software_wechat_draft") return "填写微信草稿，不发送";
+  if (normalizedName === "software_observe" && args.read_chat === true) return "读取当前微信会话";
+  if (normalizedName === "software_observe" && args.read_pixels === true) return "识别窗口中的可见文字";
 
   if (
     (normalizedName === "bash" || normalizedName === "powershell") &&

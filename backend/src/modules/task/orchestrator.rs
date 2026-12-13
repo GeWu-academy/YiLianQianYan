@@ -502,10 +502,11 @@ impl TaskOrchestrator {
         context_manifest.record("legacy_task_context", task.id.as_str(), Some(execution.id.to_string()),
             if context.chars().count() > MAX_AGENT_CONTEXT_CHARS { ContextStatus::Truncated } else { ContextStatus::Resolved },
             context.chars().count(), Some("Goal, current step instructions, bounded timeline and artifact summaries; no whole conversation"));
-        let connector_bindings = self.db.connector_runtime_bindings_for_scope(
+        let connector_bindings = self.db.connector_runtime_bindings_for_module(
             agent.id.as_str(),
             None,
             Some(task.workspace_id.as_str()),
+            "task",
         )?;
         if connector_bindings.restrict_memory || connector_bindings.restrict_knowledge {
             for memory in connector_bindings

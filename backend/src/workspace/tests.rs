@@ -259,3 +259,29 @@ fn workspace_active_task_count() {
     assert_eq!(db.count_active_tasks(&ws.id).unwrap(), 0);
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn space_category_survives_reopening_and_ordinary_edits() {
+    let (file, db) = temp_db("category-roundtrip");
+    let mut space = Workspace::new(
+        WorkspaceId::generate(),
+        "文档柜".into(),
+        String::new(),
+        None,
+        1,
+    )
+    .unwrap();
+    assert_eq!(space.category, SpaceCategory::Project);
+    space.category = SpaceCategory::Documents;
+    db.create_workspace(&space).unwrap();
+    drop(db);
+    let db = Database::new(&file).unwrap();
+    let mut fetched = db.get_workspace(&space.id).unwrap().unwrap();
+    assert_eq!(fetched.category, SpaceCategory::Documents);
+    fetched.category = SpaceCategory::Project;
+    db.update_workspace(&fetched).unwrap();
+    assert_eq!(
+        db.get_workspace(&space.id).unwrap().unwrap().category,
+        SpaceCategory::Documents
+    );
+}

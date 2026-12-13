@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Download, Minus, Plus } from "lucide-react";
 import Modal from "../../components/ui/Modal";
 import { getResourceContent, getResourcePreview, type PreviewBlock, type ResourcePreview } from "../../api/resources";
 import { getWorkspaceFileContent, getWorkspaceFilePreview } from "../../api/workspaceFiles";
+import { OfflinePage, HtmlSourceToggle } from "./InteractivePreview";
 import "./resourceCards.css";
 
 export type PreviewSource = { kind: "resource"; id: string } | { kind: "workspace"; workspaceId: string; path: string };
@@ -50,6 +51,8 @@ export function ResourcePreviewPane({ file, source, onMetadataChange }: PreviewP
   const [fullText, setFullText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
+  const [showSource, setShowSource] = useState(false);
+  const html = /\.html?$/i.test(file.name);
   const [zoom, setZoom] = useState(100);
   const [actualPixels, setActualPixels] = useState(false);
   const [sheet, setSheet] = useState(0);
@@ -139,9 +142,10 @@ export function ResourcePreviewPane({ file, source, onMetadataChange }: PreviewP
   return <section className="resource-preview-workspace" aria-label={`预览内容 ${file.name}`}>
       {(!onMetadataChange || canZoom || canSearch) && <div className="resource-preview-toolbar">
         {!onMetadataChange && <span className="resource-preview-meta">{metadata}</span>}
-        {canZoom && <div className="resource-preview-controls"><button type="button" aria-label="缩小" disabled={!actualPixels && zoom <= 50} onClick={() => { setActualPixels(false); setZoom(value => actualPixels ? 90 : value - 10); }}><Minus size={15}/></button><span>{actualPixels ? "原始像素" : `${zoom}%`}</span><button type="button" aria-label="放大" disabled={!actualPixels && zoom >= 200} onClick={() => { setActualPixels(false); setZoom(value => actualPixels ? 110 : value + 10); }}><Plus size={15}/></button></div>}
+        {html && fullText !== null && <HtmlSourceToggle showSource={showSource} onChange={() => setShowSource(value => !value)}/>}
+        {canZoom && (!html || showSource) && <div className="resource-preview-controls"><button type="button" aria-label="缩小" disabled={!actualPixels && zoom <= 50} onClick={() => { setActualPixels(false); setZoom(value => actualPixels ? 90 : value - 10); }}><Minus size={15}/></button><span>{actualPixels ? "原始像素" : `${zoom}%`}</span><button type="button" aria-label="放大" disabled={!actualPixels && zoom >= 200} onClick={() => { setActualPixels(false); setZoom(value => actualPixels ? 110 : value + 10); }}><Plus size={15}/></button></div>}
         {preview?.kind === "image" && preview.width && <div className="resource-preview-controls"><button type="button" aria-pressed={!actualPixels && zoom === 100} onClick={() => { setActualPixels(false); setZoom(100); }}>适应窗口</button><button type="button" aria-pressed={actualPixels} onClick={() => setActualPixels(true)}>原始像素</button></div>}
-        {canSearch && <div className="resource-preview-search"><input aria-label="搜索文件内容" placeholder="搜索当前内容" value={query} onChange={event => { setQuery(event.target.value); setMatch(0); }}/><span>{searchCount ? `${Math.min(match + 1, searchCount)}/${searchCount}` : "0/0"}</span><button type="button" aria-label="上一处匹配" disabled={!searchCount} onClick={() => setMatch((match + searchCount - 1) % searchCount)}><ChevronLeft size={15}/></button><button type="button" aria-label="下一处匹配" disabled={!searchCount} onClick={() => setMatch((match + 1) % searchCount)}><ChevronRight size={15}/></button></div>}
+        {canSearch && (!html || showSource) && <div className="resource-preview-search"><input aria-label="搜索文件内容" placeholder="搜索当前内容" value={query} onChange={event => { setQuery(event.target.value); setMatch(0); }}/><span>{searchCount ? `${Math.min(match + 1, searchCount)}/${searchCount}` : "0/0"}</span><button type="button" aria-label="上一处匹配" disabled={!searchCount} onClick={() => setMatch((match + searchCount - 1) % searchCount)}><ChevronLeft size={15}/></button><button type="button" aria-label="下一处匹配" disabled={!searchCount} onClick={() => setMatch((match + 1) % searchCount)}><ChevronRight size={15}/></button></div>}
       </div>}
       {visionCopy && <p className="resource-preview-vision-note">这里显示原图。调用识图服务时会按请求限制缩放或压缩，细字可裁成局部图再发送。</p>}
       {visionUnavailable && <p className="resource-preview-vision-note">此格式可预览。当前识图服务接受 PNG 和 JPEG，识别前请转换格式。</p>}
@@ -152,8 +156,9 @@ export function ResourcePreviewPane({ file, source, onMetadataChange }: PreviewP
         {preview.kind === "pdf" && (url ? <iframe title={`${file.name} 的 PDF 预览`} src={url} className="resource-preview-pdf"/> : !error && <p role="status">正在加载 PDF…</p>)}
         {preview.kind === "image" && (url ? <div className="resource-preview-image"><img src={url} alt={file.name} style={{ width: actualPixels ? preview.width ?? undefined : `${zoom}%` }} onError={() => setError("图片无法显示，请下载原文件查看。")}/></div> : !error && <p role="status">正在加载图片…</p>)}
         {preview.kind === "audio" && (url ? <audio controls src={url} onError={() => setError("当前浏览器无法播放此音频，请下载原文件。")}>浏览器不支持此音频播放。</audio> : !error && <p role="status">正在加载音频…</p>)}
-        {preview.kind === "video" && (url ? <video controls src={url} onError={() => setError("当前浏览器无法播放此视频，请下载原文件。")}>浏览器不支持此视频播放。</video> : !error && <p role="status">正在加载视频…</p>)}
-        {preview.kind === "text" && (fullText !== null ? <div className="resource-preview-paper" style={{ fontSize: `${zoom}%` }}><SearchableText text={fullText} query={query} selected={match}/></div> : !error && <p role="status">正在加载正文…</p>)}
+        {preview.kind === "video" && (url ? <video controls playsInline preload="metadata" src={url} onError={() => setError("当前浏览器无法播放此视频，请下载原文件。")}>浏览器不支持此视频播放。</video> : !error && <p role="status">正在加载视频…</p>)}
+        {preview.kind === "text" && html && !showSource && fullText !== null && <OfflinePage html={fullText} title={file.name}/>}
+        {preview.kind === "text" && (!html || showSource || fullText === null) && (fullText !== null ? <div className="resource-preview-paper" style={{ fontSize: `${zoom}%` }}><SearchableText text={fullText} query={query} selected={match}/></div> : !error && <p role="status">正在加载正文…</p>)}
         {(preview.kind === "docx" || preview.kind === "rtf") && presentation && <div className="resource-preview-paper" style={{ fontSize: `${zoom}%` }}><Blocks blocks={presentation.blocks}/></div>}
         {(preview.kind === "xlsx" || preview.kind === "xls") && presentation && <div className="resource-preview-sheet" style={{ fontSize: `${zoom}%` }}><div className="resource-preview-tabs" role="tablist" aria-label="工作表">{presentation.sheets.map((item, index) => <button role="tab" aria-selected={sheet === index} type="button" key={index} onClick={() => { setSheet(index); setMatch(0); }}>{item.name}</button>)}</div>{presentation.sheets[sheet] && <Table rows={presentation.sheets[sheet].rows}/>}</div>}
         {preview.kind === "pptx" && presentation && <div className="resource-preview-slides"><div className="resource-preview-slide-nav"><button type="button" disabled={slide === 0} onClick={() => { setSlide(slide - 1); setMatch(0); }}><ChevronLeft size={15}/>上一页</button><span>{presentation.slides.length ? slide + 1 : 0} / {presentation.slides.length}</span><button type="button" disabled={slide >= presentation.slides.length - 1} onClick={() => { setSlide(slide + 1); setMatch(0); }}>下一页<ChevronRight size={15}/></button></div><div className="resource-preview-slide-layout"><div className="resource-preview-thumbnails" aria-label="幻灯片列表">{presentation.slides.map((item, index) => <button type="button" key={index} aria-current={index === slide ? "page" : undefined} onClick={() => { setSlide(index); setMatch(0); }}><span>第 {item.number} 页</span><span className="resource-preview-thumbnail-content">{item.blocks.filter(block => block.kind === "heading" || block.kind === "paragraph").slice(0, 3).map(block => block.text || block.runs?.map(run => run.text).join("")).join(" · ")}</span></button>)}</div>{presentation.slides[slide] && <div className="resource-preview-paper resource-preview-slide" style={{ fontSize: `${zoom}%` }}><Blocks blocks={presentation.slides[slide].blocks}/></div>}</div><p className="resource-preview-note">显示提取的内容和图片，幻灯片版式可能与原文件不同。</p></div>}
@@ -165,7 +170,7 @@ export function ResourcePreviewPane({ file, source, onMetadataChange }: PreviewP
 
 export default function ResourcePreviewDialog({ file, source, onClose }: PreviewProps & { onClose: () => void }) {
   const identity = source.kind === "resource" ? `resource:${source.id}` : `workspace:${source.workspaceId}:${source.path}`;
-  return <Modal open onClose={onClose} title={file.name} size="xl" className="resource-preview-dialog">
+  return <Modal open layout="viewer" onClose={onClose} title={file.name} size="xl" className="resource-preview-dialog">
     <ResourcePreviewPane key={identity} file={file} source={source}/>
   </Modal>;
 }

@@ -87,6 +87,27 @@ impl WorkspaceProject {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceCategory {
+    #[default]
+    Project,
+    Documents,
+    Learning,
+    Personal,
+}
+
+impl SpaceCategory {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::Documents => "documents",
+            Self::Learning => "learning",
+            Self::Personal => "personal",
+        }
+    }
+}
+
 /// A project container for tasks.
 ///
 /// `root_path` is a convenience context hint only. It never grants filesystem
@@ -99,6 +120,8 @@ pub struct Workspace {
     pub description: String,
     pub root_path: Option<String>,
     pub status: WorkspaceStatus,
+    #[serde(default)]
+    pub category: SpaceCategory,
     #[serde(default)]
     pub project: WorkspaceProject,
     pub created_at: i64,
@@ -121,6 +144,7 @@ impl Workspace {
             description: description.trim().to_string(),
             root_path,
             status: WorkspaceStatus::Active,
+            category: SpaceCategory::default(),
             project: WorkspaceProject::default(),
             created_at: now,
             updated_at: now,

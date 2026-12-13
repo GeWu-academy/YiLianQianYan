@@ -1,4 +1,6 @@
 .message-process { min-width: 0; margin: 0 0 12px; color: var(--text-muted); font-size: .75rem; }
+.message-process > summary:has(strong) { flex-wrap: wrap; }
+.message-process > summary strong { font-size: 12px; font-weight: 600; color: var(--text-primary); }
 .message-process > summary { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; padding: 6px 0; list-style: none; cursor: pointer; }
 .message-process > summary > span:not(:first-child):not(:nth-child(2)):not(.message-process-failure) { font-size: .625rem; color: var(--text-faint); }
 .message-process > summary > .message-process-failure { color:var(--danger-fg);background:var(--danger-soft);padding:2px 6px;border-radius:6px;font-size:11px;font-weight:600; }

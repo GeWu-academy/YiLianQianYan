@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { NAV_ENTRIES } from "./navRegistry";
 
-export function useUiNavigationShortcuts(): void {
+export function useUiNavigationShortcuts(openRoute?: (route: string) => void): void {
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -49,7 +49,7 @@ export function useUiNavigationShortcuts(): void {
           event.key.toLowerCase() === key
         ) {
           event.preventDefault();
-          navigate(entry.to);
+          (openRoute ?? navigate)(entry.to);
           return;
         }
       }
@@ -59,5 +59,5 @@ export function useUiNavigationShortcuts(): void {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [navigate]);
+  }, [navigate, openRoute]);
 }

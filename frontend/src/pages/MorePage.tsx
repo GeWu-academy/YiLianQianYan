@@ -202,9 +202,9 @@ export default function MorePage() {
         </section>}
       </div>
       <Modal open={Boolean(destination)} onClose={() => setDestination(null)}
-        title={destination === "learning" ? "选择学习工作空间" : "选择创作工作空间"} size="md">
-        {loading ? <p role="status">正在读取工作空间…</p> : workspaceError ? (
-          <ErrorState title="无法读取工作空间" description={workspaceError} />
+        title={destination === "learning" ? "选择学习空间" : "选择创作空间"} size="md">
+        {loading ? <p role="status">正在读取空间…</p> : workspaceError ? (
+          <ErrorState title="无法读取空间" description={workspaceError} />
         ) : workspaces.length ? (
           <div className="preview-workspace-picker">
             {workspaces.map(workspace => (
@@ -216,7 +216,7 @@ export default function MorePage() {
             ))}
           </div>
         ) : (
-          <EmptyState title="先创建一个工作空间" action={<Button onClick={() => navigate("/workspaces")}>管理工作空间</Button>} />
+          <EmptyState title="先创建一个空间" action={<Button onClick={() => navigate("/workspaces")}>管理空间</Button>} />
         )}
       </Modal>
       {desktopSettings && <DesktopSettingsDialog onClose={() => setDesktopSettings(false)} />}

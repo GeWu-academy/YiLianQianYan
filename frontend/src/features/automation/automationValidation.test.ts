@@ -9,7 +9,7 @@ describe("automation editor validation", () => {
   it("accepts the normal bounded draft and rejects invalid budgets and workspace states", () => {
     expect(validateAutomationDraft(draft(), workspaces)).toEqual([]);
     for (const maxRuns of [0, 21, 1.5, NaN]) expect(validateAutomationDraft({ ...draft(), maxRuns }, workspaces).some(error => error.includes("1–20"))).toBe(true);
-    expect(validateAutomationDraft(draft(), workspaces.map(item => ({ ...item, status: "archived" as const })))).toContain("请选择一个有效且未归档的工作空间");
+    expect(validateAutomationDraft(draft(), workspaces.map(item => ({ ...item, status: "archived" as const })))).toContain("请选择一个有效且未归档的空间");
   });
   it("validates names, targets, time zones and real calendar dates", () => {
     expect(validateAutomationDraft({ ...draft(), name: "a".repeat(121) }, workspaces)).toContain("任务名称最多 120 个字符");

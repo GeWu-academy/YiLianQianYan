@@ -26,6 +26,7 @@ pub enum ToolLogStatus {
 #[derive(Default, Deserialize)]
 pub struct ToolLogsQuery {
     pub count: Option<usize>,
+    pub q: Option<String>,
     #[serde(default)]
     pub status: ToolLogStatus,
 }
@@ -63,6 +64,8 @@ fn redact_result(text: &str) -> String {
 
 fn query_tool_logs(db: &Database, query: &ToolLogsQuery) -> Result<ToolLogsResponse, String> {
     let conn = db.conn();
+    let search = query.q.as_deref().unwrap_or_default().trim().to_lowercase();
+    let limit = query.count.unwrap_or(200).min(500);
     let only_errors = matches!(query.status, ToolLogStatus::Error);
     let predicate = "(?1 = 0 OR e.execution_status = 'failed' OR e.verification_status = 'failed')";
     let total = conn
@@ -87,7 +90,10 @@ fn query_tool_logs(db: &Database, query: &ToolLogsQuery) -> Result<ToolLogsRespo
         .map_err(|error| error.to_string())?;
     let rows = stmt
         .query_map(
-            params![only_errors, query.count.unwrap_or(200).min(500) as i64],
+            params![
+                only_errors,
+                if search.is_empty() { limit as i64 } else { -1 }
+            ],
             |row| {
                 let raw_args: String = row.get(4)?;
                 let args: Value = serde_json::from_str(&raw_args).map_err(|error| {
@@ -125,10 +131,35 @@ fn query_tool_logs(db: &Database, query: &ToolLogsQuery) -> Result<ToolLogsRespo
             },
         )
         .map_err(|error| error.to_string())?;
-    let entries = rows
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| error.to_string())?;
-    Ok(ToolLogsResponse { entries, total })
+    let mut entries = Vec::new();
+    let mut matches = 0;
+    for row in rows {
+        let item = row.map_err(|error| error.to_string())?;
+        let record = &item.record;
+        let text_match = search.is_empty()
+            || [
+                &record.name,
+                &record.tool_call_id,
+                &record.conversation_id,
+                &item.conversation_title,
+                &record.args.to_string(),
+                record.result.as_deref().unwrap_or(""),
+                record.reason.as_deref().unwrap_or(""),
+                record.verification_reason.as_deref().unwrap_or(""),
+            ]
+            .iter()
+            .any(|text: &&str| text.to_lowercase().contains(&search));
+        if text_match {
+            matches += 1;
+            if entries.len() < limit {
+                entries.push(item);
+            }
+        }
+    }
+    Ok(ToolLogsResponse {
+        entries,
+        total: if search.is_empty() { total } else { matches },
+    })
 }
 
 #[cfg(test)]
@@ -153,6 +184,7 @@ mod tests {
             &db,
             &ToolLogsQuery {
                 status: ToolLogStatus::Error,
+                q: None,
                 count: Some(1),
             },
         )
@@ -160,6 +192,27 @@ mod tests {
         assert_eq!(failures.total, 2);
         assert_eq!(failures.entries.len(), 1);
         assert_eq!(failures.entries[0].record.tool_call_id, "call-verify");
+        let oldest = query_tool_logs(
+            &db,
+            &ToolLogsQuery {
+                status: ToolLogStatus::All,
+                q: Some("call-failed".into()),
+                count: Some(1),
+            },
+        )
+        .unwrap();
+        assert_eq!(oldest.total, 1);
+        assert_eq!(oldest.entries[0].record.tool_call_id, "call-failed");
+        let hidden = query_tool_logs(
+            &db,
+            &ToolLogsQuery {
+                status: ToolLogStatus::All,
+                q: Some("fixture-secret".into()),
+                count: Some(1),
+            },
+        )
+        .unwrap();
+        assert_eq!(hidden.total, 0);
         let serialized = serde_json::to_string(&failures).unwrap();
         assert!(!serialized.contains("fixture-secret"));
         assert!(!serialized.contains("fixture-result-secret"));
@@ -169,6 +222,7 @@ mod tests {
                 &db,
                 &ToolLogsQuery {
                     status: ToolLogStatus::All,
+                    q: None,
                     count: Some(10)
                 }
             )

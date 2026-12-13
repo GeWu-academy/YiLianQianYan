@@ -73,7 +73,7 @@ export default function ConversationOutputsModal({ conversationId, onClose, onRe
     catch (reason) { if (alive.current) setError(reason instanceof Error ? reason.message : "未能发起下载"); }
     finally { if (alive.current) setSaving(false); }
   }
-  return <Modal open onClose={onClose} title="当前对话成果" size="lg">
+  return <Modal open layout="viewer" onClose={onClose} title="当前对话成果" size="lg">
     <div className="conversation-outputs">
       <div className="conversation-outputs-intro"><p>查看已生成图片，或把消息中的代码保存为文件。</p><Button variant="ghost" size="sm" onClick={() => setRevision(value => value + 1)} disabled={loading || saving}><RefreshCw size={14}/> 刷新</Button></div>
       {error && <p className="conversation-outputs-error" role="alert">{error}</p>}

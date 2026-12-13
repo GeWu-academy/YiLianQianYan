@@ -233,7 +233,7 @@ export default function ModelPoolPanel({ modelManager, serviceKind = "chat", ref
       </div>
     </SettingsDialogLayout>}
 
-    <Modal open={manager} onClose={() => { setManager(false); void refresh(); }} title="厂商模型与凭据" size="xl">{modelManager}</Modal>
+    <Modal open={manager} onClose={() => { setManager(false); void refresh(); }} title="厂商模型与凭据" layout="editor" size="xl">{modelManager}</Modal>
 
     {account && <SettingsDialogLayout title={account.id ? "编辑厂商账户" : "添加厂商账户"} onClose={() => { setAccount(null); setError(""); }} error={error} notice=""
       action={<>

@@ -18,9 +18,19 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) mod bridge;
+#[cfg(windows)]
+mod desktop_view;
 mod geometry;
 #[cfg(windows)]
+mod gestures;
+#[cfg(windows)]
 mod notifications;
+#[cfg(windows)]
+pub(crate) mod organizer;
+#[cfg(windows)]
+pub(crate) use organizer::surface_icons;
+#[cfg(windows)]
+mod page_wallpaper;
 #[cfg(windows)]
 mod platform;
 pub(crate) mod preferences;
@@ -28,6 +38,14 @@ pub(crate) mod preferences;
 mod region_geometry;
 #[cfg(windows)]
 mod shell;
+#[cfg(windows)]
+pub(crate) mod shell_menu;
+#[cfg(windows)]
+mod shortcut_drop;
+#[cfg(windows)]
+mod shortcut_drop_bridge;
+#[cfg(all(windows, debug_assertions, feature = "native-browser-fixture"))]
+pub(crate) mod shortcut_drop_fixture;
 #[cfg(windows)]
 pub(crate) mod shortcuts;
 pub(crate) const LABEL: &str = floating::DESKTOP_WIDGET_LABEL;
@@ -40,6 +58,7 @@ struct Host {
     file: PathBuf,
     saved: Saved,
     live: Option<Live>,
+    peeking: bool,
     #[cfg(windows)]
     enabled: bool,
 }
@@ -55,8 +74,11 @@ struct Live {
 }
 
 pub(super) fn trusted(view: &tauri::Webview) -> Result<(), String> {
+    if view.label() == "work-settings" {
+        return crate::desktop_windows::trusted_module(view, "settings");
+    }
     if !matches!(view.label(), "main" | "desktop-widget") {
-        return Err("工作台命令仅对本应用的主窗口和桌面工作台开放".into());
+        return Err("请在本应用的设置或桌面卡片中操作".into());
     }
     crate::browser::trusted_app_origin(view)
 }
@@ -205,20 +227,6 @@ fn remember(
     Ok(())
 }
 
-fn fullscreen(win: &WebviewWindow) -> Result<bool, String> {
-    #[cfg(windows)]
-    {
-        Ok(floating::foreground_fills_monitor(
-            win.hwnd().map_err(strerr)?,
-        ))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = win;
-        Ok(false)
-    }
-}
-
 fn session_locked() -> bool {
     #[cfg(windows)]
     {
@@ -250,11 +258,22 @@ fn save_geometry(app: &AppHandle, win: &WebviewWindow, host: &mut Host) -> Resul
     Ok(())
 }
 
+#[cfg(windows)]
+use shell::set_visible;
+#[cfg(not(windows))]
+async fn set_visible(win: &WebviewWindow, visible: bool) -> Result<(), String> {
+    if visible { win.show() } else { win.hide() }.map_err(strerr)
+}
+
 async fn sync(app: &AppHandle, refresh_system: bool) -> Result<(), String> {
     let controller = app.state::<Controller>();
     let mut host = controller.0.lock().await;
     let Host {
-        live, saved, file, ..
+        live,
+        saved,
+        file,
+        peeking,
+        ..
     } = &mut *host;
     #[cfg(windows)]
     let _ = file;
@@ -276,40 +295,31 @@ async fn sync(app: &AppHandle, refresh_system: bool) -> Result<(), String> {
         false
     };
     #[cfg(windows)]
-    let attached = if let Some(screen) = saved.target(&live.screens) {
+    if let Some(screen) = saved.target(&live.screens) {
         match project(&win, screen, saved, false).await {
-            Ok(rect) => {
-                live.actual = rect;
-                true
-            }
-            Err(e) => {
-                tracing::debug!(%e, "desktop workbench shell unavailable");
-                false
-            }
+            Ok(rect) => live.actual = rect,
+            Err(e) => tracing::debug!(%e, "desktop workbench awaiting Explorer host"),
         }
-    } else {
-        false
-    };
+    }
     #[cfg(not(windows))]
-    let attached = {
-        if changed {
-            if let Some(screen) = saved.target(&live.screens) {
-                live.actual = project(&win, screen, saved, false).await?;
-            }
+    if changed {
+        if let Some(screen) = saved.target(&live.screens) {
+            live.actual = project(&win, screen, saved, false).await?;
         }
-        true
-    };
-    let hidden = !attached || live.session_locked || fullscreen(&win)?;
+    }
+    // Explorer stacks application windows above its desktop child. Switching
+    // applications must not clear the child's own WS_VISIBLE bit.
+    let hidden = *peeking || live.session_locked;
+    #[cfg(windows)]
+    set_visible(&win, !hidden).await?;
     if hidden != live.policy_hidden {
-        if hidden {
-            win.hide()
-        } else {
+        if !hidden {
             #[cfg(not(windows))]
             win.set_always_on_bottom(!live.editing).map_err(strerr)?;
             live.summoned = false;
-            win.show()
         }
-        .map_err(strerr)?;
+        #[cfg(not(windows))]
+        set_visible(&win, !hidden).await?;
         live.policy_hidden = hidden;
     }
     let visible =
@@ -447,10 +457,10 @@ async fn update_open(app: &AppHandle, open: bool, restore: bool) -> Result<(), S
             save_geometry(app, &win, &mut host)?;
             // The editor handles the confirmation for unpublished changes.
             if host.live.as_ref().is_some_and(|live| live.editing) {
-                if !session_locked() && !fullscreen(&win)? {
+                if !session_locked() {
                     #[cfg(not(windows))]
                     win.unminimize().map_err(strerr)?;
-                    win.show().map_err(strerr)?;
+                    set_visible(&win, true).await?;
                     #[cfg(not(windows))]
                     win.set_focus().map_err(strerr)?;
                 }
@@ -465,25 +475,22 @@ async fn update_open(app: &AppHandle, open: bool, restore: bool) -> Result<(), S
     }
     let scope = bridge::scope(app).await?;
     host.bind(file(app, &scope)?, scope)?;
-    if restore
-        && !host
-            .file
-            .with_extension("enabled")
-            .try_exists()
-            .map_err(strerr)?
-    {
+    if restore && !preferences::enabled(&host.file)? {
         return Ok(());
+    }
+    if !restore {
+        host.peeking = false;
     }
     if let Some(win) = app.get_webview_window(LABEL) {
         let locked = session_locked();
-        let hidden = locked || fullscreen(&win)?;
+        let hidden = locked || host.peeking;
         if let Some(live) = &mut host.live {
             live.summoned = !hidden;
             live.policy_hidden = hidden;
             live.session_locked = locked;
         }
         if hidden {
-            win.hide().map_err(strerr)?;
+            set_visible(&win, false).await?;
         } else {
             #[cfg(not(windows))]
             {
@@ -491,7 +498,7 @@ async fn update_open(app: &AppHandle, open: bool, restore: bool) -> Result<(), S
                 win.unminimize().map_err(strerr)?;
                 win.set_focus().map_err(strerr)?;
             }
-            win.show().map_err(strerr)?;
+            set_visible(&win, true).await?;
         }
     } else {
         open_window(app, &mut host).await?;
@@ -526,6 +533,7 @@ async fn open_window(app: &AppHandle, host: &mut Host) -> Result<(), String> {
         use windows::Win32::Foundation::HWND;
         builder
             .parent_raw(HWND(parent as *mut _))
+            .disable_drag_drop_handler()
             .decorations(false)
             .shadow(false)
             .resizable(false)
@@ -539,11 +547,15 @@ async fn open_window(app: &AppHandle, host: &mut Host) -> Result<(), String> {
     );
     let win = builder.build().map_err(strerr)?;
     let setup = async {
+        #[cfg(windows)]
+        if let Err(error) = shortcut_drop_bridge::prepare_webview(&win).await {
+            tracing::warn!(%error, "WebView2 desktop file navigation setting unavailable");
+        }
         let actual = project(&win, screen, &host.saved, true).await?;
         let locked = session_locked();
-        let hidden = locked || fullscreen(&win)?;
+        let hidden = locked || host.peeking;
         if !hidden {
-            win.show().map_err(strerr)?;
+            set_visible(&win, true).await?;
             #[cfg(not(windows))]
             win.set_focus().map_err(strerr)?;
         }
@@ -727,23 +739,33 @@ pub(crate) async fn desktop_workbench_edit(
             win.set_focus().map_err(strerr)?;
         }
     }
-    #[cfg(windows)]
-    if editing {
-        let win = app.get_webview_window(LABEL).ok_or("工作台未打开")?;
-        shell::regions(
-            &win,
-            vec![Region {
-                x: 0.0,
-                y: 0.0,
-                width: 1.0,
-                height: 1.0,
-            }],
-            [1.0, 1.0],
-        )
-        .await?;
-    }
     live.editing = editing;
     live.summoned = false;
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_workbench_peek(
+    view: tauri::Webview,
+    app: AppHandle,
+) -> Result<(), String> {
+    if view.label() != LABEL {
+        return Err("只能从桌面工作台隐藏组件".into());
+    }
+    trusted(&view)?;
+    let controller = app.state::<Controller>();
+    let mut host = controller.0.lock().await;
+    let win = app.get_webview_window(LABEL).ok_or("工作台未打开")?;
+    let live = host.live.as_mut().ok_or("工作台未打开")?;
+    if live.editing {
+        return Err("请先完成布局编辑".into());
+    }
+    set_visible(&win, false).await?;
+    live.visible = false;
+    live.policy_hidden = true;
+    host.peeking = true;
+    let _ = app.emit_to(LABEL, "desktop-workbench:visibility", false);
+    let _ = app.emit_to("main", "desktop-workbench:changed", true);
     Ok(())
 }
 
@@ -778,6 +800,7 @@ async fn destroy(win: &WebviewWindow, host: &Host) -> Result<(), String> {
 }
 
 fn disable(host: &mut Host) -> Result<(), String> {
+    host.peeking = false;
     #[cfg(windows)]
     {
         host.enabled = false;
@@ -804,6 +827,12 @@ pub(crate) async fn desktop_workbench_regions(
     regions: Vec<Region>,
     viewport_width: f64,
     viewport_height: f64,
+    private_page: Option<bool>,
+    menu_open: Option<bool>,
+    wheel_pages: Option<bool>,
+    wheel_icons: Option<bool>,
+    native_icon_drag: Option<bool>,
+    launch_grids: Option<Vec<Region>>,
 ) -> Result<(), String> {
     if view.label() != LABEL {
         return Err("只能从桌面工作台设置卡片区域".into());
@@ -814,11 +843,33 @@ pub(crate) async fn desktop_workbench_regions(
         let controller = app.state::<Controller>();
         let _host = controller.0.lock().await;
         let win = app.get_webview_window(LABEL).ok_or("工作台未打开")?;
-        shell::regions(&win, regions, [viewport_width, viewport_height]).await
+        shell::regions(
+            &win,
+            regions,
+            [viewport_width, viewport_height],
+            private_page,
+            menu_open.unwrap_or(false),
+            wheel_pages.unwrap_or(false),
+            wheel_icons.unwrap_or(false),
+            native_icon_drag.unwrap_or(false),
+            launch_grids.unwrap_or_default(),
+        )
+        .await
     }
     #[cfg(not(windows))]
     {
-        let _ = (app, regions, viewport_width, viewport_height);
+        let _ = (
+            app,
+            regions,
+            viewport_width,
+            viewport_height,
+            private_page,
+            menu_open,
+            wheel_pages,
+            wheel_icons,
+            native_icon_drag,
+            launch_grids,
+        );
         Ok(())
     }
 }

@@ -193,7 +193,9 @@ mod fixture {
         if two_windows || launched_target {
             unsafe {
                 let first = create_window("Software fixture target A")?;
-                let second = if two_windows {
+                let second = if two_windows && std::env::args().any(|arg| arg == "--matching-dpi") {
+                    Some(create_window("Software fixture target B")?)
+                } else if two_windows {
                     let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
                     let result = create_window("Software fixture target B");
                     let _ = SetThreadDpiAwarenessContext(previous);

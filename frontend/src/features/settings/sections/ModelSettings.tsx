@@ -50,7 +50,7 @@ export default function ModelSettings({
   return (
     <QuickModelSetup onSaved={() => setModelRevision(value => value + 1)}>
       {(quick) => (
-        <SettingsDialogLayout title="基础对话配置与用量" size="lg" onClose={onClose} action={action ?? quick.action} secondaryActions={<>
+        <SettingsDialogLayout title="基础对话配置与用量" onClose={onClose} action={action ?? quick.action} secondaryActions={<>
           <Button variant="ghost" disabled={dirty} onClick={() => setShowLegacy(false)}>返回模型配置</Button>{secondaryActions}
         </>}
           error={error || (!action ? quick.error : "")} notice={notice || (!action ? quick.notice : "")}>

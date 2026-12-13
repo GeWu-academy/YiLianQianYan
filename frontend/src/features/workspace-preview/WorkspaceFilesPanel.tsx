@@ -17,11 +17,12 @@ interface Props {
   rootPath?: string | null;
   readOnly?: boolean;
   onEdit: () => void;
-  onShowChanges: () => void;
+  onShowChanges?: () => void;
 }
 
 export default function WorkspaceFilesPanel({ workspaceId, rootPath, readOnly = false, onEdit, onShowChanges }: Props) {
   const navigate = useNavigate();
+  const hasGitTools = Boolean(onShowChanges);
   const [directories, setDirectories] = useState<Record<string, WorkspaceFileEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState<Set<string>>(new Set());
@@ -58,6 +59,7 @@ export default function WorkspaceFilesPanel({ workspaceId, rootPath, readOnly = 
   useEffect(() => {
     if (!rootPath) return;
     void loadDirectory("");
+    if (!hasGitTools) return;
     let active = true;
     void getWorkspaceGit(workspaceId).then(result => {
       if (!active) return;
@@ -65,7 +67,7 @@ export default function WorkspaceFilesPanel({ workspaceId, rootPath, readOnly = 
       else { setGit(null); setGitError(result.error); }
     });
     return () => { active = false; };
-  }, [workspaceId, rootPath, revision, loadDirectory]);
+  }, [workspaceId, rootPath, revision, loadDirectory, hasGitTools]);
 
   useEffect(() => {
     setLearningError("");
@@ -147,7 +149,7 @@ export default function WorkspaceFilesPanel({ workspaceId, rootPath, readOnly = 
       <p className="workspace-file-root" title={rootPath}>{rootPath}</p>
     </aside>
     <section className="workspace-file-preview" aria-label="文件预览">
-      <header className="workspace-preview-toolbar"><div className="workspace-preview-mode"><span>预览</span><button type="button" onClick={onShowChanges}>修改对比</button></div>{binarySelected&&<><span className="workspace-preview-active-file" title={selectedPath}>{selectedPath}</span>{documentMetadata?.path === selectedPath && <span className="workspace-preview-file-meta">{documentMetadata.label}</span>}</>}
+      <header className="workspace-preview-toolbar"><div className="workspace-preview-mode"><span>预览</span>{hasGitTools && <button type="button" onClick={onShowChanges}>修改对比</button>}</div>{binarySelected&&<><span className="workspace-preview-active-file" title={selectedPath}>{selectedPath}</span>{documentMetadata?.path === selectedPath && <span className="workspace-preview-file-meta">{documentMetadata.label}</span>}</>}
         <div className="flex flex-wrap items-center gap-2">
           {canLearn && <Button variant="secondary" size="sm" disabled={learning} loading={learning} onClick={() => void learnFromFile()}><BookOpen size={15} />用于学习</Button>}
           {file && <Button variant="ghost" size="sm" onClick={() => void download()}><Download size={15} />下载文件</Button>}
@@ -160,7 +162,7 @@ export default function WorkspaceFilesPanel({ workspaceId, rootPath, readOnly = 
           {/\.(md|markdown)$/i.test(file.name) ? <article className="workspace-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={markdownLineTailPlugins}>{file.content}</ReactMarkdown></article> : <pre className="workspace-text-preview">{file.content || "（空文件）"}</pre>}
         </>}
       </div>
-      <footer className="workspace-git-summary"><GitBranch size={17} /><span>{gitError ? "Git 状态读取失败" : !git ? "正在读取 Git 状态…" : git.is_repository ? `Git：${git.files.length} 个文件变更${git.branch ? ` · ${git.branch}` : ""}` : "当前目录尚未初始化 Git"}</span><button type="button" onClick={onShowChanges}>查看差异<ChevronRight size={14} /></button>{gitError && <span className="sr-only">{gitError}</span>}</footer>
+      {hasGitTools && <footer className="workspace-git-summary"><GitBranch size={17} /><span>{gitError ? "Git 状态读取失败" : !git ? "正在读取 Git 状态…" : git.is_repository ? `Git：${git.files.length} 个文件变更${git.branch ? ` · ${git.branch}` : ""}` : "当前目录尚未初始化 Git"}</span><button type="button" onClick={onShowChanges}>查看差异<ChevronRight size={14} /></button>{gitError && <span className="sr-only">{gitError}</span>}</footer>}
     </section>
   </div>;
 }

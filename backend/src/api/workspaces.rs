@@ -11,7 +11,9 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 use crate::app::state::AppServer;
-use crate::workspace::{Workspace, WorkspaceFieldError, WorkspaceId, WorkspaceProject};
+use crate::workspace::{
+    SpaceCategory, Workspace, WorkspaceFieldError, WorkspaceId, WorkspaceProject,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct CreateWorkspaceRequest {
@@ -21,6 +23,7 @@ pub struct CreateWorkspaceRequest {
     #[serde(default)]
     pub root_path: Option<String>,
     pub project: Option<WorkspaceProject>,
+    pub category: Option<SpaceCategory>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -29,6 +32,7 @@ pub struct UpdateWorkspaceRequest {
     pub description: Option<String>,
     pub root_path: Option<String>,
     pub project: Option<WorkspaceProject>,
+    pub category: Option<SpaceCategory>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -44,6 +48,7 @@ fn view(workspace: &Workspace, active_tasks: usize) -> serde_json::Value {
         "root_path": workspace.root_path,
         "status": workspace.status.to_string(),
         "project": workspace.project,
+        "category": workspace.category,
         "created_at": workspace.created_at,
         "updated_at": workspace.updated_at,
         "active_tasks": active_tasks,
@@ -106,7 +111,7 @@ pub async fn set_default_workspace(
             .set_default_workspace(&id)
             .map_err(storage_error)?
         {
-            return Err((StatusCode::BAD_REQUEST, "请选择尚未归档的工作空间".into()));
+            return Err((StatusCode::BAD_REQUEST, "请选择尚未归档的空间".into()));
         }
         id.to_string()
     } else {
@@ -131,6 +136,7 @@ pub async fn create_workspace(
         now,
     )
     .map_err(|error| map_field_error(&error))?;
+    workspace.category = body.category.unwrap_or_default();
     workspace.project = body
         .project
         .unwrap_or_default()
@@ -152,7 +158,7 @@ pub async fn get_workspace(
         .db
         .get_workspace(&id)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "工作空间不存在".to_string()))?;
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "空间不存在".to_string()))?;
     let active_tasks = server.db.count_active_tasks(&workspace.id).unwrap_or(0);
     Ok(Json(view(&workspace, active_tasks)))
 }
@@ -167,7 +173,7 @@ pub async fn update_workspace(
         .db
         .get_workspace(&id)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "工作空间不存在".to_string()))?;
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "空间不存在".to_string()))?;
 
     let name = body.name.unwrap_or(existing.name);
     let description = body.description.unwrap_or(existing.description);
@@ -188,13 +194,14 @@ pub async fn update_workspace(
         description: description.trim().to_string(),
         root_path: body.root_path.or(existing.root_path),
         status: existing.status,
+        category: body.category.unwrap_or(existing.category),
         project,
         created_at: existing.created_at,
         updated_at: now,
     };
     server
         .db
-        .update_workspace_with_project(&updated, update_project)
+        .update_workspace_metadata(&updated, update_project, body.category)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let active_tasks = server.db.count_active_tasks(&updated.id).unwrap_or(0);
     Ok(Json(view(&updated, active_tasks)))
@@ -231,11 +238,7 @@ pub async fn restore_workspace(
         .restore_workspace(&id, now)
         .map_err(storage_error)?
     {
-        return Err(archive_required(
-            &server,
-            &id,
-            "只有已归档的工作空间可以恢复",
-        ));
+        return Err(archive_required(&server, &id, "只有已归档的空间可以恢复"));
     }
     Ok(Json(serde_json::json!({ "status": "active" })))
 }
@@ -251,14 +254,14 @@ pub async fn remove_workspace_registration(
         .remove_archived_workspace(&id, now)
         .map_err(storage_error)?
     {
-        return Err(archive_required(&server, &id, "请先归档工作空间，再删除"));
+        return Err(archive_required(&server, &id, "请先归档空间，再删除"));
     }
     Ok(Json(serde_json::json!({ "status": "deleted" })))
 }
 
 fn archive_required(server: &AppServer, id: &WorkspaceId, message: &str) -> (StatusCode, String) {
     match server.db.get_workspace(id) {
-        Ok(None) => (StatusCode::NOT_FOUND, "工作空间不存在".into()),
+        Ok(None) => (StatusCode::NOT_FOUND, "空间不存在".into()),
         Ok(Some(_)) => (StatusCode::CONFLICT, message.into()),
         Err(error) => storage_error(error),
     }

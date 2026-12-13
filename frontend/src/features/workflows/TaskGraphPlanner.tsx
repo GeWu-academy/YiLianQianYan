@@ -34,7 +34,7 @@ export default function TaskGraphPlanner({ workspaceId, initialMode, initialGoal
       if (!result.ok) { setScopeError(result.error); return; }
       const chosen = result.data.find(space => workspaceId ? space.id === workspaceId && space.status === "active" : space.is_default);
       if (chosen) { setScope(chosen.id); setScopeError(""); }
-      else setScopeError("请选择一个可用的工作空间后再规划目标。");
+      else setScopeError("请选择一个可用的空间后再规划目标。");
     });
     return () => { current = false; };
   }, [workspaceId]);
@@ -46,7 +46,7 @@ export default function TaskGraphPlanner({ workspaceId, initialMode, initialGoal
       if (cancel.signal.aborted) return;
       if (!result.ok) setSourceError(result.error.message);
       else if (result.data.draft && result.data.draft.contract.workspace_id !== workspaceId) {
-        setSourceError("此草稿与当前工作空间不匹配。");
+        setSourceError("此草稿与当前空间不匹配。");
       } else setDraft(result.data.draft);
       setSourceLoading(false);
     });
@@ -73,15 +73,15 @@ export default function TaskGraphPlanner({ workspaceId, initialMode, initialGoal
     if (sourceError) return <ErrorState title="无法打开关注提议" description={sourceError} />;
     if (draft) return <PlanReviewPanel draft={draft} onUpdateDraft={setDraft} onBackToEdit={source ? undefined : () => setDraft(null)}
       onConfirmed={confirmed => navigate(taskGraphPath(confirmed.graph_id))} />;
-    if (scopeError) return <ErrorState title="无法读取规划工作空间" description={scopeError} />;
-    if (!scope) return <p role="status">正在读取工作空间…</p>;
+    if (scopeError) return <ErrorState title="无法读取规划空间" description={scopeError} />;
+    if (!scope) return <p role="status">正在读取空间…</p>;
     if (capabilities.error) return <ErrorState title="无法读取规划可用的能力" description={capabilities.error} onRetry={() => void capabilities.refresh()} />;
     if (capabilities.loading) return <p role="status">正在读取规划可用的能力…</p>;
     return <GoalComposer workspaceId={scope} initialGoal={goal} source={source} availableCapabilities={capabilities.items}
       modelUnavailable={modelUnavailable} onDraftCreated={setDraft} onCancel={onClose} />;
   }
 
-  return <Modal open onClose={onClose} title="规划任务画布" size="xl">
+  return <Modal open onClose={onClose} title="规划任务画布" layout="editor">
     <Tabs tabs={[...(source ? [] : [{ id: "standard", label: "快速规划", panelId: false as const }]), { id: "proofloop", label: "可验证规划", panelId: false }]}
       activeId={mode} onChange={id => { setMode(id === "proofloop" ? "proofloop" : "standard"); setDraft(null); }} variant="segment" size="sm" aria-label="规划方式" />
     <div className="mt-4 space-y-3" role="tabpanel" aria-labelledby={`tab-${mode}`}>

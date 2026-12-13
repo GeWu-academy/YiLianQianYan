@@ -281,7 +281,11 @@ fn builtin_descriptor_profile(
                 vec![SideEffectKind::NetworkEgress],
             )
         }
-        "software_sessions" | "software_observe" | "software_control" | "software_wechat_draft" => {
+        "software_sessions"
+        | "software_observe"
+        | "software_control"
+        | "software_wechat_draft"
+        | "software_wechat_send" => {
             let observe = matches!(tool_name, "software_sessions" | "software_observe");
             match descriptor.resources.as_slice() {
                 [ResourceDescriptor::Desktop {
@@ -299,6 +303,11 @@ fn builtin_descriptor_profile(
                     RiskLevel::High,
                     if observe {
                         vec![]
+                    } else if tool_name == "software_wechat_send" {
+                        vec![
+                            SideEffectKind::DesktopMutation,
+                            SideEffectKind::ExternalService,
+                        ]
                     } else {
                         vec![SideEffectKind::DesktopMutation]
                     },

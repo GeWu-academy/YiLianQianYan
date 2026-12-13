@@ -308,6 +308,25 @@ impl Verifier for DefaultVerifier {
             "process" => self.verify_process(args, tool_result),
             "open_url" => self.verify_open_url(tool_result),
             "open_application" => self.verify_gui_launch(tool_result),
+            super::wechat::SEND => {
+                if tool_result.ok
+                    && tool_result
+                        .structured
+                        .as_ref()
+                        .and_then(|proof| super::wechat::verified_send(proof, args))
+                        .is_some()
+                {
+                    VerificationResult::success(
+                        "已核实微信输入框清空并出现新的本人发出消息，未核实对方收件或已读",
+                        None,
+                    )
+                } else {
+                    VerificationResult::failure(
+                        "微信未返回与本次操作匹配的本机发出回执，不得自动重试",
+                        None,
+                    )
+                }
+            }
             "software_sessions"
             | "software_observe"
             | "software_control"

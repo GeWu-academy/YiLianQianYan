@@ -457,7 +457,7 @@ export default function SkillsPage({ embedded = false, initialSkill }: { embedde
         open={editorMode !== null}
         onClose={closeEditor}
         title={editorMode === "edit" ? "编辑技能" : "新增技能"}
-        className="max-w-3xl"
+        layout="editor"
         footer={
           <>
             <Button variant="secondary" onClick={closeEditor} disabled={saving}>

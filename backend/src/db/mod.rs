@@ -655,6 +655,11 @@ impl Database {
         if !column_exists(&conn, "mcp_servers", "env_secret_refs")? {
             conn.execute_batch("ALTER TABLE mcp_servers ADD COLUMN env_secret_refs TEXT")?;
         }
+        if !column_exists(&conn, "workspaces", "category")? {
+            conn.execute_batch(
+                "ALTER TABLE workspaces ADD COLUMN category TEXT NOT NULL DEFAULT 'project'",
+            )?;
+        }
         if !column_exists(&conn, "workspaces", "project_json")? {
             conn.execute_batch(
                 "ALTER TABLE workspaces ADD COLUMN project_json TEXT NOT NULL DEFAULT '{}'",

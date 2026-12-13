@@ -103,7 +103,7 @@ impl SoftwareRuntime {
         self.verify_ai_allowed(target, action).map(|_| ())
     }
 
-    fn verify_ai_allowed(
+    pub(super) fn verify_ai_allowed(
         &self,
         target: &SessionTarget,
         action: &str,
@@ -227,7 +227,13 @@ impl SoftwareRuntime {
             "wechat_draft",
             serde_json::json!([target, group, text, replace]),
             |token| {
-                self.ensure_ai_allowed(&target, "control")?;
+                let window = self.verify_ai_allowed(&target, "control")?;
+                if matches!(window.mode.as_str(), "isolated" | "virtual") {
+                    return Err(SoftwareError::new(
+                        "foreground_required",
+                        "微信草稿需要前台输入，请在桌面位置中切回原窗口。",
+                    ));
+                }
                 Self::check_cancel(token)?;
                 let host = self.host()?;
                 host.write_wechat_draft(&session.window.identity, group, text, replace, token)?;
@@ -262,15 +268,31 @@ impl SoftwareRuntime {
         Ok((excerpt, chars.next().is_some()))
     }
     pub fn observe(&self, target: SessionTarget) -> Result<Observation, SoftwareError> {
+        self.observe_matching(target, None)
+    }
+    pub(crate) fn observe_matching(
+        &self,
+        target: SessionTarget,
+        query: Option<&str>,
+    ) -> Result<Observation, SoftwareError> {
         let _gate = self.gate.lock();
         self.ensure_ai_allowed(&target, "observe")?;
         let (session, registration) = self.session(&target)?;
         let observation_id = uuid::Uuid::new_v4().to_string();
-        let mut controls = self.host()?.observe(
-            &session.window.identity,
-            &observation_id,
-            registration.config.allow_content,
-        )?;
+        let host = self.host()?;
+        let mut controls = match query {
+            Some(text) => host.find_controls(
+                &session.window.identity,
+                &observation_id,
+                registration.config.allow_content,
+                text,
+            )?,
+            None => host.observe(
+                &session.window.identity,
+                &observation_id,
+                registration.config.allow_content,
+            )?,
+        };
         // Native UIA traversal is intentionally bounded and skips sensitive or
         // unavailable providers. A short list is never proof of the full tree.
         let truncated = true;
@@ -390,7 +412,15 @@ impl SoftwareRuntime {
             "control",
             arguments,
             |token| {
-                self.ensure_ai_allowed(&target, "control")?;
+                let window = self.verify_ai_allowed(&target, "control")?;
+                if matches!(window.mode.as_str(), "isolated" | "virtual")
+                    && matches!(action, "focus" | "focus_control")
+                {
+                    return Err(SoftwareError::new(
+                        "foreground_required",
+                        "后台窗口不能请求前台焦点。请使用控件提供的填写、选择或勾选操作。",
+                    ));
+                }
                 let observation = self
                     .observations
                     .lock()
@@ -402,7 +432,13 @@ impl SoftwareRuntime {
                             "Observe the current window before acting",
                         )
                     })?;
-                if observation.id != observation_id || observation.target != target {
+                if observation.id != observation_id
+                    || observation.target != target
+                    || observation
+                        .window_evidence
+                        .as_ref()
+                        .is_some_and(|proof| proof.mode != window.mode)
+                {
                     return Err(SoftwareError::new(
                         "stale_software_observation",
                         "Observation no longer belongs to the current session generation",
@@ -444,6 +480,15 @@ impl SoftwareRuntime {
                     ));
                 }
                 let (session, registration) = self.session(&target)?;
+                if registration.config.adapter == "wechat"
+                    && action == "invoke"
+                    && super::wechat_send::is_send_button(control)
+                {
+                    return Err(SoftwareError::new(
+                        "wechat_send_requires_approval",
+                        "微信消息须用 software_wechat_send 核对收件人和正文后单次发送。",
+                    ));
+                }
                 let host = self.host()?;
                 Self::check_cancel(token)?;
                 self.ensure_ai_allowed(&target, "control")?;

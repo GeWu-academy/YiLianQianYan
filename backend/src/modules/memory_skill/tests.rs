@@ -170,3 +170,53 @@ fn sensitivity_is_checked_before_draft_and_again_before_confirmation() {
     assert!(!root.join("skills/unsafe/SKILL.md").exists());
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_reviewed_method_rises_after_distinct_successes_and_the_switch_restores_the_original_order() {
+    let (root, db, service, source) = setup();
+    let lesson = "核对文档目录，逐项记录验收结果";
+    for name in ["method-a", "method-b"] {
+        let draft = service
+            .create(vec![source.clone()], lesson, true, 4)
+            .unwrap();
+        let reviewed = service.validate(&draft.id, draft.revision, 5).unwrap();
+        service
+            .confirm(&reviewed.id, reviewed.revision, name, true, 6)
+            .unwrap();
+    }
+
+    let initial = service.planning_recommendations(lesson, 2).unwrap();
+    assert_eq!(initial.len(), 2);
+    let previous_first = &initial[0].skill_name;
+    let previous_second = &initial[1].skill_name;
+    for (name, outcome) in [(previous_first, "fail"), (previous_second, "pass")] {
+        for index in 0..5 {
+            let goal = format!("{name}-goal-{index}");
+            db.record_skill_usage_pending(&goal, 1, "draft", name, 1, 10 + index)
+                .unwrap();
+            db.record_skill_usage_outcome(
+                &goal,
+                1,
+                "draft",
+                &format!("{goal}-report"),
+                outcome,
+                20 + index,
+            )
+            .unwrap();
+        }
+    }
+    let adapted = service.planning_recommendations(lesson, 2).unwrap();
+    assert_eq!(&adapted[0].skill_name, previous_second);
+    assert!(adapted[0].score_bp > adapted[1].score_bp);
+    assert_eq!(adapted[0].evidence_report_ids.len(), 3);
+
+    db.set_learning_from_results(false).unwrap();
+    let disabled = service.planning_recommendations(lesson, 2).unwrap();
+    for (actual, original) in disabled.iter().zip(initial.iter()) {
+        assert_eq!(actual.skill_name, original.skill_name);
+        assert_eq!(actual.score_bp, original.score_bp);
+    }
+    drop(service);
+    drop(db);
+    std::fs::remove_dir_all(root).unwrap();
+}

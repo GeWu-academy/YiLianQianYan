@@ -127,7 +127,7 @@ export default function MemoryCandidateReview({ onViewRelationship }: { onViewRe
       </li>)}
     </ol>}
     {offset !== null && <Button variant="secondary" size="sm" loading={loading} onClick={() => void load(offset)}>加载更多</Button>}
-    <Modal open={extracting} title="从对话提取记忆候选" onClose={() => { if (!busy) setExtracting(false); }} footer={<>
+    <Modal layout="editor" open={extracting} title="从对话提取记忆候选" onClose={() => { if (!busy) setExtracting(false); }} footer={<>
       <Button variant="secondary" disabled={busy} onClick={() => setExtracting(false)}>取消</Button>
       <Button loading={busy} disabled={!sourceId} onClick={() => void extract()}>生成候选</Button>
     </>}>
@@ -143,7 +143,7 @@ export default function MemoryCandidateReview({ onViewRelationship }: { onViewRe
         {actionError && <p role="alert" className="text-[var(--danger)]">{actionError}</p>}
       </div>
     </Modal>
-    <Modal open={Boolean(selected && draft)} title="审阅记忆候选" onClose={() => { if (!busy) setSelected(null); }} footer={<>
+    <Modal layout="editor" open={Boolean(selected && draft)} title="审阅记忆候选" onClose={() => { if (!busy) setSelected(null); }} footer={<>
       <Button variant="secondary" disabled={busy} onClick={() => void decide(false)}>忽略候选</Button>
       <Button loading={busy} disabled={selected?.source_removed || (draft?.relationship ? !canSaveMemoryRelationship(draft.relationship) : !draft?.content.trim())} onClick={() => void decide(true)}>确认并保存</Button>
     </>}>
@@ -164,7 +164,7 @@ export default function MemoryCandidateReview({ onViewRelationship }: { onViewRe
         {selected.source_conversation_id && <Link to={`/chat/${encodeURIComponent(selected.source_conversation_id)}`}>打开来源对话 <ArrowUpRight size={13} /></Link>}
         {selected.source_kind === "memory_version" && selected.source_memory_id && !selected.source_removed &&
           <Link to={`/memory?record=${encodeURIComponent(selected.source_memory_id)}`}>查阅来源记忆 · 版本 {selected.source_memory_revision} <ArrowUpRight size={13} /></Link>}
-        {selected.source_task_id && selected.workspace_id && <Link to={`/workspaces/${encodeURIComponent(selected.workspace_id)}?tab=tasks`}>查看来源工作空间任务 <ArrowUpRight size={13} /></Link>}
+        {selected.source_task_id && selected.workspace_id && <Link to={`/workspaces/${encodeURIComponent(selected.workspace_id)}?tab=tasks`}>查看来源空间任务 <ArrowUpRight size={13} /></Link>}
         {selected.source_graph_id && selected.workspace_id && <Link to={`/workspaces/${encodeURIComponent(selected.workspace_id)}?tab=tasks&graph=${encodeURIComponent(selected.source_graph_id)}`}>查看来源任务图与验收 <ArrowUpRight size={13} /></Link>}
         {selected.source_agent && <p className="text-xs text-[var(--text-secondary)]">提议智能体 {selected.source_agent}</p>}
         {draft.relationship ? <>
@@ -178,7 +178,7 @@ export default function MemoryCandidateReview({ onViewRelationship }: { onViewRe
         {selected.source_kind === "memory_version" && !selected.source_removed && <p className="text-xs text-[var(--text-secondary)]">关系绑定来源记忆的这一版，沿用原记忆的适用范围。</p>}
         {!linkedCorrection && selected.source_kind !== "memory_version" && <Select label="适用范围" value={draft.scope} disabled={busy || selected.source_removed} options={[
           ...(selected.source_conversation_id ? [{ value: "conversation", label: "来源对话" }] : []),
-          ...(selected.workspace_id ? [{ value: "workspace", label: "来源工作空间" }] : []),
+          ...(selected.workspace_id ? [{ value: "workspace", label: "来源空间" }] : []),
           { value: "profile", label: "当前档案" },
         ]} onChange={event => setDraft({ ...draft, scope: event.target.value as CandidateScope })} />}
         {actionError && <p role="alert" className="text-[var(--danger)]">{actionError}</p>}

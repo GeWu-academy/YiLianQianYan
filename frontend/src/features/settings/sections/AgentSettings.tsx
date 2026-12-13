@@ -9,7 +9,7 @@ interface AgentSettingsProps {
 
 const ownerLinks = [
   { path: "/agents?agent=default", label: "编辑伙伴名称与角色" },
-  { path: "/workspaces", label: "管理工作空间目录" },
+  { path: "/workspaces", label: "管理空间目录" },
 ];
 
 export default function AgentSettings({ config, onAiRepairChange, linksDisabled }: AgentSettingsProps) {

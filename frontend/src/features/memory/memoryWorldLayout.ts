@@ -88,3 +88,22 @@ export function layoutMemoryWorld(
   }
   return positions;
 }
+
+/** Each column is an actual provenance group. Within it, earlier records are above later records. */
+export function layoutMemoryChronology(nodes: Iterable<import("./memoryGraphModel").GraphNode>) {
+  const bySource=new Map<string,import("./memoryGraphModel").GraphNode[]>();
+  for(const node of nodes){
+    if(!node.sourceGroup || node.kind!=="memory")continue;
+    const group=bySource.get(node.sourceGroup)??[];
+    group.push(node);bySource.set(node.sourceGroup,group);
+  }
+  const groups=[...bySource].map(([id,items])=>({id,items:items.sort((a,b)=>(a.savedAt??0)-(b.savedAt??0)||a.id.localeCompare(b.id))}));
+  groups.sort((a,b)=>(a.items[0].savedAt??0)-(b.items[0].savedAt??0)||a.id.localeCompare(b.id));
+  const positions=new Map<string,{x:number;y:number}>();
+  groups.forEach(({id,items},i)=>{
+    const x=i*292;
+    positions.set(id,{x,y:0});
+    items.forEach((item,rank)=>positions.set(item.id,{x,y:86+rank*122}));
+  });
+  return positions;
+}

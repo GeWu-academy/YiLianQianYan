@@ -25,6 +25,7 @@ export interface SoftwareMonitorAlert {
  explaining: boolean;
 }
 export interface SoftwareMonitorStatus {
+ checked_at?: number | null;
  registration_id: string;
  session_id?: string;
  state: "watching" | "waiting_window" | "waiting_process" | "unavailable";
@@ -43,7 +44,8 @@ export interface SoftwareCapabilityEntry {
 export interface SoftwareCapabilityEvidence {
  registration_id: string; session_id: string | null; generation: number | null; entries: SoftwareCapabilityEntry[];
 }
-export interface SoftwareSnapshot {available: boolean; registrations: SoftwareRegistration[]; sessions: SoftwareSession[]; history: SoftwareOperation[]; monitors?: SoftwareMonitorStatus[]; capability_evidence?: SoftwareCapabilityEvidence[]}
+export interface SoftwareSnapshot {available: boolean; registrations: SoftwareRegistration[]; sessions: SoftwareSession[]; history: SoftwareOperation[]; monitors?: SoftwareMonitorStatus[]; capability_evidence?: SoftwareCapabilityEvidence[]; preview_session_id?:string|null}
+export interface SoftwareDesktops {isolated:boolean; choices:{id:string;host:boolean;selected:boolean}[]; reason?:string|null}
 export class SoftwareApiError extends Error {
  constructor(message: string, public status: number, public code: string) {super(message);}
  get uncertain() {return this.status === 0 || this.status >= 500;}
@@ -102,8 +104,16 @@ export const discoverSoftware = (id: string) => read<{candidates: SoftwareCandid
 export const setSoftwareMonitor = (id: string, enabled: boolean, sessionId?: string) =>
  read<SoftwareMonitorStatus[]>("PUT", registrationPath(id) + "/monitor", {enabled, session_id: sessionId});
 export const attachSoftware = (id: string, identity: SoftwareWindowIdentity, operation_id: string) => sessionResult(read("POST", registrationPath(id) + "/attach", {operation_id, identity}));
-export const launchSoftware = (current: Pick<SoftwareRegistration, "id" | "revision" | "executable">, operation_id: string) =>
- sessionResult(read("POST", registrationPath(current.id) + "/launch", {operation_id, confirmed: true, revision: current.revision, expected_executable: current.executable}));
+export const launchSoftware = (current: Pick<SoftwareRegistration, "id" | "revision" | "executable">, operation_id: string, isolated=false) =>
+ sessionResult(read("POST", registrationPath(current.id) + "/launch", {operation_id, confirmed: true, revision: current.revision, expected_executable: current.executable, ...(isolated ? {isolated:true} : {})}));
+export const getSoftwareDesktops = (session:SoftwareSession) =>
+ read<SoftwareDesktops>("POST",sessionPath(session.id)+"/desktops",{generation:session.generation});
+export const moveSoftwareDesktop = (session:SoftwareSession, desktop_id:string,operation_id:string) =>
+ sessionResult(read("POST",sessionPath(session.id)+"/move-desktop",{generation:session.generation,desktop_id,operation_id}));
+export const visitSoftwareDesktop = (session:SoftwareSession, operation_id:string) =>
+ sessionResult(read("POST",sessionPath(session.id)+"/present",{generation:session.generation,mode:"visit_isolated",confirmed:true,operation_id}));
+export const pinSoftwarePreview = (session:SoftwareSession, enabled:boolean) =>
+ read<{preview_session_id:string|null}>("PUT","/api/software/desktop-preview",{session_id:session.id,generation:session.generation,enabled});
 export const acknowledgeSoftwareLaunch = (id: string, operation_id: string) => read<unknown>("POST", registrationPath(id) + "/acknowledge", {operation_id, confirmed: true});
 export const presentSoftware = (session: SoftwareSession, mode: "embedded" | "independent" | "focus", operation_id: string, viewport?: SoftwareViewport) =>
  sessionResult(read("POST", sessionPath(session.id) + "/present", {generation: session.generation, operation_id, mode, viewport}));

@@ -1,31 +1,35 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Button, Modal } from "../../components/ui";
 import DesktopPetSettings from "./DesktopPetSettings";
 import DesktopThemeSettings from "./DesktopThemeSettings";
 import DesktopWorkbenchSettings from "./DesktopWorkbenchSettings";
+import DesktopOrganizerSettings from "./DesktopOrganizerSettings";
+import DesktopVirtualFolders from "./DesktopVirtualFolders";
 import { screenCaptureAvailable } from "./ScreenCaptureDialog";
 import VTubeStudioSettings from "./VTubeStudioSettings";
 import RainmeterSettings from "./RainmeterSettings";
 
-export default function DesktopSettingsDialog({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<"pet" | "theme" | "layout" | "studio" | "rainmeter">("pet");
-  return <Modal open title="桌面与桌宠" size="md" onClose={onClose}>
-    {screenCaptureAvailable() && <div className="mb-3 flex flex-wrap gap-2">
-      <Button size="sm" variant={tab === "pet" ? "primary" : "secondary"} aria-pressed={tab === "pet"}
-        onClick={() => setTab("pet")}>桌宠设置</Button>
-      <Button size="sm" variant={tab === "theme" ? "primary" : "secondary"} aria-pressed={tab === "theme"}
-        onClick={() => setTab("theme")}>桌面主题</Button>
-      <Button size="sm" variant={tab === "layout" ? "primary" : "secondary"} aria-pressed={tab === "layout"}
-        onClick={() => setTab("layout")}>桌面布局</Button>
-      <Button size="sm" variant={tab === "studio" ? "primary" : "secondary"} aria-pressed={tab === "studio"}
-        onClick={() => setTab("studio")}>VTube Studio</Button>
-      <Button size="sm" variant={tab === "rainmeter" ? "primary" : "secondary"} aria-pressed={tab === "rainmeter"}
-        onClick={() => setTab("rainmeter")}>Rainmeter</Button>
-    </div>}
-    {tab === "pet" && <DesktopPetSettings />}
+import {desktopPanels, type DesktopSettingsTab} from "./desktopPersonalization";
+
+export default function DesktopSettingsDialog({ onClose, initialTab = "widgets", onTabChange }: {
+  onClose: () => void; initialTab?: DesktopSettingsTab; onTabChange?: (tab: DesktopSettingsTab) => void;
+}) {
+  const native = screenCaptureAvailable();
+  const [localTab, setLocalTab] = useState<DesktopSettingsTab>(native ? initialTab : "pet");
+  const tab = native && onTabChange ? initialTab : localTab;
+  return <Modal open layout="editor" title={native ? "Windows 桌面美化" : "桌面与桌宠"} onClose={onClose}>
+    {native && <nav className="desktop-personalization-tabs" aria-label="桌面美化项目">
+      {desktopPanels.map(([id,label]) => <Button key={id} size="sm" variant={tab===id?"primary":"secondary"}
+        aria-pressed={tab===id} onClick={() => (onTabChange ?? setLocalTab)(id)}>{label}</Button>)}
+    </nav>}
+    {tab === "widgets" && <DesktopWorkbenchSettings />}
+    {tab === "icons" && <DesktopOrganizerSettings />}
+    {tab === "folders" && <DesktopVirtualFolders />}
     {tab === "theme" && <DesktopThemeSettings />}
-    {tab === "layout" && <DesktopWorkbenchSettings />}
+    {tab === "pet" && <DesktopPetSettings />}
     {tab === "studio" && <VTubeStudioSettings />}
     {tab === "rainmeter" && <RainmeterSettings />}
+    <Link className="desktop-workbench-link" to="/setup" onClick={onClose}>初始配置与模型</Link>
   </Modal>;
 }

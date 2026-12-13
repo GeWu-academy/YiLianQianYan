@@ -17,7 +17,7 @@ export function DefaultWorkspaceLink() {
     return () => { active = false; };
   }, []);
   if (!workspace) return null;
-  return <Link className={controlClass} to={`/workspaces/${encodeURIComponent(workspace.id)}`} title="打开默认工作空间" aria-label={workspace.name}>
+  return <Link className={controlClass} to={`/workspaces/${encodeURIComponent(workspace.id)}`} title="打开默认空间" aria-label={workspace.name}>
     <FolderOpen size={14} aria-hidden="true" /><span className="chat-header-action-label max-w-32 truncate">{workspace.name}</span>
   </Link>;
 }
@@ -54,13 +54,13 @@ export default function ConversationWorkspaceControl({ conversationId }: { conve
   }
   const boundWorkspace = workspaces.find(item => item.id === workspaceId);
   const defaultWorkspace = workspaces.find(item => item.is_default);
-  const name = boundWorkspace?.name ?? (workspaceId ? "原工作空间已移除" : "工作空间");
+  const name = boundWorkspace?.name ?? (workspaceId ? "原空间已移除" : "空间");
   return <>
-    <button type="button" className={controlClass} title="选择当前对话工作空间" aria-label={name} onClick={() => { setSelected(boundWorkspace?.id ?? ""); setOpen(true); setRefresh(current => current + 1); }}><FolderOpen size={14} aria-hidden="true" /><span className="chat-header-action-label max-w-32 truncate">{name}</span></button>
-    <Modal open={open} onClose={() => { if (!saving) setOpen(false); }} title="对话工作空间" size="md" footer={<><Button variant="secondary" disabled={saving} onClick={() => setOpen(false)}>取消</Button><Button loading={saving} disabled={loading || saving || Boolean(error)} onClick={() => void save()}>保存选择</Button></>}>
+    <button type="button" className={controlClass} title="选择当前对话空间" aria-label={name} onClick={() => { setSelected(boundWorkspace?.id ?? ""); setOpen(true); setRefresh(current => current + 1); }}><FolderOpen size={14} aria-hidden="true" /><span className="chat-header-action-label max-w-32 truncate">{name}</span></button>
+    <Modal open={open} onClose={() => { if (!saving) setOpen(false); }} title="对话空间" size="md" footer={<><Button variant="secondary" disabled={saving} onClick={() => setOpen(false)}>取消</Button><Button loading={saving} disabled={loading || saving || Boolean(error)} onClick={() => void save()}>保存选择</Button></>}>
       <div className="space-y-4">
         {error && <div role="alert" className="text-sm text-[var(--danger)]">{error}<Button size="sm" variant="ghost" onClick={() => setRefresh(current => current + 1)}>重新读取</Button></div>}
-        {loading ? <p role="status">正在读取工作空间…</p> : <Select label="当前对话的工作空间" value={selected} onChange={event => setSelected(event.target.value)} options={[{value:"",label: defaultWorkspace ? `使用默认空间 · ${defaultWorkspace.name}` : "使用默认工作空间"}, ...workspaces.map(item => ({value:item.id,label:`${item.name}${item.status === "archived" ? "（已归档）" : ""}`,disabled:item.status === "archived"}))]} />}
+        {loading ? <p role="status">正在读取空间…</p> : <Select label="当前对话的空间" value={selected} onChange={event => setSelected(event.target.value)} options={[{value:"",label: defaultWorkspace ? `使用默认空间 · ${defaultWorkspace.name}` : "使用默认空间"}, ...workspaces.map(item => ({value:item.id,label:`${item.name}${item.status === "archived" ? "（已归档）" : ""}`,disabled:item.status === "archived"}))]} />}
         <p className="text-xs leading-relaxed text-[var(--text-secondary)]">用于后续对话上下文和项目记忆范围，保存后从下一轮生效。</p>
       </div>
     </Modal>

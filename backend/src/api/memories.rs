@@ -245,6 +245,37 @@ pub async fn activity_handler(
     ))
 }
 
+#[derive(serde::Deserialize)]
+pub struct ActivityEdit {
+    expected_revision: i64,
+    content: String,
+}
+
+pub async fn activity_history_handler(
+    State(server): State<Arc<AppServer>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, StorageApiError> {
+    let versions = server
+        .db
+        .activity_revisions(&id)
+        .map_err(governance_error)?;
+    if versions.is_empty() {
+        return Err(not_found_error("底层记忆"));
+    }
+    Ok(Json(serde_json::json!({"versions":versions})))
+}
+pub async fn edit_activity_handler(
+    State(server): State<Arc<AppServer>>,
+    Path(id): Path<String>,
+    Json(edit): Json<ActivityEdit>,
+) -> Result<Json<serde_json::Value>, StorageApiError> {
+    let revision = server
+        .db
+        .revise_activity(&id, edit.expected_revision, &edit.content)
+        .map_err(governance_error)?;
+    Ok(Json(serde_json::json!({"revision":revision})))
+}
+
 pub async fn remove_activity_handler(
     State(server): State<Arc<AppServer>>,
     Path(id): Path<String>,
@@ -692,15 +723,8 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(rejected.0, StatusCode::CONFLICT);
-        assert_eq!(
-            server
-                .db
-                .find_memory(&chunk.memory_id)
-                .unwrap()
-                .unwrap()
-                .content,
-            "canonical original document"
-        );
+        assert!(server.db.find_memory(&chunk.memory_id).unwrap().is_none());
+        assert_eq!(chunk.content, "canonical original document");
         assert_eq!(
             server
                 .db

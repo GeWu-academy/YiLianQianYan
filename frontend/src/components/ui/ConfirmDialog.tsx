@@ -100,7 +100,7 @@ export default function ConfirmDialog({
       onClose={onCancel}
       closeDisabled={effectiveLoading}
       title={title}
-      size="sm"
+      layout="compact"
       variant={tone === "danger" ? "danger" : "default"}
       footer={footer}
     >

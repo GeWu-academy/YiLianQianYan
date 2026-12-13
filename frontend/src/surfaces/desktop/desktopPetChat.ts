@@ -1,14 +1,15 @@
 import { useEffect } from "react";
 import { chatRuntime } from "../../features/execution/chatRuntime";
 import type { ConversationActivity } from "../../features/execution/conversationRuntime";
-import { useNavigate } from "react-router-dom";
+import { currentDesktopWindowModule, openDesktopWindow } from "./desktopWindows";
+import { showToast } from "../../components/ui/CyreneToast";
 import { subscribeToEvents, type ProductEvent } from "../../api/events";
 import { managementRequest } from "../../api/productManagement";
 
 const CHANNEL = "yilian-desktop-pet-chat";
 type TaskNotice = { label: string };
 type ChatMessage = ConversationActivity | "sync" | "sync-request" |
-  { kind: "attach" | "detach"; id: string } |
+  { kind: "attach" | "detach"; id: string } | { kind: "work-activity"; activity: ConversationActivity } |
   { kind: "task"; notice: TaskNotice } | {kind:"pressure"; lowMemory:boolean};
 
 function taskNotice(event: ProductEvent): TaskNotice | undefined {
@@ -24,23 +25,40 @@ function taskNotice(event: ProductEvent): TaskNotice | undefined {
 }
 
 export function useDesktopPetChatBridge(mainSurface: boolean) {
-  const navigate = useNavigate();
+  const chatWindow = currentDesktopWindowModule() === "chat";
+  useEffect(() => {
+    if (!chatWindow) return;
+    const channel = new BroadcastChannel(CHANNEL);
+    const publish = (activity: ConversationActivity) => channel.postMessage({kind:"work-activity",activity} satisfies ChatMessage);
+    const stop = chatRuntime.subscribeActivity(publish);
+    const leave = () => publish("idle");
+    channel.onmessage = event => {if (event.data === "sync" || event.data === "sync-request") publish(chatRuntime.currentActivity());};
+    window.addEventListener("pagehide", leave);
+    publish(chatRuntime.currentActivity());
+    return () => {window.removeEventListener("pagehide", leave);stop();leave();channel.close();};
+  }, [chatWindow]);
   useEffect(() => {
     if (!mainSurface || !window.__TAURI_INTERNALS__) return;
     let active = true;
     let unlisten: (() => void) | undefined;
     void import("@tauri-apps/api/event")
       .then(({ listen }) => listen("desktop-pet:open-chat", () => {
-        if (active && !/^\/chat(?:\/|$)/.test(window.location.pathname)) navigate("/chat");
+        if (active) void openDesktopWindow("/chat").catch(error => showToast("无法打开对话：" + String(error),"error"));
       }))
       .then(dispose => { if (active) unlisten = dispose; else dispose(); })
       .catch(() => undefined);
     return () => { active = false; unlisten?.(); };
-  }, [mainSurface, navigate]);
+  }, [mainSurface]);
   useEffect(() => {
     if (!mainSurface || !window.__TAURI_INTERNALS__) return;
     const channel = new BroadcastChannel(CHANNEL);
-    const unsubscribe = chatRuntime.subscribeActivity(activity => channel.postMessage(activity));
+    let workActivity: ConversationActivity = "idle";
+    const inProgress = (value: ConversationActivity) => ["thinking","speaking","waiting"].includes(value);
+    const publish = (activity: ConversationActivity) => {
+      const current = [activity, chatRuntime.currentActivity(), workActivity].find(inProgress);
+      channel.postMessage(current ?? activity);
+    };
+    const unsubscribe = chatRuntime.subscribeActivity(publish);
     const subscribers = new Set<string>();
     let events: AbortController | undefined;
     let active = true;
@@ -53,6 +71,11 @@ export function useDesktopPetChatBridge(mainSurface: boolean) {
       .then(dispose => { if (active) unlisten = dispose; else dispose(); })
       .catch(() => undefined);
     channel.onmessage = ({ data }: MessageEvent<ChatMessage>) => {
+      if (typeof data === "object" && data.kind === "work-activity") {
+        workActivity = data.activity;
+        publish(workActivity);
+        return;
+      }
       if (typeof data === "object" && data.kind === "attach") {
         subscribers.add(data.id);
         events ??= subscribeToEvents(event => {
@@ -76,9 +99,7 @@ export function useDesktopPetChatBridge(mainSurface: boolean) {
       }
       if (data !== "sync") return;
       const activity = chatRuntime.currentActivity();
-      if (activity === "thinking" || activity === "speaking" || activity === "waiting") {
-        channel.postMessage(activity);
-      }
+      if (inProgress(activity) || inProgress(workActivity)) publish(activity);
     };
     channel.postMessage("sync-request");
     return () => { active = false; unlisten?.(); unsubscribe(); stopEvents(); channel.close(); };

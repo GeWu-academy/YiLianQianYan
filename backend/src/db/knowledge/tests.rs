@@ -113,7 +113,8 @@ fn knowledge_import_is_complete_searchable_idempotent_and_deletes_only_its_chunk
         })
         .unwrap()
         .len(),
-        chunks.len()
+        0,
+        "imported documents belong exclusively to the document library"
     );
     let other = db
         .create_memory(&crate::db::CreateMemoryRequest {
@@ -267,10 +268,7 @@ fn trailing_whitespace_remains_in_canonical_text_and_real_chunk_content() {
     );
     for (index, chunk) in chunks.iter().enumerate() {
         assert_eq!(chunk.chunk_index, index as i64);
-        assert_eq!(
-            db.find_memory(&chunk.memory_id).unwrap().unwrap().content,
-            chunk.content
-        );
+        assert!(db.find_memory(&chunk.memory_id).unwrap().is_none());
     }
     drop(db);
     std::fs::remove_file(path).unwrap();
@@ -368,5 +366,152 @@ fn imported_chunks_do_not_crowd_out_personal_chat_memory_candidates() {
     assert_eq!(result[0].memory.id, personal.id);
     assert!(!db.knowledge_context("ORCHID", 6).unwrap().is_empty());
     drop(db);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn independent_documents_filter_dense_and_sparse_hits_before_ranking() {
+    let db = Database::new(std::path::Path::new(":memory:")).unwrap();
+    let collection = db.ensure_knowledge_collection("外部资料").unwrap();
+    let (a, _) = db
+        .import_knowledge_in_collection(
+            "a",
+            "a.txt",
+            "text/plain",
+            "a",
+            4,
+            "青海 湖泊",
+            Some(&KnowledgeImportLocation {
+                collection_id: collection.id.clone(),
+                relative_path: "文献/a.txt".into(),
+            }),
+        )
+        .unwrap();
+    let (b, _) = db
+        .import_knowledge("b", "b.txt", "text/plain", "b", 4, "天空 航线")
+        .unwrap();
+    let ca = db.knowledge_chunks(Some(&a.id), None).unwrap().remove(0);
+    let cb = db.knowledge_chunks(Some(&b.id), None).unwrap().remove(0);
+    db.store_document_embedding(&ca.memory_id, "provider-v1", &[0., 1.])
+        .unwrap();
+    db.store_document_embedding(&cb.memory_id, "provider-v1", &[1., 0.])
+        .unwrap();
+    assert_eq!(
+        db.semantic_knowledge_hits("provider-v1", &[1., 0.], None, "library", 1)
+            .unwrap()[0]
+            .document_id,
+        b.id
+    );
+    assert_eq!(
+        db.semantic_knowledge_hits("provider-v1", &[1., 0.], Some(&collection.id), "library", 1)
+            .unwrap()[0]
+            .document_id,
+        a.id
+    );
+    assert!(db
+        .semantic_knowledge_hits("provider-v2", &[1., 0.], None, "library", 2)
+        .unwrap()
+        .is_empty());
+    assert!(db
+        .semantic_knowledge_hits("provider-v1", &[1., 0., 0.], None, "library", 2)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        db.missing_document_embeddings("provider-v2", 2, None, 5)
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(db
+        .missing_document_embeddings("provider-v1", 2, None, 5)
+        .unwrap()
+        .is_empty());
+    db.set_knowledge_visibility(&b.id, "task").unwrap();
+    assert_eq!(
+        db.semantic_knowledge_hits("provider-v1", &[1., 0.], None, "chat", 1)
+            .unwrap()[0]
+            .document_id,
+        a.id
+    );
+    assert!(db
+        .bound_knowledge_chunk(&cb.memory_id, "chat")
+        .unwrap()
+        .is_none());
+    assert!(db
+        .bound_knowledge_chunk(&cb.memory_id, "task")
+        .unwrap()
+        .is_some());
+    assert!(db.knowledge_context("航线", 3).unwrap().is_empty());
+    assert_eq!(
+        db.search_knowledge_vectors("湖泊 青海", Some(&collection.id))
+            .unwrap()[0]
+            .document_id,
+        a.id
+    );
+    db.delete_knowledge_document(&b.id).unwrap();
+    assert_eq!(
+        db.semantic_knowledge_hits("provider-v1", &[1., 0.], None, "library", 2)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn v23_ledger_and_legacy_document_survive_upgrade_and_reopen() {
+    let path = std::env::temp_dir().join(format!("legacy-knowledge-{}.db", uuid::Uuid::new_v4()));
+    let db = Database::new(&path).unwrap();
+    {
+        let conn = db.conn();
+        // Model the original import schema, including an independent user note.
+        conn.execute_batch("DROP TRIGGER memory_activity_baseline;
+            DROP TRIGGER memory_activity_remove_history;
+            DROP TABLE memory_activity_revisions;
+            INSERT INTO memory_activity(id,kind,recorded_at,content) VALUES('old-message','chat_message',1000,'原始摘录');
+            DROP TABLE knowledge_dense_embeddings;DROP TABLE knowledge_vector_terms;
+            DROP TRIGGER delete_knowledge_chunks;DROP TABLE knowledge_document_chunks;
+            ALTER TABLE knowledge_documents DROP COLUMN visibility;
+            CREATE TABLE knowledge_document_chunks(document_id TEXT NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,chunk_index INTEGER NOT NULL,PRIMARY KEY(document_id,chunk_index));
+            CREATE TRIGGER knowledge_memory_deleted AFTER DELETE ON memories BEGIN DELETE FROM knowledge_document_chunks WHERE memory_id=OLD.id; END;
+            INSERT INTO knowledge_documents VALUES('d','r','旧资料','text/plain','legacy',2,2,'证据',1000);
+            INSERT INTO memories(id,content,category,source,created_at,updated_at) VALUES('chunk','证据','knowledge','document',1000,1000),('personal','个人知识','knowledge','manual',1000,1000);
+            INSERT INTO knowledge_document_chunks VALUES('d','chunk',0);
+            DELETE FROM schema_migrations WHERE version IN (1186,1187);
+            INSERT OR IGNORE INTO schema_migrations(version,name,owner,digest,applied_at) VALUES(1152,'1152_desktop_organizer','v1_task_world',NULL,1),(1153,'1153_desktop_folder_target_kinds','v1_task_world',NULL,1);").unwrap();
+    }
+    drop(db);
+    for _ in 0..2 {
+        let db = Database::new(&path).unwrap();
+        let versions = db.activity_revisions("old-message").unwrap();
+        assert_eq!(versions.len(), 1);
+        assert_eq!(
+            (
+                versions[0].revision,
+                versions[0].recorded_at,
+                versions[0].content.as_str()
+            ),
+            (1, 1000, "原始摘录")
+        );
+        assert!(db.find_memory("chunk").unwrap().is_none());
+        assert!(db.find_memory("personal").unwrap().is_some());
+        assert_eq!(
+            db.knowledge_chunks(Some("d"), None).unwrap()[0].memory_id,
+            "chunk"
+        );
+        assert_eq!(
+            db.search_knowledge_vectors("证据", None).unwrap()[0].document_id,
+            "d"
+        );
+        assert_eq!(
+            db.conn()
+                .query_row(
+                    "SELECT count(*) FROM schema_migrations WHERE version IN (1152,1153,1186,1187)",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            4
+        );
+    }
     std::fs::remove_file(path).unwrap();
 }

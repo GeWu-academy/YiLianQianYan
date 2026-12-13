@@ -1,62 +1,129 @@
-import { useState } from "react";
-import { Button, Input, Modal } from "../../components/ui";
+import { useId, useState } from "react";
+import { Button, ConfirmDialog, Input, Modal } from "../../components/ui";
 import type { Card, CardKind, DesktopPage, Group, Monitor, Snapshot } from "./desktopWorkbenchApi";
-import { choices, firstVacancy, MAX_CARD_WIDTH, placementError, widgets } from "./workbenchGrid";
+import { choices, firstScreenVacancy, MAX_CARDS_PER_PAGE, MAX_CARD_WIDTH, placementError, widgets, type PlacementAnchor } from "./workbenchGrid";
+import { planPageTransfer } from "./workbenchDraft";
+import ShortcutArtwork from "./ShortcutArtwork";
+
+export function ApprovalList({snapshot, disabled, onClose, onOpen, error}: {
+  snapshot: Snapshot;
+  disabled: boolean;
+  onClose: () => void;
+  onOpen: (id: string) => void;
+  error: string;
+}) {
+  return <Modal open layout="viewer" title="待确认任务" onClose={onClose}>
+    <div className="dw-library-list">
+      {snapshot.catalog.approvals.length === 0 && <p>当前没有待确认任务</p>}
+      {snapshot.catalog.approvals.map(item =>
+        <button key={item.id} disabled={disabled} onClick={() => onOpen(item.id)}>
+          <strong>{item.title}</strong><span>打开审批详情</span>
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  </Modal>;
+}
+
+export function DiscardLayoutDialog({ close, onCancel, onDiscard }: {
+  close: boolean;
+  onCancel: () => void;
+  onDiscard: (close: boolean) => Promise<void>;
+}) {
+  return <ConfirmDialog open title="放弃未保存的布局？" description="本次调整仍在草稿中。"
+    confirmLabel={close ? "放弃并关闭" : "放弃修改"} cancelLabel="继续编辑"
+    onCancel={onCancel} onConfirm={() => onDiscard(close)}/>;
+}
 
 interface CardProps {
   page: DesktopPage;
+  pages: DesktopPage[];
   existing?: Card;
+  initialKind?: CardKind;
+  at?: PlacementAnchor;
+  pending?: boolean;
+  saveError?: string;
   snapshot: Snapshot;
   columns: number;
-  onSave: (card: Card) => void;
+  onSave: (card: Card, destinationId: string) => void;
   onRemove: (id: string) => void;
   onClose: () => void;
 }
 
-export function WorkbenchCardDialog({ page, existing, snapshot, columns, onSave, onRemove, onClose }: CardProps) {
-  const [kind, setKind] = useState<CardKind>(existing?.kind ?? "workspace");
-  const [resource, setResource] = useState(existing?.resource_id ?? "");
+function singleBinding(kind: CardKind, snapshot: Snapshot) {
+  if (kind !== "workspace" && kind !== "conversation") return "";
+  const pool = choices(kind, snapshot);
+  return pool.length === 1 && pool[0].status !== "archived" ? pool[0].id : "";
+}
+
+export function WorkbenchCardDialog({ page, pages, existing, initialKind, at, pending, saveError, snapshot, columns, onSave, onRemove, onClose }: CardProps) {
+  const defaultKind = existing?.kind ?? initialKind ?? (snapshot.catalog.workspaces.length ? "workspace" : "clock");
+  const form = useId();
+  const [kind, setKind] = useState<CardKind>(defaultKind);
+  const [resource, setResource] = useState(() => existing?.resource_id ?? singleBinding(defaultKind, snapshot));
+  const [query, setQuery] = useState("");
   const [group, setGroup] = useState(existing?.group_id ?? "");
+  const [destinationId, setDestinationId] = useState(page.id);
   const [cover, setCover] = useState(existing?.cover_id ?? "");
-  const [width, setWidth] = useState(existing?.w ?? Math.min(columns, widgets.workspace.w));
-  const [height, setHeight] = useState(existing?.h ?? widgets.workspace.h);
+  const [width, setWidth] = useState(existing?.w ?? Math.min(columns, widgets[defaultKind].w));
+  const [height, setHeight] = useState(existing?.h ?? widgets[defaultKind].h);
+  const [folderName, setFolderName] = useState(existing?.new_folder_name ?? "");
   const [error, setError] = useState("");
   const options = choices(kind, snapshot);
+  const term = query.trim().toLocaleLowerCase();
+  const matches = term ? options.filter(option => option.title.toLocaleLowerCase().includes(term)) : options;
+  const selection = options.find(option => option.id === resource);
+  const showSearch = options.length > 6;
+  const pairHeading = existing && pages.length > 1 && !initialKind;
+  const needsBinding = ["workspace", "conversation", "application", "game", "folder"].includes(kind)
+    && !resource && !(kind === "folder" && folderName.trim());
   const oldMissing = resource && !options.some((item) => item.id === resource);
+  const moving = destinationId !== page.id;
   const widthLimit = Math.min(columns, MAX_CARD_WIDTH);
   const widths = Array.from({ length: widthLimit }, (_, index) => index + 1);
   if (width > widthLimit) widths.push(width);
   function submit() {
+    if (pending || needsBinding) return;
+    const destination = pages.find(item => item.id === destinationId);
+    if (!destination) { setError("找不到这一页，请重新选择。"); return; }
+    if ((!existing || moving) && destination.cards.length >= MAX_CARDS_PER_PAGE) {
+      setError("这一页已经放满了，请换一页。");
+      return;
+    }
     const card: Card = {
+      ...existing,
       id: existing?.id ?? crypto.randomUUID(),
       kind,
       resource_id: resource || null,
-      group_id: group || null,
-      ...(kind === "game" && cover ? { cover_id: cover } : {}),
+      group_id: moving ? null : group || null,
+      cover_id: (kind === "game" || kind === "folder") && cover ? cover : null,
+      new_folder_name: kind === "folder" && !resource && folderName.trim() ? folderName.trim() : undefined,
       x: existing?.x ?? 0,
       y: existing?.y ?? 0,
       w: width,
       h: height,
     };
-    const position = !existing || group !== (existing.group_id ?? "")
-      ? firstVacancy(page, card, columns)
+    const position = moving
+      ? planPageTransfer(destination, card, columns)
+      : !existing || group !== (existing.group_id ?? "")
+      ? firstScreenVacancy(page, card, columns, group ? undefined : at)
       : { x: card.x, y: card.y };
     if (!position) {
-      setError("本组没有足够的连续空位");
+      setError(moving ? "这一页没有足够的空位，请换一页。" : "这里没有足够的空位。");
       return;
     }
-    const issue = placementError(page, card, position);
+    const issue = placementError(destination, card, position);
     if (issue) {
       setError(issue);
       return;
     }
-    onSave({ ...card, ...position });
+    onSave({ ...card, ...position }, destination.id);
   }
   return (
-    <Modal
+    <Modal layout="editor"
       open
-      title={existing ? "卡片设置" : "添加卡片"}
-      onClose={onClose}
+      title={existing ? "卡片设置" : initialKind ? `添加${widgets[initialKind].name}到「${page.name}」` : "添加卡片"}
+      onClose={pending ? ()=>{} : onClose}
       footer={
         <>
           {existing && (
@@ -64,17 +131,23 @@ export function WorkbenchCardDialog({ page, existing, snapshot, columns, onSave,
               移除卡片
             </Button>
           )}
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose} disabled={pending}>
             取消
           </Button>
-          <Button onClick={submit} disabled={!existing && ["workspace", "conversation", "application", "game"].includes(kind) && !resource}>
-            {existing ? "确定" : "添加"}
+          <Button type="submit" form={form} disabled={pending || needsBinding}>
+            {moving ? "移过去" : existing ? "确定" : "添加"}
           </Button>
         </>
       }
     >
-      <div className="dw-fields">
-        <label>
+      <form id={form} className="dw-fields dw-card-form" onSubmit={event => {event.preventDefault();submit();}} onChange={()=>setError("")}>
+        {existing && pages.length > 1 && <label className={pairHeading ? "dw-paired-field" : undefined}>
+          放到哪一页
+          <select value={destinationId} onChange={event=>{setDestinationId(event.target.value);setError("");}}>
+            {pages.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>}
+        {!initialKind && <label className={pairHeading ? "dw-paired-field" : undefined}>
           组件类型
           <select
             value={kind}
@@ -82,7 +155,10 @@ export function WorkbenchCardDialog({ page, existing, snapshot, columns, onSave,
             onChange={(e) => {
               const next = e.target.value as CardKind;
               setKind(next);
-              setResource("");
+              setResource(singleBinding(next, snapshot));
+              setQuery("");
+              setCover("");
+              setFolderName("");
               setWidth(Math.min(columns, widgets[next].w));
               setHeight(widgets[next].h);
               setError("");
@@ -94,14 +170,22 @@ export function WorkbenchCardDialog({ page, existing, snapshot, columns, onSave,
               </option>
             ))}
           </select>
-        </label>
-        {kind !== "clock" && (
-          <label>
-            {kind === "approval" ? "审批范围" : "绑定对象"}
-            <select value={resource} onChange={(e) => setResource(e.target.value)}>
-              <option value="">{kind === "approval" ? "全部待确认任务" : "请选择"}</option>
-              {oldMissing && <option value={resource}>原对象不可用</option>}
-              {options.map((item) => (
+        </label>}
+        {showSearch && <div className="dw-paired-field"><Input label={kind === "game" || kind === "application" ? "搜索快捷方式" : `搜索${widgets[kind].name}`} value={query}
+          placeholder="输入名称筛选" autoComplete="off" onChange={event=>setQuery(event.target.value)}
+          onKeyDown={event=>{
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (matches.length === 1) { setResource(matches[0].id); setQuery(""); }
+          }}/></div>}
+        {kind !== "clock" && kind !== "grid" && (
+          <label className={showSearch ? "dw-paired-field" : undefined}>
+            {initialKind === "workspace" ? "选择空间" : initialKind === "conversation" ? "选择对话" : initialKind === "folder" ? "选用已有收纳格" : kind === "approval" ? "审批范围" : "绑定对象"}
+            <select value={resource} onChange={(e) => {setResource(e.target.value);setQuery("");}}>
+              <option value="">{kind === "approval" ? "全部待确认任务" : kind === "folder" ? "新建收纳格" : "请选择"}</option>
+              {oldMissing && <option value={resource}>{kind === "folder" && folderName ? folderName : "原对象不可用"}</option>}
+              {selection && !matches.includes(selection) && <option value={selection.id}>已选 · {selection.title}</option>}
+              {matches.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.title}
                   {item.status === "archived" ? "（已归档）" : ""}
@@ -110,14 +194,28 @@ export function WorkbenchCardDialog({ page, existing, snapshot, columns, onSave,
             </select>
           </label>
         )}
-        {kind === "game" && <label>
-          游戏封面<select value={cover} onChange={event => setCover(event.target.value)}>
-            <option value="">使用快捷方式图标</option>
+        {term && !matches.length && <p className="dw-hint" role="status">没有匹配的内容，请换个名称。</p>}
+        {!options.length && (kind === "workspace" || kind === "conversation") && <p className="dw-hint">
+          {kind === "workspace" ? "在主窗口创建空间后，就可以把它放到这一页。" : "在主窗口开始一段对话后，就可以从这一页继续聊天。"}
+        </p>}
+        {(kind === "game" || kind === "folder") && <label>
+          {kind === "game" ? "游戏封面" : "格子封面"}<select value={cover} onChange={event => setCover(event.target.value)}>
+            <option value="">{kind === "folder" ? "使用文件夹图标" : "自动读取 Steam 封面，找不到时显示图标"}</option>
             {cover && !snapshot.catalog.covers.some(item => item.id === cover) && <option value={cover}>原封面不可用</option>}
             {snapshot.catalog.covers.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
         </label>}
-        <label>
+        {kind === "game" && (resource || cover) && <div className="dw-poster-preview">
+          <span><ShortcutArtwork card={{id:"preview",kind,resource_id:resource,cover_id:cover,x:0,y:0,w:1,h:2}} snapshot={snapshot}/></span>
+          <div><strong>{selection?.title ?? "游戏封面"}</strong>
+            <p className="dw-hint">竖版封面推荐使用 1 × 2 格</p>
+            {(width !== 1 || height !== 2) && <Button size="sm" variant="secondary" onClick={()=>{setWidth(1);setHeight(2);}}>改为 1 × 2</Button>}
+          </div>
+        </div>}
+        {kind === "folder" && !resource && <Input label="新格子名称" value={folderName}
+          placeholder="例如，常用工具" maxLength={100} disabled={pending} onChange={event=>setFolderName(event.target.value)}/>}
+        <details className="dw-page-options"><summary>大小和分组</summary>
+        {!moving && <label>
           所属分组
           <select value={group} onChange={(e) => setGroup(e.target.value)}>
             <option value="">页面根目录</option>
@@ -127,7 +225,7 @@ export function WorkbenchCardDialog({ page, existing, snapshot, columns, onSave,
               </option>
             ))}
           </select>
-        </label>
+        </label>}
         <div className="dw-field-pair">
           <label>
             宽度
@@ -152,14 +250,17 @@ export function WorkbenchCardDialog({ page, existing, snapshot, columns, onSave,
             </select>
           </label>
         </div>
-        {error && <p role="alert">{error}</p>}
-      </div>
+        </details>
+        {(error || saveError) && <p role="alert">{error || saveError}</p>}
+      </form>
     </Modal>
   );
 }
 
 interface PageProps {
   existing?: DesktopPage;
+  pending?: boolean;
+  saveError?: string;
   snapshot: Snapshot;
   monitors: Monitor[];
   canRemove: boolean;
@@ -168,13 +269,13 @@ interface PageProps {
   onClose: () => void;
 }
 
-export function WorkbenchPageDialog({ existing, snapshot, monitors, canRemove, onSave, onRemove, onClose }: PageProps) {
+export function WorkbenchPageDialog({ existing, pending, saveError, snapshot, monitors, canRemove, onSave, onRemove, onClose }: PageProps) {
   const [name, setName] = useState(existing?.name ?? "");
   const [monitor, setMonitor] = useState(existing?.monitor_id ?? "");
   const [cover, setCover] = useState(existing?.cover_id ?? "");
   const [density, setDensity] = useState<"comfortable" | "compact">(existing?.density ?? "comfortable");
   function submit() {
-    if (!name.trim()) return;
+    if (pending || !name.trim()) return;
     onSave({
       id: existing?.id ?? crypto.randomUUID(),
       name: name.trim(),
@@ -186,10 +287,10 @@ export function WorkbenchPageDialog({ existing, snapshot, monitors, canRemove, o
     });
   }
   return (
-    <Modal
+    <Modal layout="editor"
       open
       title={existing ? "页面设置" : "添加页面"}
-      onClose={onClose}
+      onClose={pending ? () => {} : onClose}
       footer={
         <>
           {existing && canRemove && (
@@ -197,11 +298,11 @@ export function WorkbenchPageDialog({ existing, snapshot, monitors, canRemove, o
               移除页面
             </Button>
           )}
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose} disabled={pending}>
             取消
           </Button>
-          <Button onClick={submit} disabled={!name.trim()}>
-            {existing ? "确定" : "添加"}
+          <Button onClick={submit} disabled={pending || !name.trim()}>
+            {pending ? "正在保存…" : existing ? "确定" : "添加"}
           </Button>
         </>
       }
@@ -209,6 +310,7 @@ export function WorkbenchPageDialog({ existing, snapshot, monitors, canRemove, o
       <div className="dw-fields">
         <Input
           label="页面名称"
+          disabled={pending}
           maxLength={64}
           autoFocus
           value={name}
@@ -217,9 +319,10 @@ export function WorkbenchPageDialog({ existing, snapshot, monitors, canRemove, o
             if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
           }}
         />
+        <details className="dw-page-options"><summary>更多设置</summary>
         <label>
-          显示位置
-          <select value={monitor} onChange={(e) => setMonitor(e.target.value)}>
+          放在哪块屏幕
+          <select disabled={pending} value={monitor} onChange={(e) => setMonitor(e.target.value)}>
             <option value="">所有显示器</option>
             {monitor && !monitors.some((m) => m.id === monitor) && <option value={monitor}>原显示器暂未连接</option>}
             {monitors.map((m) => (
@@ -231,14 +334,14 @@ export function WorkbenchPageDialog({ existing, snapshot, monitors, canRemove, o
         </label>
         <label>
           卡片密度
-          <select value={density} onChange={(e) => setDensity(e.target.value as typeof density)}>
+          <select disabled={pending} value={density} onChange={(e) => setDensity(e.target.value as typeof density)}>
             <option value="comfortable">舒展</option>
             <option value="compact">紧凑</option>
           </select>
         </label>
         <label>
           封面
-          <select value={cover} onChange={(e) => setCover(e.target.value)}>
+          <select disabled={pending} value={cover} onChange={(e) => setCover(e.target.value)}>
             <option value="">使用主题背景</option>
             {cover && !snapshot.catalog.covers.some((item) => item.id === cover) && <option value={cover}>原封面不可用</option>}
             {snapshot.catalog.covers.map((item) => (
@@ -248,6 +351,8 @@ export function WorkbenchPageDialog({ existing, snapshot, monitors, canRemove, o
             ))}
           </select>
         </label>
+        </details>
+        {saveError && <p role="alert">{saveError}</p>}
       </div>
     </Modal>
   );
@@ -271,7 +376,7 @@ export function WorkbenchGroupDialog({
     if (name.trim()) onSave({ id: existing?.id ?? crypto.randomUUID(), name: name.trim() });
   }
   return (
-    <Modal
+    <Modal layout="editor"
       open
       title={existing ? "分组设置" : "新建分组"}
       onClose={onClose}

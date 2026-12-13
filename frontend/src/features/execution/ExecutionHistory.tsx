@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { Badge } from "../../components/ui";
 import { presentExecutionError } from "../../components/chat/errorDisplay";
+import { wechatOutcome } from "../software/wechatAction";
+import { persistedStatus } from "./reducer";
 import {
   formatElapsed,
   formatToolActionSummary,
@@ -75,6 +77,7 @@ function ExecutionHistoryItem({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const action = formatToolActionSummary(record.name, record.args);
+  const outcome = wechatOutcome({...record, status: persistedStatus(record.executionStatus)});
   const elapsed =
     record.startedAt !== undefined && record.finishedAt !== undefined
       ? formatElapsed(record.startedAt, record.finishedAt)
@@ -130,7 +133,7 @@ function ExecutionHistoryItem({
             <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[10px] text-[var(--text-faint)]">
               <span>{formatToolDisplayName(record.name)}</span>
               <span aria-hidden="true">·</span>
-              <span>{EXECUTION_LABELS[record.executionStatus]}</span>
+              <span>{outcome?.title ?? EXECUTION_LABELS[record.executionStatus]}</span>
               {elapsed ? <span aria-hidden="true">·</span> : null}
               {elapsed ? <span>{elapsed}</span> : null}
             </span>
@@ -147,17 +150,17 @@ function ExecutionHistoryItem({
 
         {(record.verificationStatus !== "not_requested" || record.approvalStatus !== "not_required") && <span className="mt-1 flex flex-wrap gap-1.5">
           {record.approvalStatus !== "not_required" && <Badge tone={record.approvalStatus === "approved" ? "success" : "warning"}>{APPROVAL_LABELS[record.approvalStatus]}</Badge>}
-          {record.verificationStatus !== "not_requested" && <Badge tone={verificationTone(record.verificationStatus)}>
+          {record.verificationStatus !== "not_requested" && outcome?.state !== "unconfirmed" && <Badge tone={verificationTone(record.verificationStatus)}>
             {VERIFICATION_LABELS[record.verificationStatus]}
           </Badge>}
         </span>}
 
-        {failedPresentation ? (
+        {outcome ? <span className="mt-1 block text-xs leading-5 text-[var(--text-secondary)]">{outcome.description}</span> : failedPresentation ? (
           <span className="mt-2 block text-xs leading-5 text-[var(--danger-fg)]">
             {failedPresentation.message}
           </span>
         ) : null}
-        {record.verificationStatus === "failed" ? (
+        {!outcome && record.verificationStatus === "failed" ? (
           <span className="mt-2 block text-xs leading-5 text-[var(--danger-fg)]">
             {verificationPresentation?.message || "操作结果未能通过验证检查"}
           </span>

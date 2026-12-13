@@ -50,7 +50,7 @@ export default function CanvasManager({ open, onClose, activeId, onDeleted, onUp
   }
   const confirming = confirm.length > 0;
   const title = confirming ? "删除所选画布" : renaming ? "重命名画布" : "管理全部画布";
-  return <Modal open={open} onClose={confirming || renaming ? back : onClose} title={title} size={confirming || renaming ? "sm" : "xl"} footer={confirming ? <><Button variant="secondary" disabled={busy} onClick={back}>取消</Button><Button variant="danger" loading={busy} onClick={() => void remove()}>确认删除</Button></> : renaming ? <><Button variant="secondary" disabled={busy} onClick={back}>取消</Button><Button disabled={busy || !renaming.name.trim()} loading={busy} onClick={() => void rename()}>保存</Button></> : undefined}>
+  return <Modal open={open} onClose={confirming || renaming ? back : onClose} title={title} layout={confirming ? "compact" : renaming ? "editor" : "viewer"} footer={confirming ? <><Button variant="secondary" disabled={busy} onClick={back}>取消</Button><Button variant="danger" loading={busy} onClick={() => void remove()}>确认删除</Button></> : renaming ? <><Button variant="secondary" disabled={busy} onClick={back}>取消</Button><Button disabled={busy || !renaming.name.trim()} loading={busy} onClick={() => void rename()}>保存</Button></> : undefined}>
     <div className="space-y-4">
       {error && <ErrorState title="画布管理未完成" description={error} />}
       {confirming ? <p className="text-sm leading-relaxed">确定删除 {confirm.map(canvas => `“${canvas.name}”`).join("、")}？删除画布会移除其布局，已绑定的智能体与资源仍会保留。</p> : renaming ? <Input label="画布名称" value={renaming.name} onChange={event => setRenaming({ ...renaming, name: event.target.value })} /> : <>

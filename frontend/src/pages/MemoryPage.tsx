@@ -15,7 +15,6 @@ import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Modal, Select, Sk
 import { knowledgeDocumentForMemory } from "../features/memory/knowledgeMemory";
 import MemoryActivityView from "../features/memory/MemoryActivityView";
 import MemoryCandidateReview from "../features/memory/MemoryCandidateReview";
-import MemoryKnowledgeReferences from "../features/memory/MemoryKnowledgeReferences";
 import RelationshipFields from "../features/memory/RelationshipFields";
 import { canSaveMemoryRelationship, emptyRelationship, isReviewedAiRelationship, readMemoryRelationship, relationshipKinds, relationshipMemory } from "../features/memory/relationship";
 import { viewForRelationship, type MemoryGraphMode } from "../features/memory/memoryGraphModel";
@@ -41,7 +40,6 @@ const MEMORY_LAYERS = [
   { id: "recent", label: "近期记忆", panelId: false },
   { id: "long", label: "长期记忆", panelId: false },
   { id: "candidates", label: "待审阅", panelId: false },
-  { id: "knowledge", label: "知识引用", panelId: false },
   { id: "journal", label: "底层记忆", panelId: false },
 ] as const;
 type MemoryLayer = typeof MEMORY_LAYERS[number]["id"];
@@ -286,7 +284,7 @@ export default function MemoryPage() {
           setWithdrawn(records => records.filter(record => record.id !== id));
           if (linkedId === id) closeLinked();
         }} />
-          : layer === "knowledge" ? <MemoryKnowledgeReferences /> : layer === "candidates" ? <MemoryCandidateReview onViewRelationship={(kind, scope) => {
+          : layer === "candidates" ? <MemoryCandidateReview onViewRelationship={(kind, scope) => {
             handleClearFilters();
             setGraphScope(scope === "profile" ? "" : scope ?? graphScope);
             setView("active");
@@ -304,8 +302,7 @@ export default function MemoryPage() {
             <button type="button" aria-pressed={view === "withdrawn"} onClick={() => { memoryScroll.remember(); setView("withdrawn"); }}>已撤回</button>
           </div>
           <div className="management-status-tabs" aria-label="记忆显示方式">
-            <button type="button" aria-pressed={presentation !== "people" && presentation !== "list"} onClick={() => setPresentation("network")}>关系图谱</button>
-            <button type="button" aria-pressed={presentation === "people"} onClick={() => setPresentation("people")}>人物关系</button>
+            <button type="button" aria-pressed={presentation !== "list"} onClick={() => setPresentation("network")}>关系图谱</button>
             <button type="button" aria-pressed={presentation === "list"} onClick={() => setPresentation("list")}>列表</button>
           </div>
           <div className="memory-category-select"><Select size="sm" aria-label="记忆分类筛选" value={filterCategory} onChange={event => setFilterCategory(event.target.value)} options={[...MEMORY_CATEGORY_OPTIONS]} /></div>
@@ -349,12 +346,12 @@ export default function MemoryPage() {
         </>}
         </div>
       </div>
-      <Modal open={Boolean(linkedId)} onClose={closeLinked} title="引用记忆与来源" size="lg" footer={<Button variant="secondary" onClick={closeLinked}>关闭</Button>}>
+      <Modal layout="viewer" open={Boolean(linkedId)} onClose={closeLinked} title="引用记忆与来源" size="lg" footer={<Button variant="secondary" onClick={closeLinked}>关闭</Button>}>
         {linked?.id === linkedId && linked ? <MemoryDetail memory={linked} readOnly onEdit={() => {}} onDelete={() => {}} onChanged={() => {}} />
           : linkedError ? <ErrorState title="无法读取引用记忆" description={linkedError} onRetry={() => setLinkedRevision(value => value + 1)} />
             : <p role="status">正在读取引用记忆…</p>}
       </Modal>
-      <Modal open={!linkedId && detailOpen && Boolean(selectedMemory) && !editingMemory && !showAddModal && !deletingMemory} onClose={() => setDetailOpen(false)} title="记忆详情与来源" size="lg" footer={<Button variant="secondary" onClick={() => setDetailOpen(false)}>关闭</Button>}>
+      <Modal layout="viewer" open={!linkedId && detailOpen && Boolean(selectedMemory) && !editingMemory && !showAddModal && !deletingMemory} onClose={() => setDetailOpen(false)} title="记忆详情与来源" size="lg" footer={<Button variant="secondary" onClick={() => setDetailOpen(false)}>关闭</Button>}>
         {selectedMemory && <MemoryDetail memory={selectedMemory} graphHistory={presentation !== "list" ? graphHistories[selectedMemory.id] ?? [] : undefined}
           onEdit={() => handleOpenEdit(selectedMemory)} onDelete={() => { setDeleteError(null); setDeletingMemory(selectedMemory); }} isDeleting={isDeleting} deleteError={deleteError} onChanged={() => { setDetailOpen(false); reload(); }} withdrawn={view === "withdrawn"} />}
       </Modal>
@@ -362,7 +359,7 @@ export default function MemoryPage() {
         description={deleteError || "将清除这条记忆的正文、历史版本、检索索引和关系图引用。来源对话及独立消息记录会保留。底层日志只记录清除时间。已同步的副本需等待同步完成，本地页面无法确认云端清除结果。"} loading={isDeleting}
         onCancel={() => { setDeletingMemory(null); setDeleteError(null); }} onConfirm={async () => { if (deletingMemory) await handleDelete(deletingMemory); }} />
 
-      <Modal
+      <Modal layout="editor"
         open={showAddModal}
         onClose={() => { if (!isAdding) setShowAddModal(false); }}
         title="添加记忆"
@@ -396,7 +393,7 @@ export default function MemoryPage() {
         </div>
       </Modal>
 
-      <Modal
+      <Modal layout="editor"
         open={Boolean(editingMemory)}
         onClose={() => { if (!isEditing) setEditingMemory(null); }}
         title="编辑记忆"

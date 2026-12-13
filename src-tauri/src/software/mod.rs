@@ -1,4 +1,4 @@
-//! Native software integration. No title harvesting, process termination or input simulation.
+//! Native software integration scoped to a verified window and process lifetime.
 #[cfg(windows)]
 mod automation;
 #[cfg(windows)]
@@ -6,11 +6,15 @@ pub(crate) mod chat_capture;
 #[cfg(windows)]
 mod chat_draft;
 #[cfg(windows)]
+mod desktops;
+#[cfg(windows)]
 mod dock;
 #[cfg(windows)]
 mod geometry;
 #[cfg(windows)]
 mod identity;
+#[cfg(windows)]
+mod isolation;
 #[cfg(windows)]
 mod monitor;
 #[cfg(windows)]

@@ -40,6 +40,7 @@ export interface ConversationProcess { reasoning?: string; tools: ProcessToolCal
 
 export type WorkspaceMode = "auto" | "chat" | "work" | "create";
 export interface Conversation {
+  selected_agent_id?: string;
   origin?: ConversationOrigin;
   unassigned_attachments?: AttachmentReference[];
   id: string;

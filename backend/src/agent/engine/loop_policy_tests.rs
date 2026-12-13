@@ -95,6 +95,17 @@ struct Scenario {
 }
 
 async fn run(rounds: Vec<Vec<Value>>, verified: bool, cancelled: bool) -> Scenario {
+    let mut state = AgentState::new("Execute the requested operations, then respond.".into());
+    state.add_user_message("Run the keyboard action sequence".into());
+    run_with_state(rounds, verified, cancelled, state).await
+}
+
+async fn run_with_state(
+    rounds: Vec<Vec<Value>>,
+    verified: bool,
+    cancelled: bool,
+    mut state: AgentState,
+) -> Scenario {
     let model_state = Arc::new(ScriptedModel {
         rounds,
         requests: AtomicUsize::new(0),
@@ -139,8 +150,6 @@ async fn run(rounds: Vec<Vec<Value>>, verified: bool, cancelled: bool) -> Scenar
     .with_db(Arc::new(
         crate::db::Database::new(std::path::Path::new(":memory:")).unwrap(),
     ));
-    let mut state = AgentState::new("Execute the requested operations, then respond.".into());
-    state.add_user_message("Run the keyboard action sequence".into());
     let token = CancellationToken::new();
     if cancelled {
         token.cancel();
@@ -172,6 +181,54 @@ async fn run(rounds: Vec<Vec<Value>>, verified: bool, cancelled: bool) -> Scenar
         requests: model_state.requests.load(Ordering::SeqCst),
         events,
     }
+}
+
+#[tokio::test]
+async fn draft_receipt_finishes_before_the_model_can_claim_delivery() {
+    use crate::integrations::llm::types::{ToolCall, ToolCallFunction};
+    let mut state = AgentState::new("test".into());
+    state.set_turn_user_start(state.messages.len());
+    state.add_user_message("请在微信输入测试文字，先别发".into());
+    state.add_assistant_message(
+        None,
+        Some(vec![ToolCall {
+            id: "draft".into(),
+            call_type: "function".into(),
+            function: ToolCallFunction {
+                name: "software_wechat_draft".into(),
+                arguments: json!({"value":"测试文字"}).to_string(),
+            },
+        }]),
+    );
+    state.add_tool_result(
+        "draft".into(),
+        "software_wechat_draft".into(),
+        "WECHAT_DRAFT_VERIFIED\n{}".into(),
+    );
+    let run = run_with_state(vec![], true, false, state).await;
+    assert_eq!(run.requests, 0);
+    assert_eq!(run.executed, 0);
+    let Ok(RunOutcome::Done { output }) = run.outcome else {
+        panic!("a verified draft should finish")
+    };
+    assert!(output.contains("草稿") && output.contains("未发送"));
+    assert_eq!(run.state.output, output);
+    assert_eq!(
+        run.state.messages.last().unwrap().content.as_ref(),
+        Some(&output)
+    );
+    assert!(run.events.iter().all(|event| event.event_type != "token"));
+    assert_eq!(run.events.last().unwrap().result.as_ref(), Some(&output));
+}
+
+#[tokio::test]
+async fn ordinary_wechat_question_keeps_normal_streaming_and_sends_no_input() {
+    let mut state = AgentState::new("test".into());
+    state.add_user_message("你是否可以监管我的微信？不用输入任何内容。".into());
+    let run = run_with_state(vec![], true, false, state).await;
+    assert_eq!((run.requests, run.executed), (1, 0));
+    assert!(run.events.iter().any(|event| event.event_type == "token"));
+    assert!(matches!(run.outcome, Ok(RunOutcome::Done { .. })));
 }
 
 fn navigation_actions() -> Vec<Value> {

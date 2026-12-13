@@ -9,6 +9,7 @@ pub mod app;
 pub mod browser;
 pub mod config;
 pub mod db;
+pub mod desktop_organizer;
 pub mod execution;
 pub mod integrations;
 pub mod interaction;

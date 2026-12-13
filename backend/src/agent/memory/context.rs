@@ -249,7 +249,7 @@ impl MemoryContextBuilder {
                 manifest,
             });
         }
-        if policy.restrict_memory && policy.restrict_knowledge {
+        if policy.restrict_memory {
             manifest.record(
                 "memory_retrieval",
                 "policy",
@@ -291,7 +291,7 @@ impl MemoryContextBuilder {
         let retrieval = RetrieveQuery {
             q: query.clone(),
             top_k: policy.top_k.clamp(1, 8),
-            category: policy.restrict_memory.then(|| "knowledge".into()),
+            category: None,
         };
         let mut recall_scope = MemoryRecallScope {
             exclude_documents: true,

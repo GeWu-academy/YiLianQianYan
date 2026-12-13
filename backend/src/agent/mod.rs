@@ -11,3 +11,4 @@ pub(crate) mod subagent_runtime;
 mod tool_loop;
 pub mod user_input;
 pub mod verifier;
+mod wechat;

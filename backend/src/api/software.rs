@@ -45,10 +45,19 @@ async fn worker<T: Send + 'static>(
 pub fn router() -> Router<Arc<AppServer>> {
     Router::new()
         .route("/api/software", get(list))
+        .route(
+            "/api/software/desktop-preview",
+            get(preview).put(set_preview),
+        )
+        .route("/api/software/sessions/:id/desktops", post(desktops))
+        .route(
+            "/api/software/sessions/:id/move-desktop",
+            post(move_desktop),
+        )
         .route("/api/software/registrations", post(register))
         .route(
             "/api/software/registrations/:id",
-            axum::routing::put(update).delete(remove),
+            get(registration).put(update).delete(remove),
         )
         .route("/api/software/registrations/:id/discover", post(discover))
         .route("/api/software/registrations/:id/attach", post(attach))
@@ -84,8 +93,16 @@ async fn list(State(server): State<Arc<AppServer>>) -> Result<Json<Value>, Error
         let monitors = runtime.monitor_statuses();
         let capability_evidence = runtime.capability_evidence(&registrations, &sessions, &monitors);
         Ok(json!({"available":runtime.available(),"registrations":registrations,"sessions":sessions,
-            "history":history,"monitors":monitors,"capability_evidence":capability_evidence}))
+            "history":history,"monitors":monitors,"capability_evidence":capability_evidence,"preview_session_id":runtime.preview_session()}))
     }).await
+}
+
+async fn registration(
+    State(server): State<Arc<AppServer>>,
+    Path(id): Path<String>,
+) -> Result<Json<Registration>, Error> {
+    let runtime = Arc::clone(&server.software_runtime);
+    worker(move || runtime.registration(&id)).await
 }
 
 #[derive(Deserialize)]
@@ -168,6 +185,8 @@ async fn attach(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Launch {
+    #[serde(default)]
+    isolated: bool,
     operation_id: String,
     confirmed: bool,
     revision: u64,
@@ -186,11 +205,12 @@ async fn launch(
     }
     let runtime = Arc::clone(&server.software_runtime);
     worker(move || {
-        runtime.launch_confirmed(
+        runtime.launch_on_desktop(
             &id,
             input.revision,
             &input.expected_executable,
             &input.operation_id,
+            input.isolated,
         )
     })
     .await
@@ -223,6 +243,8 @@ async fn acknowledge_launch(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Present {
+    #[serde(default)]
+    confirmed: bool,
     generation: u64,
     operation_id: String,
     mode: String,
@@ -233,6 +255,12 @@ async fn present(
     Path(id): Path<String>,
     Json(input): Json<Present>,
 ) -> Result<Json<Session>, Error> {
+    if input.mode == "visit_isolated" && !input.confirmed {
+        return Err(error(SoftwareError::new(
+            "confirmation_required",
+            "请确认进入隔离桌面",
+        )));
+    }
     let runtime = Arc::clone(&server.software_runtime);
     worker(move || {
         runtime.present(
@@ -274,6 +302,87 @@ async fn release(
 #[serde(deny_unknown_fields)]
 struct Generation {
     generation: u64,
+}
+
+async fn desktops(
+    State(server): State<Arc<AppServer>>,
+    Path(session_id): Path<String>,
+    Json(input): Json<Generation>,
+) -> Result<Json<SoftwareDesktops>, Error> {
+    worker(move || {
+        server.software_runtime.desktop_locations(&SessionTarget {
+            session_id,
+            generation: input.generation,
+        })
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopMove {
+    generation: u64,
+    desktop_id: String,
+    operation_id: String,
+}
+async fn move_desktop(
+    State(server): State<Arc<AppServer>>,
+    Path(session_id): Path<String>,
+    Json(input): Json<DesktopMove>,
+) -> Result<Json<Session>, Error> {
+    worker(move || {
+        server.software_runtime.move_desktop(
+            SessionTarget {
+                session_id,
+                generation: input.generation,
+            },
+            &input.desktop_id,
+            &input.operation_id,
+        )
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewRequest {
+    session_id: String,
+    enabled: bool,
+    generation: Option<u64>,
+}
+async fn set_preview(
+    State(server): State<Arc<AppServer>>,
+    Json(input): Json<PreviewRequest>,
+) -> Result<Json<Value>, Error> {
+    worker(move || {
+        let runtime = &server.software_runtime;
+        if input.enabled {
+            let generation = input
+                .generation
+                .ok_or_else(|| SoftwareError::new("stale_software_target", "请刷新软件会话"))?;
+            runtime.pin_preview(SessionTarget {
+                session_id: input.session_id,
+                generation,
+            })?;
+        } else {
+            runtime.unpin_preview(&input.session_id);
+        }
+        Ok(json!({"preview_session_id": runtime.preview_session()}))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct PreviewRead {
+    #[serde(default)]
+    paused: bool,
+}
+async fn preview(
+    State(server): State<Arc<AppServer>>,
+    axum::extract::Query(query): axum::extract::Query<PreviewRead>,
+) -> Result<impl axum::response::IntoResponse, Error> {
+    let reply = worker(move || server.software_runtime.read_preview(query.paused)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], reply))
 }
 async fn wechat_conversation(
     State(server): State<Arc<AppServer>>,

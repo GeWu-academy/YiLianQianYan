@@ -7,12 +7,99 @@ use std::collections::HashSet;
 pub enum CompletionCheck {
     Ready,
     MissingDesktopTextInputEvidence,
+    MissingWechatDraftEvidence,
+    MissingWechatSendEvidence,
 }
 
 fn contains_ascii_word(value: &str, expected: &str) -> bool {
     value
         .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
         .any(|word| word.eq_ignore_ascii_case(expected))
+}
+
+// Identify the action and its own qualifier together. A negation in "不用打开
+// 浏览器，直接在记事本输入" belongs to a different action.
+fn text_input_instruction(content: &str) -> Option<bool> {
+    let normalized = content
+        .to_lowercase()
+        .replace("输入框", "控件")
+        .replace("输入法", "键盘布局")
+        .replace("输入设备", "设备");
+    normalized
+        .split(['，', ',', '。', '；', ';', '！', '!', '？', '?', '\n'])
+        .filter_map(|clause| {
+            let (index, verb) = [
+                "输入", "键入", "打字", "写入", "写下", "填写", "填入", "type", "enter", "write",
+            ]
+            .into_iter()
+            .filter_map(|verb| {
+                let index = clause.find(verb)?;
+                if verb.is_ascii() && !contains_ascii_word(clause, verb) {
+                    return None;
+                }
+                Some((index, verb))
+            })
+            .min_by_key(|(index, _)| *index)?;
+            let prefix = &clause[..index];
+            let suffix = &clause[index + verb.len()..];
+            if [
+                "怎么",
+                "如何",
+                "为什么",
+                "是否",
+                "怎样",
+                "能不能",
+                "可以吗",
+                "请解释",
+                "讨论",
+                "教程",
+                "教我",
+                "只读",
+                "只看",
+                "支持",
+                "how do",
+                "how to",
+                "how can",
+                "why",
+                "explain",
+            ]
+            .iter()
+            .any(|term| prefix.contains(term))
+                || ["了什么", "的是", "过吗", "了吗", "成功了吗", "了没有"]
+                    .iter()
+                    .any(|term| suffix.starts_with(term))
+            {
+                return None;
+            }
+            let negated = [
+                "不用",
+                "不必",
+                "不要",
+                "别",
+                "无须",
+                "无需",
+                "不需要",
+                "禁止",
+                "不允许",
+                "先不",
+                "不能",
+                "不想",
+                "不再",
+                "don't",
+                "do not",
+                "without",
+                "not to",
+                "never",
+            ]
+            .iter()
+            .any(|term| prefix.contains(term));
+            Some(!negated)
+        })
+        .next_back()
+}
+
+pub(super) fn cancels_text_input(text: &str) -> bool {
+    text_input_instruction(text) == Some(false)
 }
 
 fn requests_desktop_text_input(content: &str) -> bool {
@@ -43,15 +130,7 @@ fn requests_desktop_text_input(content: &str) -> bool {
         ]
         .iter()
         .any(|term| contains_ascii_word(&normalized, term));
-    let instruction = normalized.replace("输入框", "控件");
-    let has_text_action = ["输入", "键入", "打字", "写入", "写下", "填写", "填入"]
-        .iter()
-        .any(|term| instruction.contains(term))
-        || ["type", "enter", "write"]
-            .iter()
-            .any(|term| contains_ascii_word(&normalized, term));
-
-    has_desktop_context && has_text_action
+    has_desktop_context && text_input_instruction(&normalized) == Some(true)
 }
 
 pub fn evaluate_completion(messages: &[ChatMessage]) -> CompletionCheck {
@@ -67,32 +146,34 @@ pub(crate) fn evaluate_turn_completion(
     else {
         return CompletionCheck::Ready;
     };
-    let turn = &messages[start..];
-    if turn.iter().skip(1).any(|message| {
-        message.role == "user"
-            && message
-                .content
-                .as_deref()
-                .is_some_and(crate::interaction::chat_understanding::explicit_read_only)
-    }) {
-        return CompletionCheck::Ready;
+    if let Some(action) = super::wechat::resolve(messages, Some(start)) {
+        return action.check();
     }
-    let Some(request_index) = turn.iter().rposition(|message| {
-        message.role == "user"
-            && message
-                .content
-                .as_deref()
-                .is_some_and(requests_desktop_text_input)
+    let turn = &messages[start..];
+    let Some((request_index, input)) = turn.iter().enumerate().rev().find_map(|(i, message)| {
+        if message.role != "user" {
+            return None;
+        }
+        let text = message.content.as_deref()?;
+        if cancels_text_input(text)
+            || crate::interaction::chat_understanding::explicit_read_only(text)
+        {
+            return Some((i, false));
+        }
+        requests_desktop_text_input(text).then_some((i, true))
     }) else {
         return CompletionCheck::Ready;
     };
+    if !input {
+        return CompletionCheck::Ready;
+    }
 
     let mut pending_text_calls = HashSet::new();
     for message in &turn[request_index + 1..] {
         if message.role == "assistant" {
             for tool_call in message.tool_calls.as_deref().unwrap_or_default() {
                 let name = tool_call.function.name.as_str();
-                if matches!(name, "visible_browser_fill" | "software_wechat_draft") {
+                if name == "visible_browser_fill" {
                     pending_text_calls.insert((tool_call.id.as_str(), name));
                     continue;
                 }
@@ -122,9 +203,6 @@ pub(crate) fn evaluate_turn_completion(
         ) {
             if pending_text_calls.contains(&(id, name)) {
                 let confirmed = match name {
-                    "software_wechat_draft" => {
-                        content.lines().next() == Some("WECHAT_DRAFT_VERIFIED")
-                    }
                     "software_control" => {
                         content.lines().next()
                             == Some(crate::tools::software::VERIFIED_SOFTWARE_TEXT_INPUT_MARKER)
@@ -361,6 +439,43 @@ mod tests {
         let messages = vec![message("user", "将你好世界写入 notes.txt 文件")];
 
         assert_eq!(evaluate_completion(&messages), CompletionCheck::Ready);
+    }
+
+    #[test]
+    fn requests_to_avoid_typing_and_questions_do_not_require_input() {
+        for text in [
+            "不用在微信输入任何东西，看看现在是什么状态",
+            "已有草稿，不要再次输入，只看看微信窗口",
+            "帮我看一下窗口里的文字，不需要输入",
+            "微信的群聊里怎么输入文字？",
+            "帮我开发微信输入法",
+            "微信输入框里是什么？",
+            "浏览器页面为什么无法填写表单？",
+            "Please don't type in the Notepad window",
+            "How do I type in a browser window?",
+        ] {
+            assert_eq!(
+                evaluate_completion(&[message("user", text)]),
+                CompletionCheck::Ready,
+                "{text}"
+            );
+        }
+        assert_eq!(
+            evaluate_completion(&[message("user", "不用打开别的应用，直接在记事本输入你好")]),
+            CompletionCheck::MissingDesktopTextInputEvidence
+        );
+    }
+
+    #[test]
+    fn cancelling_input_takes_precedence_over_the_original_request() {
+        let messages = [
+            message("user", "在记事本输入你好"),
+            message("user", "不用输入了"),
+        ];
+        assert_eq!(
+            evaluate_turn_completion(&messages, Some(0)),
+            CompletionCheck::Ready
+        );
     }
 
     #[test]
