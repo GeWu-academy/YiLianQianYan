@@ -30,6 +30,7 @@ use windows::{
     },
 };
 
+mod drop_paths;
 mod steam;
 pub(super) use steam::steam_app_id;
 
@@ -320,17 +321,7 @@ pub(crate) async fn desktop_shortcuts(view: Webview) -> Result<Vec<Shortcut>, St
     .map_err(super::strerr)
 }
 
-// Resolve only enumerated shortcuts. A drop adds a reference; it never follows, moves or opens a file.
-fn drop_spelling(path: &Path) -> Option<&str> {
-    let text = path.to_str()?;
-    if matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
-        if matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)))
-    {
-        return text.strip_prefix(r"\\?\");
-    }
-    Some(text)
-}
-
+// Match only enumerated shortcuts. A drop adds a reference, never opens a file.
 fn match_drop(paths: &[PathBuf], mut entries: Vec<(Shortcut, PathBuf)>) -> Vec<Shortcut> {
     let mut found = Vec::new();
     for path in paths {
@@ -338,10 +329,9 @@ fn match_drop(paths: &[PathBuf], mut entries: Vec<(Shortcut, PathBuf)>) -> Vec<S
             .iter()
             .position(|(_, known)| known == path)
             .or_else(|| {
-                let name = drop_spelling(path)?;
-                entries.iter().position(|(_, known)| {
-                    drop_spelling(known).is_some_and(|s| s.eq_ignore_ascii_case(name))
-                })
+                entries
+                    .iter()
+                    .position(|(_, known)| drop_paths::matches(known, path))
             });
         if let Some(index) = index {
             found.push(entries.swap_remove(index).0);
@@ -523,7 +513,7 @@ mod tests {
 
     #[test]
     fn shortcut_catalog_keeps_only_links_and_separates_source_roots() {
-        let folder = std::env::temp_dir().join(format!("yilian-links-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("yilian-links-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&folder).unwrap();
         fs::write(folder.join("游戏.url"), b"[InternetShortcut]").unwrap();
         fs::write(folder.join("工具.lnk"), b"fixture").unwrap();

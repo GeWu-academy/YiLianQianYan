@@ -229,3 +229,49 @@ fn software_capability_evidence_uses_current_window_and_observed_operations() {
         "unverified"
     );
 }
+
+#[test]
+fn generic_control_binds_scope_and_verifies_new_label() {
+    let (_, runtime, host, registration) = setup(true);
+    let session = attached(&runtime, &host, &registration);
+    assert_eq!(
+        runtime.chat_target("chat", Some("Fixture"), None).unwrap(),
+        session.target()
+    );
+    assert!(runtime
+        .chat_target("chat", Some("different app"), None)
+        .is_err());
+    let observed = runtime.observe(session.target()).unwrap();
+    assert_eq!(
+        runtime.observation_target(&observed.id).unwrap(),
+        session.target()
+    );
+    assert!(runtime.observation_target("expired").is_err());
+    let button = &observed.controls[0];
+    let invoke = |target, label| {
+        runtime.control_with_outcome(
+            target,
+            &observed.id,
+            &button.id,
+            "invoke",
+            None,
+            Some(label),
+            &op(),
+        )
+    };
+    assert_eq!(
+        invoke(session.target(), "Fixture action").unwrap_err().code,
+        "postcondition_already_visible"
+    );
+    assert_eq!(host.actions.load(Ordering::Acquire), 0);
+    let updated = invoke(session.target(), "Applied").unwrap();
+    assert_eq!(host.actions.load(Ordering::Acquire), 1);
+    assert_eq!(
+        invoke(session.target(), "Applied").unwrap_err().code,
+        "stale_software_target"
+    );
+    assert_eq!(
+        invoke(updated.target(), "Applied").unwrap_err().code,
+        "stale_software_observation"
+    );
+}
