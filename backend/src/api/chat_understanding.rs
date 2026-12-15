@@ -108,7 +108,7 @@ fn apply_scope(runtime: &mut ChatRuntime, scope: Scope, version: Option<&str>) {
 
 fn guidance(understanding: &Understanding) -> &'static str {
     if understanding.scope == Scope::WechatSend {
-        return "本轮要发送一条微信单聊消息。收件人和完整正文必须由用户明确指定；缺少或有歧义时先 ask_user 确认，绝不猜测或把指令当正文。仅调用一次 software_wechat_send，recipient 为聊天对象，value 保留用户原文。待用户逐条核准。只有 WECHAT_SEND_VERIFIED 表示本机已发出，不能推断对方收到或已读。草稿、按键、点击和程序启动都不是发送证据。失败、取消或未确认均不自动重试。";
+        return "本轮要发送一条微信消息。不要使用不存在的 software_act，不能通过通用控件代发。用户明确指定当前聊天或答复「就是当前会话」时，recipient 必须填「当前会话」，由程序核实实际对话名称。正文沿用紧邻上一条发送指令中「发一句」之后的原文，不能把确认语作为正文。群聊仅支持已打开的当前会话。收件人和完整正文必须由用户明确指定；缺少或有歧义时先 ask_user 确认，绝不猜测或把指令当正文。仅调用一次 software_wechat_send，recipient 为聊天对象，value 保留用户原文。待用户逐条核准。只有 WECHAT_SEND_VERIFIED 表示本机已发出，不能推断对方收到或已读。草稿、按键、点击和程序启动都不是发送证据。失败、取消或未确认均不自动重试。";
     }
     if understanding.reasons.contains(&"wechat_status") {
         return "先用 software_sessions 实查微信连接和监管状态。查看 wechat 字段，授权列表为空不等于软件未连接。分别说明连接、观察、操作和后台监管；不读取聊天正文，不自行更改权限。";

@@ -49,6 +49,7 @@ pub(crate) mod plugin_model_proxy;
 pub(crate) mod plugin_services;
 pub(crate) mod plugin_settings;
 pub(crate) mod plugins;
+pub(crate) mod proactive;
 pub(crate) mod projections;
 pub(crate) mod provider_models;
 pub(crate) mod resources;

@@ -198,7 +198,18 @@ impl WechatSendReceipt {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatRow {
+    pub text: String,
+    pub kind: String,
+    pub sender: Option<String>,
+    pub time: Option<String>,
+    pub direction: Option<String>,
+    pub bounds: Option<[f64; 4]>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WechatConversation {
+    #[serde(default)]
+    pub rows: Vec<ChatRow>,
     pub title: String,
     pub messages: Vec<String>,
     #[serde(skip)]
@@ -334,6 +345,9 @@ pub trait SoftwareHost: Send + Sync {
         _wake: std::sync::Arc<tokio::sync::Notify>,
     ) {
     }
+    fn unread_count(&self, _target: &WindowIdentity) -> Option<u32> {
+        None
+    }
     fn monitor_notifications(&self, _target: &WindowIdentity) -> SoftwareNotificationSnapshot {
         SoftwareNotificationSnapshot::Unavailable
     }
@@ -350,6 +364,7 @@ pub trait SoftwareHost: Send + Sync {
         _recipient: &str,
         _text: &str,
         _cancel: &std::sync::atomic::AtomicBool,
+        _current_only: bool,
     ) -> Result<WechatSendReceipt, SoftwareError> {
         Err(super::unavailable())
     }

@@ -18,6 +18,59 @@ pub(crate) fn enabled(runtime: &super::runtime::ChatRuntime) -> bool {
         && !runtime.bindings.restrict_memory
 }
 
+fn asks_for_latest(text: &str) -> bool {
+    let compact: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && !"，。？！,.?!、：:".contains(*c))
+        .collect();
+    if compact.chars().count() > 100
+        || [
+            "不要",
+            "别回忆",
+            "忘掉",
+            "删除",
+            "撤回",
+            "本次对话",
+            "当前对话",
+        ]
+        .iter()
+        .any(|k| compact.contains(k))
+    {
+        return false;
+    }
+    [
+        "上次聊到哪",
+        "上回聊到哪",
+        "刚才聊到哪",
+        "上次聊了什么",
+        "上次聊了啥",
+        "之前聊了什么",
+        "之前聊的什么",
+        "最新讨论的话题",
+        "最近讨论的话题",
+        "上次讨论的话题",
+        "最后讨论的话题",
+        "上次的话题",
+        "之前的话题",
+        "最近聊的话题",
+        "上一段对话",
+        "上一个会话聊",
+        "上个对话聊",
+        "上一段聊天",
+        "上次说到哪",
+        "继续上次的对话",
+        "继续刚才的话题",
+        "上次讨论了什么",
+        "最近聊了什么",
+        "上一次聊到哪",
+        "上一次聊了什么",
+        "继续上次聊天",
+        "上次说了什么",
+        "最新聊的是什么",
+    ]
+    .iter()
+    .any(|k| compact.contains(k))
+}
 fn prior_topic(message: &str) -> Option<(String, bool)> {
     const REFERENCES: &[&str] = &[
         "之前聊过的",
@@ -136,6 +189,23 @@ pub(crate) fn prepare(
     manifest: &mut ContextManifest,
 ) -> Result<Option<String>, String> {
     let message = message.trim();
+    let resume_new = history
+        .iter()
+        .all(|m| m.role != "user" && m.role != "assistant")
+        && matches!(
+            message.trim_end_matches(['。', '!', '！']),
+            "继续" | "接着聊" | "接着来" | "继续上次" | "继续聊"
+        );
+    if asks_for_latest(message) || resume_new {
+        if let Some(source) = db.latest_prior_chat(conversation)? {
+            append_source(source, prompt, manifest);
+            prompt.push_str("\n用户在询问此前最近的话题。按以上最后一轮实际内容回答，简述主题、已确定事项和未完成的一步。没有依据的细节不要补写。");
+            return Ok(None);
+        }
+        return Ok(Some(
+            "当前空间内还没有可接续的已完成对话。可以提供话题关键词，或切换到之前的空间。".into(),
+        ));
+    }
     if let Some((topic, plan)) = prior_topic(message) {
         let mut sources = db.search_prior_chats(conversation, &topic, plan)?;
         return Ok(match sources.len() {
@@ -256,4 +326,19 @@ pub(crate) fn append_for_resume(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+    #[test]
+    fn recent_question_is_not_a_named_search() {
+        assert!(asks_for_latest(
+            "测试跨对话记忆，你还记得之前最新讨论的话题吗"
+        ));
+        assert!(asks_for_latest("上次聊到哪了？"));
+        assert!(!asks_for_latest("接着上次的星桥发布方案做"));
+        assert!(!asks_for_latest("不要回忆上次的话题"));
+        assert!(!asks_for_latest("今天天气好吗"));
+    }
 }

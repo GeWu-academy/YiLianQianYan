@@ -66,6 +66,23 @@ fn semantic_labels_do_not_change_execution_or_memory_policy() {
 fn wechat_intents_separate_status_drafts_delivery_and_discussion() {
     let scope = |text| understand(text, None, false, false, WorkspaceMode::Auto).scope;
     assert_eq!(scope("你是否可以监管我的微信"), Scope::SoftwareRead);
+    let with_context = |s: &str, prev: Option<&str>| {
+        understand_with_software(s, prev, false, false, WorkspaceMode::Auto, &["微信".into()]).scope
+    };
+    assert_eq!(with_context("发一句cs东西", None), Scope::WechatSend);
+    assert_eq!(
+        with_context("就是当前会话", Some("发一句cs东西")),
+        Scope::WechatSend
+    );
+    assert_ne!(
+        with_context("就是当前会话", Some("查看微信最近的消息")),
+        Scope::WechatSend
+    );
+    assert_ne!(
+        with_context("就是当前会话", Some("微信不要发一句话")),
+        Scope::WechatSend
+    );
+    assert_ne!(scope("发一句cs东西"), Scope::WechatSend);
     assert_eq!(
         scope("使用忆涟千言的ai去完成测试，以微信为例，尝试给测试联系人发abc这条消息，已获得授权"),
         Scope::WechatSend

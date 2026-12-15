@@ -33,6 +33,22 @@ fn isolated_launch_reuses_receipt_only_for_the_same_desktop_and_keeps_permission
 }
 
 #[test]
+fn new_desktop_rejects_duplicate_move_from_old_generation() {
+    let (_, runtime, host, registration) = setup(true);
+    let original = attached(&runtime, &host, &registration);
+    let operation = op();
+    let moved = runtime
+        .move_desktop(original.target(), "new", &operation)
+        .unwrap();
+    assert_eq!(moved.window.mode, "virtual");
+    let again = runtime
+        .move_desktop(original.target(), "new", &operation)
+        .unwrap_err();
+    assert_eq!(again.code, "stale_software_target");
+    assert_eq!(runtime.sessions().unwrap()[0].generation, moved.generation);
+}
+
+#[test]
 fn desktop_moves_respect_generation_and_windows_refusal() {
     let (_, runtime, host, registration) = setup(true);
     let original = attached(&runtime, &host, &registration);
@@ -134,6 +150,33 @@ fn permission_revocation_invalidates_binding_and_stops_session() {
         "software_actions_not_authorized"
     );
 }
+#[test]
+fn live_grant_keeps_window_and_invalidates_previous_target() {
+    let (_, runtime, host, reg) = setup(false);
+    let session = attached(&runtime, &host, &reg);
+    let mut config = reg.config.clone();
+    config.allow_observe = true;
+    config.allow_actions = true;
+    let next = runtime
+        .update(&reg.id, reg.revision, config.clone())
+        .unwrap();
+    let now = runtime.sessions().unwrap().pop().unwrap();
+    assert_eq!(now.state, "active");
+    assert_eq!(now.window.identity, session.window.identity);
+    assert!(runtime
+        .ensure_ai_allowed(&session.target(), "control")
+        .is_err());
+    assert!(runtime.ensure_ai_allowed(&now.target(), "control").is_ok());
+    config.name = "Different".into();
+    assert_eq!(
+        runtime
+            .update(&reg.id, next.revision, config)
+            .unwrap_err()
+            .code,
+        "software_session_active"
+    );
+}
+
 #[test]
 fn restart_marks_sessions_interrupted_without_any_native_replay() {
     let (db, runtime, host, registration) = setup(true);
@@ -237,4 +280,19 @@ fn release_receipt_uses_real_window_visibility_after_detaching() {
     runtime.release(embedded.target(), &id).unwrap();
     assert_eq!(host.releases.load(Ordering::Acquire), 1);
     assert_eq!(host.actions.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn close_wechat_rejects_unrelated_software() {
+    let (_, runtime, host, registration) = setup(true);
+    let original = attached(&runtime, &host, &registration);
+    assert_ne!(registration.config.adapter, "wechat");
+    let error = runtime
+        .present(original.target(), "close_wechat", None, &op())
+        .unwrap_err();
+    assert_eq!(error.code, "wechat_window_unavailable");
+    assert_eq!(
+        runtime.sessions().unwrap()[0].generation,
+        original.generation
+    );
 }

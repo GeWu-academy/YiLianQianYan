@@ -402,7 +402,13 @@ pub(crate) fn understand_with_software(
     }
 
     let software_scope = scope::mounted_scope(&text, previous_user, software_names);
-    let send = requests_wechat_send(&text, previous_user);
+    let mounted_wechat = software_names.iter().any(|s| {
+        s.contains("微信") || matches!(s.to_ascii_lowercase().as_str(), "weixin" | "wechat")
+    });
+    let send = requests_wechat_send(&text, previous_user)
+        || (mounted_wechat
+            && text.starts_with("发一句")
+            && requests_wechat_send(&text, Some("微信")));
     let draft = requests_wechat_draft(&text, previous_user);
     let wechat_status = scope::wechat_status_request(&text);
     if send || draft || software_scope == Some(Scope::SoftwareControl) {

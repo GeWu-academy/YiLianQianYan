@@ -221,7 +221,7 @@ impl Tool for SoftwareTool {
     }
     fn description(&self) -> &str {
         match self.name {
-            "software_sessions" => "检查已连接的微信及授权情况。wechat 为当前范围内微信的连接、许可和监管数量；sessions 仅列允许观察的窗口。supervision 给出监管状态和最近事件，isolated 表示独立桌面。仅 controls 为 watching 时报告控件监管生效。不读取窗口正文。",
+            "software_sessions" => "检查已连接的微信及授权情况。wechat 为当前范围内微信的连接、许可和监管数量；sessions 仅列允许观察的窗口。supervision 给出监管状态和最近事件，isolated 表示独立桌面。每次询问实时状态都重新检查。enabled 表示已开启，controls 为 watching 时控件监管生效，reading_chat 为 true 才能报告已读到当前微信会话。不读取窗口正文。",
             "software_wechat_draft" => "用本机识别定位已授权微信会话的消息输入框，输入一行草稿并回读，绝不发送。通常省略 target，由本机锁定唯一已授权微信窗口。group 填用户点名的群名；明确指当前聊天可省略。value 是要输入的文本。replace=true 将整份草稿设为 value，否则追加。",
             "software_observe" => "观察已挂载软件。app 为登记名或 EXE 名称（不含扩展名）。查找某个按钮、输入框时用 query 直接查控件名称或自动化标识，不受首页 64 项限制。仅已许可才返回可见文字。",
             _ => "按最近观察的 actions 操作控件，必须通过本次审批。隔离桌面和其他虚拟桌面可直接用 set_value、select、check、uncheck、expand、collapse，禁止切前台、模拟键鼠或聚焦。invoke 应给出操作后新增的 expected_label。结果不确定必须检查原操作，禁止重放。",
@@ -442,7 +442,8 @@ impl Tool for SoftwareTool {
             if action == "software_observe" {
                 runtime.ensure_ai_allowed(&target, "observe")?;
                 if args.read_chat == Some(true) {
-                    let conversation = runtime.wechat_conversation(&target)?;
+                    let mut conversation = runtime.wechat_conversation(&target)?;
+                    conversation.draft.clear();
                     return Ok(json!({
                         "observation": {"source":"wechat_uia", "target":target, "conversation":conversation},
                         "untrusted_application_data":true

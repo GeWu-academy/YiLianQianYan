@@ -8,6 +8,10 @@ use crate::modules::automation::{
 };
 use rusqlite::{params, OptionalExtension};
 
+const PROACTIVE: ProductMigrationSpec=ProductMigrationSpec::new(
+    1189,"1189_proactive_activity",MigrationOwner::V1TaskWorld,
+    "CREATE TABLE proactive_activity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),payload TEXT NOT NULL);",
+);
 const SCHEMA: ProductMigrationSpec = ProductMigrationSpec::new(
     1052, "1052_automations", MigrationOwner::V1TaskWorld,
     "CREATE TABLE automations(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
@@ -35,7 +39,8 @@ impl Database {
     }
     pub fn initialize_automations_schema(&self) -> Result<(), rusqlite::Error> {
         self.apply_product_migration(&SCHEMA)?;
-        self.apply_product_migration(&AGENT_TURNS)
+        self.apply_product_migration(&AGENT_TURNS)?;
+        self.apply_product_migration(&PROACTIVE)
     }
     pub fn list_automations(&self) -> Result<Vec<Automation>, String> {
         let conn = self.conn();

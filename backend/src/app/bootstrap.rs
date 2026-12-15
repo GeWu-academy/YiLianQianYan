@@ -201,6 +201,7 @@ impl AppServer {
 
         let resource_budget = crate::modules::resource::policy::startup_budget(&db)?;
         let server = Self {
+            proactive: Default::default(),
             software_runtime,
             plugin_services: Arc::new(
                 crate::plugin::service_runtime::PluginServiceRuntime::default(),
@@ -403,6 +404,10 @@ pub(crate) async fn create_server_with_control_session_and_browser(
     // blocks startup — it just becomes Unavailable.
     server.register_mcp_servers_from_db();
     server.refresh_mcp_runtime().await;
+    crate::modules::automation::proactive::start(
+        server.clone(),
+        server.cloud_revocation_retry_cancel.child_token(),
+    );
     crate::modules::automation::start_scheduler(
         server.clone(),
         server.cloud_revocation_retry_cancel.child_token(),

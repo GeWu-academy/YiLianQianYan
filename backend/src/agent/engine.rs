@@ -904,6 +904,7 @@ async fn run_react_loop_inner(
             )
             .await?
         };
+        super::reality::attach(&mut model_messages);
         if continuing_reply {
             model_messages.push(ChatMessage::user(CONTINUE_REPLY));
         }
@@ -1164,6 +1165,21 @@ async fn run_react_loop_inner(
                 for (i, tc) in tool_calls.iter().enumerate() {
                     if cancel_token.is_cancelled() {
                         return Err("已取消".to_string());
+                    }
+                    if tc.function.name == "software_act"
+                        && tool_registry.get("software_act").is_none()
+                    {
+                        let guidance = if tool_registry.get(super::wechat::SEND).is_some() {
+                            "未执行。发送微信只可用 software_wechat_send(recipient,value)。用户明确指定当前聊天时 recipient 填当前会话；若正文或对象不清楚请先询问。"
+                        } else {
+                            "未执行。本轮没有 software_act，请仅使用本轮列出的工具。若要发微信，请用户明确说明微信收件人或当前会话及正文。"
+                        };
+                        state.add_tool_result(
+                            tc.id.clone(),
+                            tc.function.name.clone(),
+                            guidance.to_string(),
+                        );
+                        continue;
                     }
                     if tc.function.name == super::wechat::SEND
                         && tool_calls[..i]

@@ -4,6 +4,7 @@ mod attention_tests;
 mod file_events;
 pub mod model;
 pub mod personal;
+pub mod proactive;
 mod scheduler;
 
 pub use scheduler::start_scheduler;

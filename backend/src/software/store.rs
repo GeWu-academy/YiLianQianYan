@@ -14,6 +14,8 @@ pub(super) struct Receipt {
 pub(super) struct Inventory {
     pub schema_version: u32,
     pub revision: u64,
+    #[serde(default)]
+    pub rules: BTreeMap<String, super::MountRules>,
     pub registrations: BTreeMap<String, Registration>,
     pub sessions: BTreeMap<String, Session>,
     pub operations: BTreeMap<String, Receipt>,
@@ -23,6 +25,7 @@ impl Default for Inventory {
         Self {
             schema_version: 1,
             revision: 0,
+            rules: BTreeMap::new(),
             registrations: BTreeMap::new(),
             sessions: BTreeMap::new(),
             operations: BTreeMap::new(),

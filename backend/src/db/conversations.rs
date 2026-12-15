@@ -151,7 +151,7 @@ impl MessageRow {
     }
 }
 
-pub(super) fn insert_chat_message_on(
+pub(crate) fn insert_chat_message_on(
     conn: &rusqlite::Connection,
     msg: &MessageRow,
     reasoning: Option<&str>,

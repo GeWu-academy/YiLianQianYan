@@ -16,6 +16,20 @@ const SCHEMA: ProductMigrationSpec = ProductMigrationSpec::new(
     CREATE INDEX memory_activity_recent ON memory_activity(recorded_at DESC, id DESC);",
 );
 mod revisions;
+
+// Only successful, memory-enabled chat turns can corroborate a later preference.
+// Keep the original activity as the sole text source and discard evidence on removal.
+const PREFERENCE_EVIDENCE: ProductMigrationSpec = ProductMigrationSpec::new(
+    1188,
+    "1188_preference_evidence",
+    MigrationOwner::V1TaskWorld,
+    "CREATE TABLE preference_evidence(
+        activity_id TEXT PRIMARY KEY REFERENCES memory_activity(id) ON DELETE CASCADE,
+        scope TEXT NOT NULL, digest TEXT NOT NULL);
+     CREATE INDEX preference_evidence_match ON preference_evidence(scope,digest);
+     CREATE TRIGGER drop_edited_preference AFTER UPDATE OF content ON memory_activity BEGIN
+        DELETE FROM preference_evidence WHERE activity_id=OLD.id; END;",
+);
 const BACKFILL_KEY: &str = "memory_activity_backfilled";
 pub(super) const AUTOMATION_INPUTS: &str = "automation_inputs AS (
     SELECT json_extract(payload,'$.assistant_turn_id') AS message_id,
@@ -145,6 +159,7 @@ impl Database {
         self.apply_product_migration(&SCHEMA)?;
         self.apply_product_migration(&REMOVED_SOURCES)?;
         self.apply_product_migration(&revisions::SCHEMA)?;
+        self.apply_product_migration(&PREFERENCE_EVIDENCE)?;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let imported: bool = tx.query_row(

@@ -22,14 +22,14 @@ impl SoftwareRuntime {
         let workspace = self.db.conversation_workspace(conversation)?;
         let (registered, active, stopped) = {
             let state = self.state.lock();
-            let mut registered = 0;
+            let mut registered = Vec::new();
             let mut stopped = 0;
             let mut active = Vec::new();
             for app in state.registrations.values().filter(|app| {
                 app.config.adapter == "wechat"
                     && (app.config.workspace_id.is_none() || app.config.workspace_id == workspace)
             }) {
-                registered += 1;
+                registered.push(app.id.clone());
                 for s in state
                     .sessions
                     .values()
@@ -48,18 +48,25 @@ impl SoftwareRuntime {
             }
             (registered, active, stopped)
         };
-        let monitoring = active
+        let monitoring = self
+            .monitor_statuses()
+            .iter()
+            .filter(|m| registered.contains(&m.registration_id))
+            .count();
+        let monitored_sessions = active
             .iter()
             .filter(|(session, _, _)| self.supervision_status(session)["enabled"] == true)
             .count();
         Ok(json!({
-            "registered":registered, "connected":active.len(), "paused_or_unconfirmed":stopped,
+            "registered":registered.len(), "connected":active.len(), "paused_or_unconfirmed":stopped,
             "observable":active.iter().filter(|(_,read,_)| *read).count(),
             "controllable":active.iter().filter(|(_,read,write)| *read && *write).count(),
-            "monitor_enabled":monitoring,
+            "monitor_enabled":monitoring,"monitored_sessions":monitored_sessions,
             "next":if active.is_empty() {"在软件挂载中连接微信，或核对已停止的会话"}
               else if !active.iter().any(|(_,read,_)|*read) {"微信已连接，未允许常规观察。可在登记与许可管理授权。仅发送一条消息可使用单次审批。"}
-              else {"按会话的 supervision.controls 判断控件监管是否生效，只有 watching 表示正在监管"}
+              else if monitoring==0 {"当前项目内微信未开启后台监管。软件挂载 → 登记与许可 → 后台监管"}
+              else if monitored_sessions==0 {"已开启后台监管，但目标不是当前活动窗口，选择当前窗口并切换监管"}
+              else {"已开启后台监管。controls=watching 表示读到控件，reading_chat=true 才表示读到微信会话。reconnect_required 表示窗口变化，需重新连接"}
         }))
     }
 
@@ -117,6 +124,7 @@ impl SoftwareRuntime {
         recipient: &str,
         text: &str,
         operation_id: &str,
+        current_only: bool,
     ) -> Result<(Session, WechatSendReceipt), SoftwareError> {
         let prior = self.check_wechat_target(&target, revision)?;
         let mut evidence = None;
@@ -125,8 +133,26 @@ impl SoftwareRuntime {
             &prior.registration_id,
             Some(&target.session_id),
             "wechat_send",
-            json!([conversation, target, revision, recipient, text]),
+            json!([
+                conversation,
+                target,
+                revision,
+                recipient,
+                text,
+                current_only
+            ]),
             |cancel| {
+                let rules = self.rules_for(&prior.registration_id);
+                if rules.block_send
+                    || rules.block_actions
+                    || !rules.admits(recipient)
+                    || (!rules.conversations.is_empty() && !current_only)
+                {
+                    return Err(SoftwareError::new(
+                        "restricted_chat",
+                        "托管规则不允许发送或切换到该会话。",
+                    ));
+                }
                 let actual = self
                     .wechat_send_target(conversation)
                     .map_err(|e| SoftwareError::new("wechat_scope_changed", e))?;
@@ -140,7 +166,14 @@ impl SoftwareRuntime {
                 let host = self.host()?;
                 host.verify(&identity)?;
                 Self::check_cancel(cancel)?;
-                let proof = host.send_wechat_message(&identity, recipient, text, cancel)?;
+                if current_only && self.wechat_conversation(&target)?.title.trim() != recipient {
+                    return Err(SoftwareError::new(
+                        "wechat_target_changed",
+                        "审批后当前聊天已改变，请重新核对收件人。",
+                    ));
+                }
+                let proof =
+                    host.send_wechat_message(&identity, recipient, text, cancel, current_only)?;
                 if !proof.confirms_local_send(recipient) {
                     return Err(SoftwareError::unknown(
                         "微信发送证据不完整，请检查原会话，切勿重发。",

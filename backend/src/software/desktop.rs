@@ -25,15 +25,19 @@ impl SoftwareRuntime {
         desktop: &str,
         operation: &str,
     ) -> Result<Session, SoftwareError> {
-        let destination = uuid::Uuid::parse_str(desktop)
-            .map_err(|_| SoftwareError::new("invalid_desktop", "请重新选择 Windows 桌面"))?;
+        let destination = match desktop {
+            "new" => "new".to_owned(),
+            _ => uuid::Uuid::parse_str(desktop)
+                .map_err(|_| SoftwareError::new("invalid_desktop", "请重新选择 Windows 桌面"))?
+                .to_string(),
+        };
         let registration = self.cleanup_session(&target)?.registration_id;
         self.run_operation(
             operation,
             &registration,
             Some(&target.session_id),
             "move_desktop",
-            json!({"target":target,"desktop":destination.to_string()}),
+            json!({"target":target,"desktop":destination}),
             |token| {
                 let (session, _) = self.session(&target)?;
                 if session.state != "active" {
@@ -45,7 +49,7 @@ impl SoftwareRuntime {
                 Self::check_cancel(token)?;
                 let window = self
                     .host()?
-                    .move_desktop(&session.window.identity, &destination.to_string())?;
+                    .move_desktop(&session.window.identity, &destination)?;
                 if window.identity != session.window.identity {
                     return Err(SoftwareError::unknown("窗口已变化，无法确认移动结果"));
                 }
@@ -56,6 +60,7 @@ impl SoftwareRuntime {
 
     pub fn pin_preview(&self, target: SessionTarget) -> Result<(), SoftwareError> {
         let (session, registration) = self.session(&target)?;
+        self.require_whole_window(&registration.id)?;
         self.check_window_pixels()?;
         let window = self.verify_ai_allowed(&target, "observe")?;
         if window.identity != session.window.identity || !window.visible || window.minimized {
@@ -104,6 +109,7 @@ impl SoftwareRuntime {
                 "软件窗口或许可发生变化",
             ));
         }
+        self.require_whole_window(&registration.id)?;
         self.check_window_pixels()?;
         let current = self.verify_ai_allowed(&target, "observe")?;
         if current.identity != pin.identity {

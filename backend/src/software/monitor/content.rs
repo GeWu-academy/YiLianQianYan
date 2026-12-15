@@ -9,6 +9,12 @@ pub(super) struct Snapshot {
     chat: Option<(String, Vec<String>)>,
 }
 
+impl Snapshot {
+    pub(super) fn reading_chat(&self) -> bool {
+        self.source == Source::WechatConversation
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Source {
     Controls,
@@ -58,21 +64,28 @@ pub(super) fn sample(
     if !authorized(runtime, registration, session_id, target) {
         return None;
     }
+    let rules = runtime.rules_for(&registration.id);
+    if rules.block_monitor {
+        return None;
+    }
     let conversation = (registration.config.adapter == "wechat"
         && registration.config.allow_content)
         .then(|| host.wechat_conversation(target).ok())
         .flatten();
     let (source, lines, chat) = if let Some(conversation) = conversation {
-        let mut lines = BTreeSet::new();
-        if !conversation.draft.is_empty() {
-            collect_text(&mut lines, &format!("未发送草稿：{}", conversation.draft));
+        if !rules.admits(&conversation.title) {
+            return None;
         }
+        let lines = BTreeSet::new();
         (
             Source::WechatConversation,
             lines,
             Some((conversation.title, conversation.message_rows)),
         )
     } else {
+        if !rules.conversations.is_empty() {
+            return None;
+        }
         // Monitoring leaves the chat's actionable observation untouched.
         let controls = host
             .observe(

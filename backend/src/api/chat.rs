@@ -22,6 +22,8 @@ pub(crate) mod grounding;
 pub(crate) mod lanes;
 #[path = "chat_lifecycle.rs"]
 pub(crate) mod lifecycle;
+#[path = "chat_memory_capture.rs"]
+mod memory_capture;
 #[path = "chat_options.rs"]
 pub(crate) mod options;
 #[path = "chat_recall.rs"]
@@ -1275,6 +1277,14 @@ pub async fn chat_handler(
 
     let db_clone = db.clone();
     let bound_agent = runtime.agent_id.clone();
+    let promote = ordinary
+        && !channel_context
+        && !goal_bound
+        && recall_reply.is_none()
+        && req.resource_ids.is_empty()
+        && recall::enabled(&runtime)
+        && !crate::modules::automation::personal::dispatching_automatic_input();
+    let promotion_id = user_message_id.clone();
     let chat_turn_model = crate::execution::context::ChatTurnModel {
         conversation_id: conv_id.clone(),
         turn_id: accepted_turn_id.clone(),
@@ -1310,7 +1320,7 @@ pub async fn chat_handler(
                 &server,
                 &server.workspace_root,
                 Arc::clone(&tool_registry),
-                bound_agent,
+                bound_agent.clone(),
             );
             let execution = engine::run_react_loop_with_channel(
                 &mut agent_state,
@@ -1417,6 +1427,25 @@ pub async fn chat_handler(
                     .await;
             }
             Ok(engine::RunOutcome::Done { .. }) => {
+                if promote
+                    && !cancel_token.is_cancelled()
+                    && !agent_state.messages[new_start..].iter().any(|m| {
+                        m.tool_calls.as_ref().is_some_and(|calls| {
+                            calls.iter().any(|c| {
+                                matches!(c.function.name.as_str(), "save_memory" | "update_memory")
+                            })
+                        })
+                    })
+                {
+                    memory_capture::capture(
+                        &server,
+                        &conv_clone,
+                        &promotion_id,
+                        &message,
+                        bound_agent,
+                    )
+                    .await;
+                }
                 let _ = handoff.set_status(
                     &db_clone,
                     &conv_clone,
@@ -1710,6 +1739,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn chat_memory_promotion_persists_real_turns_without_model_tool_calls() {
+        let (base_url, _, provider) = start_mock_llm().await;
+        let database = TempDatabase::new();
+        let (server, token) = test_server(&database, &base_url);
+        let id = server.db.create_conversation("长期偏好").unwrap().id;
+        let preference = "我偏好简洁的回答";
+        for (msg, count) in [
+            ("请记住，我的称呼是小雨", 1),
+            (preference, 1),
+            (preference, 2),
+            (preference, 2),
+        ] {
+            send_chat(
+                server.clone(),
+                &token,
+                json!({"conversation_id":id,"workspace_mode":"auto","message":msg}),
+            )
+            .await;
+            let stored:i64=server.db.conn().query_row("SELECT COUNT(*) FROM memories WHERE source_conversation_id=?1 AND source='auto'",[&id],|r|r.get(0)).unwrap();
+            assert_eq!(stored, count, "{msg}");
+        }
+        let other = server.db.create_conversation("新对话").unwrap().id;
+        for (chat, msg) in [
+            (&id, "我喜欢先说结论"),
+            (&other, "我偏好结论先行"),
+            (&id, "我更喜欢先给结论"),
+        ] {
+            send_chat(
+                server.clone(),
+                &token,
+                json!({"conversation_id":chat,"workspace_mode":"auto","message":msg}),
+            )
+            .await;
+        }
+        let (count,origin):(i64,String) = server.db.conn().query_row(
+            "SELECT count(*),source_conversation_id FROM memories WHERE content LIKE '%结论%' AND source='auto'",
+            [],|row|Ok((row.get(0)?,row.get(1)?))).unwrap();
+        assert_eq!((count, origin), (1, other));
+        provider.abort();
+    }
+
+    #[tokio::test]
     async fn interaction_auto_keeps_discussion_read_only_and_uses_work_tools_for_delivery() {
         let (base_url, requests, provider) = start_mock_llm().await;
         let database = TempDatabase::new();
@@ -1822,6 +1893,39 @@ mod tests {
             .iter()
             .filter(|message| message["role"] == "user" && message["content"] == content)
             .count()
+    }
+
+    #[tokio::test]
+    async fn latest_discussion_uses_real_completed_turn_only_in_its_space() {
+        let (base_url, requests, mock) = start_mock_llm().await;
+        let database = TempDatabase::new();
+        let (server, token) = test_server(&database, &base_url);
+        let old = server.db.create_conversation("旧话题").unwrap();
+        let prior = server.db.create_conversation("视觉方案").unwrap();
+        let now = chrono::Utc::now().timestamp_millis();
+        for (id, time, answer) in [
+            (&old.id, now - 2000, "OLD_TOPIC_784"),
+            (&prior.id, now - 1000, "RED_SAIL_612"),
+        ] {
+            for (role, text, ts) in [
+                ("user", "讨论项目主题", time),
+                ("assistant", answer, time + 1),
+            ] {
+                server
+                    .db
+                    .add_message(&message_row(id, role, text, ts))
+                    .unwrap();
+            }
+        }
+        let current = server.db.create_conversation("新对话").unwrap();
+        send_chat(server.clone(),&token,json!({"conversation_id":current.id,"message":"测试跨对话记忆，你还记得之前最新讨论的话题吗"})).await;
+        mock.abort();
+        let captured = requests.lock().await;
+        let content = captured.last().unwrap()["messages"][0]["content"]
+            .as_str()
+            .unwrap();
+        assert!(content.contains("RED_SAIL_612"));
+        assert!(!content.contains("OLD_TOPIC_784"));
     }
 
     #[tokio::test]

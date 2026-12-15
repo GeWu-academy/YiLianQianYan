@@ -26,7 +26,9 @@ const SOURCES: &str = "
       AND NOT EXISTS (SELECT 1 FROM channel_robot_runs WHERE conversation_id=c.id)
       AND EXISTS (SELECT 1 FROM messages WHERE conversation_id=c.id AND role='assistant'
         AND length(trim(content))>0 AND content NOT LIKE ?4||'%')
-    ORDER BY CASE WHEN ?3<>'' AND instr(lower(c.title),lower(?3))>0 THEN 0 ELSE 1 END,
+";
+const RANKING: &str =
+    "    ORDER BY CASE WHEN ?3<>'' AND instr(lower(c.title),lower(?3))>0 THEN 0 ELSE 1 END,
              c.updated_at DESC,c.rowid DESC
     LIMIT 50";
 
@@ -36,7 +38,9 @@ fn read_sources(
     source: Option<&str>,
     topic: &str,
 ) -> Result<Vec<PriorChat>, String> {
-    let mut statement = conn.prepare(SOURCES).map_err(|error| error.to_string())?;
+    let mut statement = conn
+        .prepare(&format!("{SOURCES}{RANKING}"))
+        .map_err(|error| error.to_string())?;
     let mut chats = statement
         .query_map(params![conversation, source, topic, CHOICE_INTRO], |row| {
             Ok(PriorChat {
@@ -80,6 +84,90 @@ fn read_sources(
 }
 
 impl Database {
+    /// Use the latest completed turn, not the conversation's rename or pin time.
+    pub(crate) fn latest_prior_chat(
+        &self,
+        conversation: &str,
+    ) -> Result<Option<PriorChat>, String> {
+        self.initialize_conversation_goal_bindings()?;
+        self.initialize_memory_activity()
+            .map_err(|e| e.to_string())?;
+        let conn = self.conn();
+        let query=format!("WITH eligible AS ({})
+            SELECT e.id,e.title,a.created_at
+            FROM eligible e JOIN messages a ON a.conversation_id=e.id
+            JOIN memory_activity ma ON ma.id='message:'||a.id AND ma.kind='assistant_message'
+            WHERE a.role='assistant' AND length(trim(a.content))>0 AND a.content NOT LIKE ?4||'%'
+              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=e.id
+                  AND m.role IN ('assistant','user') AND (m.created_at,m.rowid)>(a.created_at,a.rowid))
+            ORDER BY a.created_at DESC,a.rowid DESC LIMIT 12", SOURCES);
+        let mut candidates = conn.prepare(&query).map_err(|e| e.to_string())?;
+        let mut pairs=conn.prepare("SELECT m.role,m.content,ma.id FROM messages m
+            LEFT JOIN memory_activity ma ON ma.id='message:'||m.id AND ma.conversation_id=m.conversation_id
+            AND ma.kind=CASE WHEN m.role='user' THEN 'chat_message' ELSE 'assistant_message' END
+            WHERE m.conversation_id=?1 AND m.role IN ('user','assistant') AND length(trim(m.content))>0
+            ORDER BY m.created_at DESC,m.rowid DESC LIMIT 4").map_err(|e|e.to_string())?;
+        let rows = candidates
+            .query_map(
+                params![conversation, None::<String>, "", CHOICE_INTRO],
+                |r| {
+                    Ok(PriorChat {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        updated_at: r.get(2)?,
+                        excerpts: vec![],
+                    })
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let mut chat = row.map_err(|e| e.to_string())?;
+            let data = pairs
+                .query_map([&chat.id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        if r.get::<_, Option<String>>(2)?.is_some() {
+                            r.get::<_, String>(1)?
+                        } else {
+                            String::new()
+                        },
+                    ))
+                })
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            let mut turns = Vec::new();
+            for pair in data.chunks_exact(2) {
+                if pair.iter().any(|(_, t)| t.is_empty())
+                    || pair[0].0 != "assistant"
+                    || pair[1].0 != "user"
+                    || pair[0].1.starts_with(CHOICE_INTRO)
+                    || pair
+                        .iter()
+                        .any(|(_, t)| crate::safety::contains_sensitive_content(t))
+                    || ["仅限本对话", "不要记住", "不要记忆", "仅当前对话"]
+                        .iter()
+                        .any(|v| pair[1].1.contains(v))
+                {
+                    break;
+                }
+                turns.extend(
+                    pair.iter()
+                        .map(|(r, t)| (r.clone(), crate::utils::text::truncate_chars(t, 640))),
+                );
+            }
+            if !turns.is_empty() {
+                turns.reverse();
+                chat.excerpts = turns;
+                if crate::safety::contains_sensitive_content(&chat.title) {
+                    chat.title = "上次对话".into();
+                }
+                return Ok(Some(chat));
+            }
+        }
+        Ok(None)
+    }
+
     pub(crate) fn find_prior_chat(
         &self,
         conversation: &str,

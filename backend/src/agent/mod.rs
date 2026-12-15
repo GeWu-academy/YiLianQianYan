@@ -5,6 +5,7 @@ pub mod delegation;
 pub mod engine;
 pub mod memory;
 pub mod observation;
+pub(crate) mod reality;
 pub mod state;
 pub(crate) mod steering;
 pub(crate) mod subagent_runtime;

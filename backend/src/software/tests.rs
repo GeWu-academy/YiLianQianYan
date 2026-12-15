@@ -13,6 +13,7 @@ struct FixtureHost {
     hidden: AtomicBool,
     candidates: Mutex<Vec<WindowCandidate>>,
     mode: Mutex<String>,
+    chat_title: Mutex<Option<String>>,
     gates: Mutex<Option<(Arc<Barrier>, Arc<Barrier>)>>,
 }
 impl FixtureHost {
@@ -45,6 +46,7 @@ impl FixtureHost {
             lost: AtomicBool::new(false),
             hidden: AtomicBool::new(false),
             mode: Mutex::new("independent".into()),
+            chat_title: Mutex::new(None),
             gates: Mutex::new(None),
         }
     }
@@ -61,12 +63,30 @@ impl FixtureHost {
     }
 }
 impl SoftwareHost for FixtureHost {
+    fn wechat_conversation(
+        &self,
+        target: &WindowIdentity,
+    ) -> Result<WechatConversation, SoftwareError> {
+        self.verify(target)?;
+        let title = self.chat_title.lock().clone().ok_or_else(|| {
+            SoftwareError::new("wechat_conversation_unavailable", "测试聊天未打开")
+        })?;
+        Ok(WechatConversation {
+            rows: vec![],
+            title,
+            messages: vec![],
+            message_rows: vec![],
+            draft: String::new(),
+            minimized: false,
+        })
+    }
     fn send_wechat_message(
         &self,
         target: &WindowIdentity,
         recipient: &str,
         text: &str,
         cancel: &AtomicBool,
+        _current_only: bool,
     ) -> Result<WechatSendReceipt, SoftwareError> {
         self.verify(target)?;
         assert_eq!((recipient, text), ("测试联系人", "一条模拟消息"));
@@ -288,13 +308,16 @@ fn registration_permissions_default_closed_and_no_launch_on_discovery() {
         .is_err());
     let mut expanded = registration.config.clone();
     expanded.allow_observe = true;
-    assert_eq!(
-        runtime
-            .update(&registration.id, registration.revision, expanded)
-            .unwrap_err()
-            .code,
-        "software_session_active"
-    );
+    let saved = runtime
+        .update(&registration.id, registration.revision, expanded)
+        .unwrap();
+    assert!(saved.config.allow_observe && !saved.config.allow_actions);
+    assert!(runtime.observe(session.target()).is_err());
+    let fresh = runtime.sessions().unwrap().pop().unwrap();
+    assert!(runtime.observe(fresh.target()).is_ok());
+    assert!(runtime
+        .ensure_ai_allowed(&fresh.target(), "control")
+        .is_err());
 }
 #[test]
 fn exact_candidate_and_multinstance_choice_never_fallback_to_first() {
@@ -516,75 +539,5 @@ mod recovery;
 #[path = "tests/sessions.rs"]
 mod sessions;
 
-#[test]
-fn wechat_draft_tool_pins_one_writable_window_before_approval() {
-    let (_, runtime, host, registration) = setup(false);
-    let tool = crate::tools::software::software_tools(runtime.clone())
-        .into_iter()
-        .find(|tool| tool.name() == "software_wechat_draft")
-        .unwrap();
-    let session = attached(&runtime, &host, &registration);
-    let request = || serde_json::json!({"group":"cs一群","value":"cs2","replace":true});
-    assert!(tool.prepare_call_arguments("chat", &mut request()).is_err());
-    runtime
-        .mutate(|inventory| {
-            let config = &mut inventory
-                .registrations
-                .get_mut(&registration.id)
-                .unwrap()
-                .config;
-            config.adapter = "wechat".into();
-            config.allow_observe = true;
-            Ok(())
-        })
-        .unwrap();
-    assert!(tool
-        .prepare_call_arguments("chat", &mut request())
-        .unwrap_err()
-        .contains("许可"));
-    runtime
-        .mutate(|inventory| {
-            inventory
-                .registrations
-                .get_mut(&registration.id)
-                .unwrap()
-                .config
-                .allow_actions = true;
-            Ok(())
-        })
-        .unwrap();
-    let mut approved = request();
-    tool.prepare_call_arguments("chat", &mut approved).unwrap();
-    assert_eq!(approved["target"], serde_json::json!(session.target()));
-    assert!(tool.security_descriptor(&approved).is_ok());
-    runtime
-        .mutate(|inventory| {
-            let mut second = session.clone();
-            second.id = "other".into();
-            inventory.sessions.insert(second.id.clone(), second);
-            Ok(())
-        })
-        .unwrap();
-    assert!(tool
-        .prepare_call_arguments("chat", &mut request())
-        .unwrap_err()
-        .contains("多个"));
-    runtime.stop(session.target()).unwrap();
-    assert!(tool.security_descriptor(&approved).is_err());
-    let mut fresh = request();
-    tool.prepare_call_arguments("chat", &mut fresh).unwrap();
-    assert_eq!(fresh["target"]["session_id"], "other");
-    runtime
-        .mutate(|inventory| {
-            inventory
-                .registrations
-                .get_mut(&registration.id)
-                .unwrap()
-                .config
-                .workspace_id = Some("other-project".into());
-            Ok(())
-        })
-        .unwrap();
-    assert!(tool.prepare_call_arguments("chat", &mut request()).is_err());
-    assert_eq!(host.actions.load(Ordering::Acquire), 0);
-}
+#[path = "tests/wechat_draft.rs"]
+mod wechat_draft;

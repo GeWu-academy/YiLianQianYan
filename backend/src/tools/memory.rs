@@ -12,7 +12,7 @@ use crate::{
 
 use super::{RiskLevel, Tool, ToolExecutionContext, ToolResult};
 
-pub(crate) struct SaveMemoryTool(pub(crate) Database);
+pub(crate) struct SaveMemoryTool(pub(crate) Database, pub(crate) Option<String>);
 
 #[derive(Deserialize)]
 struct SaveMemoryArgs {
@@ -77,9 +77,9 @@ impl Tool for SaveMemoryTool {
             &CreateMemoryRequest {
                 content: args.content.trim().to_string(),
                 category: args.category.as_str().to_string(),
-                source: "manual".into(),
+                source: if self.1.is_some() { "auto" } else { "manual" }.into(),
                 source_conversation_id: context.conversation_id().map(str::to_owned),
-                metadata: None,
+                metadata: self.1.clone(),
             },
             args.scope,
         ) {

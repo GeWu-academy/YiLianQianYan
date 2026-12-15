@@ -125,6 +125,19 @@ impl SoftwareRuntime {
                 "Explicitly enable observation for this software registration first",
             ));
         }
+        let rules = self.rules_for(&registration.id);
+        if action == "window_ocr" {
+            self.require_whole_window(&registration.id)?;
+        }
+        if !matches!(action, "observe" | "window_ocr" | "wechat_conversation")
+            && (rules.block_actions
+                || (!rules.conversations.is_empty() && action != "wechat_draft"))
+        {
+            return Err(SoftwareError::new(
+                "restricted_action",
+                "托管规则未允许此操作。",
+            ));
+        }
         if action == "window_ocr" && !registration.config.allow_window_ocr {
             return Err(SoftwareError::new(
                 "window_ocr_not_authorized",
@@ -161,6 +174,12 @@ impl SoftwareRuntime {
         self.verify_ai_allowed(target, "wechat_conversation")?;
         let conversation = self.host()?.wechat_conversation(&session.window.identity)?;
         self.verify_ai_allowed(target, "wechat_conversation")?;
+        if !self.rules_for(&registration.id).admits(&conversation.title) {
+            return Err(SoftwareError::new(
+                "restricted_chat",
+                "当前会话不在允许名单内。",
+            ));
+        }
         Ok(conversation)
     }
     pub(super) fn check_window_pixels(&self) -> Result<(), SoftwareError> {
@@ -182,6 +201,7 @@ impl SoftwareRuntime {
                 "请选择已连接的微信窗口",
             ));
         }
+        self.require_whole_window(&registration.id)?;
         let window = self.verify_ai_allowed(&target, "observe")?;
         if !window.visible || window.minimized {
             return Err(SoftwareError::new(
@@ -227,7 +247,16 @@ impl SoftwareRuntime {
             "wechat_draft",
             serde_json::json!([target, group, text, replace]),
             |token| {
-                let window = self.verify_ai_allowed(&target, "control")?;
+                let window = self.verify_ai_allowed(&target, "wechat_draft")?;
+                if !self.rules_for(&registration.id).conversations.is_empty() {
+                    let title = self.wechat_conversation(&target)?.title;
+                    if group != Some(title.as_str()) {
+                        return Err(SoftwareError::new(
+                            "restricted_chat",
+                            "请明确指定当前获准的会话再填写草稿。",
+                        ));
+                    }
+                }
                 if matches!(window.mode.as_str(), "isolated" | "virtual") {
                     return Err(SoftwareError::new(
                         "foreground_required",
@@ -278,6 +307,7 @@ impl SoftwareRuntime {
         let _gate = self.gate.lock();
         self.ensure_ai_allowed(&target, "observe")?;
         let (session, registration) = self.session(&target)?;
+        self.require_whole_window(&registration.id)?;
         let observation_id = uuid::Uuid::new_v4().to_string();
         let host = self.host()?;
         let mut controls = match query {

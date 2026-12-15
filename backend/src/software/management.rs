@@ -152,19 +152,79 @@ impl SoftwareRuntime {
     ) -> Result<Registration, SoftwareError> {
         validate(&mut config)?;
         self.workspace_ready(config.workspace_id.as_deref())?;
-        let updated=self.mutate(|state|{
-            let previous=state.registrations.get(id).cloned().ok_or_else(||SoftwareError::new("software_not_found","Software registration does not exist"))?;
-            if previous.revision!=revision{return Err(SoftwareError::new("stale_software_revision","Software registration changed; refresh before saving"))}
-            let active=state.sessions.values().any(|s|s.registration_id==id&&!matches!(s.state.as_str(),"released"|"interrupted"|"lost"))||state.operations.values().any(|r|r.record.registration_id==id&&r.record.state=="running");
-            let mut restrictive=previous.config.clone();restrictive.allow_observe=config.allow_observe;restrictive.allow_actions=config.allow_actions;restrictive.allow_content=config.allow_content;restrictive.allow_window_ocr=config.allow_window_ocr;
-            let shrinking=restrictive==config&&(!config.allow_window_ocr||previous.config.allow_window_ocr)&&(!config.allow_content||previous.config.allow_content)&&(!config.allow_observe||previous.config.allow_observe)&&(!config.allow_actions||previous.config.allow_actions);
-            if active&&!shrinking{return Err(SoftwareError::new("software_session_active","Release active sessions before changing the executable, project or expanding permissions"))}
-            let registration=Registration{id:id.into(),revision:revision.checked_add(1).ok_or_else(||SoftwareError::new("software_revision_overflow","Registration revision overflow"))?,config};
-            state.registrations.insert(id.into(),registration.clone());
-            for session in state.sessions.values_mut().filter(|s|s.registration_id==id&&s.state!="released"){
-                session.generation=session.generation.saturating_add(1);
-                if active&&!matches!(session.state.as_str(),"result_unknown"|"interrupted"|"lost"){session.state="stopped".into();session.last_error=Some("Automation stopped because software permissions changed".into());}
-            }Ok(registration)
+        let updated = self.mutate(|state| {
+            let previous = state
+                .registrations
+                .get(id)
+                .ok_or_else(|| SoftwareError::new("software_not_found", "找不到软件登记"))?;
+            if previous.revision != revision {
+                return Err(SoftwareError::new(
+                    "stale_software_revision",
+                    "软件登记已变更，请刷新后保存",
+                ));
+            }
+            let old = &previous.config;
+            let running = state
+                .operations
+                .values()
+                .any(|r| r.record.registration_id == id && r.record.state == "running");
+            let connected = state.sessions.values().any(|s| {
+                s.registration_id == id
+                    && !matches!(s.state.as_str(), "released" | "interrupted" | "lost")
+            });
+            if (connected || running)
+                && (old.name != config.name
+                    || old.adapter != config.adapter
+                    || old.executable != config.executable
+                    || old.workspace_id != config.workspace_id)
+            {
+                return Err(SoftwareError::new(
+                    "software_session_active",
+                    "更换程序或项目需要先断开会话。连接中可以直接调整 AI 许可。",
+                ));
+            }
+            if old.adapter != config.adapter
+                || old.executable != config.executable
+                || old.workspace_id != config.workspace_id
+            {
+                state.rules.remove(id);
+            }
+            let grants = [
+                (old.allow_observe, config.allow_observe),
+                (old.allow_content, config.allow_content),
+                (old.allow_actions, config.allow_actions),
+                (old.allow_window_ocr, config.allow_window_ocr),
+            ];
+            if running && grants.iter().any(|&(was, now)| !was && now) {
+                return Err(SoftwareError::new(
+                    "software_operation_pending",
+                    "当前操作完成后即可增加许可，无需断开。",
+                ));
+            }
+            let revoked = grants.iter().any(|&(was, now)| was && !now);
+            let registration = Registration {
+                id: id.into(),
+                revision: revision.checked_add(1).ok_or_else(|| {
+                    SoftwareError::new(
+                        "software_revision_overflow",
+                        "Registration revision overflow",
+                    )
+                })?,
+                config,
+            };
+            state.registrations.insert(id.into(), registration.clone());
+            for session in state
+                .sessions
+                .values_mut()
+                .filter(|s| s.registration_id == id && s.state != "released")
+            {
+                session.generation = session.generation.saturating_add(1);
+                if revoked && session.state == "active" {
+                    session.state = "stopped".into();
+                    session.last_error = Some("已收回部分许可，自动化已暂停。".into());
+                }
+            }
+            Ok(registration)
         })?;
         self.epoch.fetch_add(1, Ordering::AcqRel);
         self.observations.lock().clear();
@@ -201,6 +261,7 @@ impl SoftwareRuntime {
                     "Restore and release all software sessions before removing this registration",
                 ));
             }
+            state.rules.remove(id);
             state.registrations.remove(id);
             Ok(())
         })?;

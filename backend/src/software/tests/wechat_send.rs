@@ -263,3 +263,42 @@ fn one_message_rejects_extra_fields_changed_registration_and_ambiguous_target() 
         .contains("多个"));
     assert_eq!(host.actions.load(Ordering::Acquire), 0);
 }
+
+#[test]
+fn current_chat_is_resolved_before_review_and_changed_title_blocks_dispatch() {
+    let (runtime, host, session) = linked();
+    let mut tools = ToolRegistry::new();
+    tools.register_software(runtime.clone());
+    let tool = tools.get(SEND).unwrap();
+    let mut args = json!({"recipient":"当前会话","value":"一条模拟消息"});
+    *host.chat_title.lock() = Some("受控测试群".into());
+    assert!(tool.prepare_call_arguments("chat", &mut args).is_err());
+    runtime
+        .mutate(|state| {
+            let app = state
+                .registrations
+                .get_mut(&session.registration_id)
+                .unwrap();
+            app.config.allow_observe = true;
+            app.config.allow_content = true;
+            Ok(())
+        })
+        .unwrap();
+    tool.prepare_call_arguments("chat", &mut args).unwrap();
+    assert_eq!(args["recipient"], "受控测试群");
+    assert_eq!(args["current_only"], true);
+    *host.chat_title.lock() = Some("另一个群".into());
+    let e = runtime
+        .send_wechat_once(
+            "chat",
+            session.target(),
+            args["registration_revision"].as_u64().unwrap(),
+            "受控测试群",
+            "一条模拟消息",
+            args["operation_id"].as_str().unwrap(),
+            true,
+        )
+        .unwrap_err();
+    assert_eq!(e.code, "wechat_target_changed");
+    assert_eq!(host.actions.load(Ordering::Acquire), 0);
+}

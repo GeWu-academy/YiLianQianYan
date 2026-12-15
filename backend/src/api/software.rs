@@ -46,6 +46,19 @@ pub fn router() -> Router<Arc<AppServer>> {
     Router::new()
         .route("/api/software", get(list))
         .route(
+            "/api/software/sessions/:id/window-snapshot",
+            post(window_snapshot),
+        )
+        .route(
+            "/api/software/sessions/:id/visible-text",
+            post(visible_text),
+        )
+        .route(
+            "/api/software/registrations/:id/rules",
+            axum::routing::put(set_rules),
+        )
+        .route("/api/software/sessions/:id/inspect", post(inspect))
+        .route(
             "/api/software/desktop-preview",
             get(preview).put(set_preview),
         )
@@ -86,14 +99,16 @@ pub fn router() -> Router<Arc<AppServer>> {
 }
 async fn list(State(server): State<Arc<AppServer>>) -> Result<Json<Value>, Error> {
     let runtime = Arc::clone(&server.software_runtime);
+    let approval_mode = server.config.read().permissions.mode.clone();
     worker(move || {
         let registrations = runtime.registrations()?;
         let sessions = runtime.refresh_sessions()?;
         let history = runtime.history()?;
+        let rules:std::collections::HashMap<_,_>=registrations.iter().map(|r|(&r.id,runtime.rules_for(&r.id))).collect();
         let monitors = runtime.monitor_statuses();
         let capability_evidence = runtime.capability_evidence(&registrations, &sessions, &monitors);
-        Ok(json!({"available":runtime.available(),"registrations":registrations,"sessions":sessions,
-            "history":history,"monitors":monitors,"capability_evidence":capability_evidence,"preview_session_id":runtime.preview_session()}))
+        Ok(json!({"available":runtime.available(),"approval_mode":approval_mode,"registrations":registrations,"sessions":sessions,
+            "rules":rules,"history":history,"monitors":monitors,"capability_evidence":capability_evidence,"preview_session_id":runtime.preview_session()}))
     }).await
 }
 
@@ -255,6 +270,12 @@ async fn present(
     Path(id): Path<String>,
     Json(input): Json<Present>,
 ) -> Result<Json<Session>, Error> {
+    if input.mode == "close_wechat" && !input.confirmed {
+        return Err(error(SoftwareError::new(
+            "confirmation_required",
+            "请确认关闭微信窗口",
+        )));
+    }
     if input.mode == "visit_isolated" && !input.confirmed {
         return Err(error(SoftwareError::new(
             "confirmation_required",
@@ -304,6 +325,54 @@ struct Generation {
     generation: u64,
 }
 
+async fn set_rules(
+    State(server): State<Arc<AppServer>>,
+    Path(id): Path<String>,
+    Json(rules): Json<MountRules>,
+) -> Result<Json<MountRules>, Error> {
+    worker(move || server.software_runtime.set_rules(&id, rules)).await
+}
+async fn inspect(
+    State(server): State<Arc<AppServer>>,
+    Path(session_id): Path<String>,
+    Json(input): Json<Generation>,
+) -> Result<Json<Value>, Error> {
+    worker(move || {
+        server.software_runtime.inspect_controls(SessionTarget {
+            session_id,
+            generation: input.generation,
+        })
+    })
+    .await
+}
+
+async fn window_snapshot(
+    State(server): State<Arc<AppServer>>,
+    Path(session_id): Path<String>,
+    Json(input): Json<Generation>,
+) -> Result<Json<Value>, Error> {
+    worker(move || {
+        server.software_runtime.window_snapshot(&SessionTarget {
+            session_id,
+            generation: input.generation,
+        })
+    })
+    .await
+}
+async fn visible_text(
+    State(server): State<Arc<AppServer>>,
+    Path(session_id): Path<String>,
+    Json(input): Json<Generation>,
+) -> Result<Json<Value>, Error> {
+    worker(move || {
+        let (text, truncated) = server.software_runtime.recognize_window(&SessionTarget {
+            session_id,
+            generation: input.generation,
+        })?;
+        Ok(json!({"text":text,"truncated":truncated}))
+    })
+    .await
+}
 async fn desktops(
     State(server): State<Arc<AppServer>>,
     Path(session_id): Path<String>,

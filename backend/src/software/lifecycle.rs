@@ -154,7 +154,7 @@ impl SoftwareRuntime {
     ) -> Result<Session, SoftwareError> {
         if !matches!(
             mode,
-            "embedded" | "independent" | "focus" | "visit_isolated"
+            "embedded" | "independent" | "focus" | "visit_isolated" | "close_wechat"
         ) {
             return Err(SoftwareError::new(
                 "invalid_software_presentation",
@@ -204,6 +204,16 @@ impl SoftwareRuntime {
                 } else {
                     self.session(&target)?.0
                 };
+                if mode == "close_wechat"
+                    && (self.registration(&registration_id)?.config.adapter != "wechat"
+                        || session.window.mode != "independent"
+                        || !matches!(session.state.as_str(), "active" | "stopped"))
+                {
+                    return Err(SoftwareError::new(
+                        "wechat_window_unavailable",
+                        "请先选择主桌面上的独立微信窗口",
+                    ));
+                }
                 if session.state == "result_unknown"
                     && matches!(mode, "embedded" | "visit_isolated")
                 {
@@ -216,7 +226,14 @@ impl SoftwareRuntime {
                 let window = self
                     .host()?
                     .present(&session.window.identity, mode, viewport)?;
-                self.replace_window(&target, window, None, mode == "independent", token)
+                let closed = mode == "close_wechat" && window.mode == "closed";
+                self.replace_window(
+                    &target,
+                    window,
+                    closed.then_some("closed"),
+                    mode == "independent",
+                    token,
+                )
             },
         )
     }

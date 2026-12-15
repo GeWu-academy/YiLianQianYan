@@ -275,3 +275,40 @@ fn generic_control_binds_scope_and_verifies_new_label() {
         "stale_software_observation"
     );
 }
+
+#[test]
+fn scoped_rules_bind_reads_to_chat_and_revoke_stale_targets() {
+    let (_, runtime, host, reg) = setup(true);
+    let session = attached(&runtime, &host, &reg);
+    runtime
+        .mutate(|s| {
+            let c = &mut s.registrations.get_mut(&reg.id).unwrap().config;
+            c.adapter = "wechat".into();
+            c.allow_observe = true;
+            c.allow_content = true;
+            Ok(())
+        })
+        .unwrap();
+    let rules = MountRules {
+        conversations: vec!["同学群".into()],
+        block_send: true,
+        ..Default::default()
+    };
+    runtime.set_rules(&reg.id, rules.clone()).unwrap();
+    assert!(runtime.set_rules(&reg.id, rules).is_err());
+    assert!(runtime.wechat_conversation(&session.target()).is_err());
+    let current = runtime.sessions().unwrap()[0].target();
+    *host.chat_title.lock() = Some("同学群".into());
+    assert_eq!(
+        runtime.wechat_conversation(&current).unwrap().title,
+        "同学群"
+    );
+    *host.chat_title.lock() = Some("同学群2".into());
+    assert_eq!(
+        runtime.wechat_conversation(&current).unwrap_err().code,
+        "restricted_chat"
+    );
+    assert!(runtime.inspect_controls(current.clone()).is_err());
+    assert!(runtime.window_snapshot(&current).is_err());
+    assert!(runtime.wechat_frame(current).is_err());
+}

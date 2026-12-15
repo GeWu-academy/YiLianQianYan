@@ -133,10 +133,22 @@ pub(super) fn wechat_status_request(text: &str) -> bool {
 /// must never turn a request for a draft into an external action.
 pub(crate) fn requests_wechat_send(text: &str, previous: Option<&str>) -> bool {
     let text = text.trim();
+    let confirming_current = matches!(
+        text.trim_end_matches(['。', '！', '!']),
+        "就是当前会话" | "当前会话" | "就发到当前会话" | "发到当前聊天"
+    );
+    if confirming_current {
+        return previous.is_some_and(|prior| {
+            let prior = prior.trim();
+            (prior.starts_with("发一句") || prior.starts_with("发一条") || mentions_wechat(prior))
+                && requests_wechat_send(&format!("微信 {prior}"), None)
+        });
+    }
     let follow_up = previous.is_some_and(mentions_wechat)
         && has(
             text,
             &[
+                "发一句",
                 "草稿",
                 "就发",
                 "发出去",
@@ -226,6 +238,7 @@ pub(crate) fn requests_wechat_send(text: &str, previous: Option<&str>) -> bool {
             "发给",
             "发出去",
             "发消息",
+            "发一句",
             "发一条",
             "发条",
             "发个",

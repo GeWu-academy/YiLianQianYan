@@ -36,6 +36,40 @@ impl SchedulerLimits {
     }
 }
 
+#[cfg(not(test))]
+pub(super) fn pressure_limit() -> usize {
+    use std::{
+        sync::{Mutex, OnceLock},
+        time::{Duration, Instant},
+    };
+    static LOAD: OnceLock<Mutex<(sysinfo::System, Option<Instant>, usize)>> = OnceLock::new();
+    let Ok(mut state) = LOAD
+        .get_or_init(|| Mutex::new((sysinfo::System::new(), None, MAX_PARALLEL_NODES)))
+        .lock()
+    else {
+        return 1;
+    };
+    if state
+        .1
+        .is_some_and(|t| t.elapsed() < Duration::from_secs(3))
+    {
+        return state.2;
+    }
+    state.0.refresh_memory();
+    state.0.refresh_cpu_usage();
+    let free = state.0.available_memory();
+    let cpu = state.0.global_cpu_usage();
+    state.2 = if cpu >= 90.0 || free < 1024 * 1024 * 1024 {
+        1
+    } else if cpu >= 75.0 || free < 2048 * 1024 * 1024 {
+        2
+    } else {
+        MAX_PARALLEL_NODES
+    };
+    state.1 = Some(Instant::now());
+    state.2
+}
+
 /// Latest attempt projection consumed by the pure scheduler. A succeeded
 /// status is not enough by itself: validation must be accepted as well.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,6 +213,24 @@ impl DeterministicScheduler {
             }
         }
 
+        ready.sort_by_key(|id| {
+            std::cmp::Reverse(
+                self.graph
+                    .node(id)
+                    .and_then(|n| n.input.get("priority"))
+                    .and_then(|p| p.as_i64())
+                    .unwrap_or(0),
+            )
+        });
+        let mut occupied = self.occupied(states);
+        ready.retain(|id| {
+            let keys = self.resource_keys(id);
+            if keys.iter().any(|k| occupied.contains(k)) {
+                return false;
+            }
+            occupied.extend(keys);
+            true
+        });
         ready.truncate(available_slots);
         ScheduleDecision {
             ready,
@@ -188,6 +240,38 @@ impl DeterministicScheduler {
         }
     }
 
+    fn resource_keys(&self, id: &TaskNodeId) -> HashSet<String> {
+        let mut keys = HashSet::new();
+        let Some(node) = self.graph.node(id) else {
+            return keys;
+        };
+        if node.input.get("foreground_input").and_then(|v| v.as_bool()) == Some(true) {
+            keys.insert("input".to_string());
+        }
+        for key in ["window_id", "session_id", "output_path", "write_path"] {
+            if let Some(value) = node
+                .input
+                .get(key)
+                .and_then(|v| v.as_str())
+                .filter(|v| !v.trim().is_empty())
+            {
+                let scope = if key.ends_with("_path") { "path" } else { key };
+                keys.insert(format!(
+                    "{}:{}",
+                    scope,
+                    value.trim().replace('\\', "/").to_lowercase()
+                ));
+            }
+        }
+        keys
+    }
+    fn occupied(&self, states: &HashMap<TaskNodeId, SchedulerNodeState>) -> HashSet<String> {
+        states
+            .iter()
+            .filter(|(_, s)| s.status.is_active())
+            .flat_map(|(id, _)| self.resource_keys(id))
+            .collect()
+    }
     /// Check whether one explicitly selected node can start now. Unlike the
     /// bounded automatic ready list, this does not reject a later graph node
     /// merely because earlier independent nodes occupy the first ready slots.
@@ -200,7 +284,11 @@ impl DeterministicScheduler {
             .values()
             .filter(|state| state.status.is_active())
             .count();
-        if active_count >= self.limits.max_parallel_nodes {
+        if active_count >= self.limits.max_parallel_nodes
+            || !self
+                .resource_keys(node_id)
+                .is_disjoint(&self.occupied(states))
+        {
             return false;
         }
         let Some(node) = self.graph.node(node_id) else {
@@ -282,6 +370,24 @@ mod tests {
     use super::*;
     use crate::modules::task::{GraphRevision, TaskEdge, TaskGraphId, TaskNode, TaskNodeKind};
     use serde_json::json;
+
+    #[test]
+    fn priority_and_conflicts_keep_unrelated_work_running() {
+        let mut graph = graph(&[], &["a", "b", "c", "d"]);
+        graph.nodes[0].input = json!({"foreground_input":true});
+        graph.nodes[1].input =
+            json!({"foreground_input":true,"priority":3,"output_path":"C:/result"});
+        graph.nodes[2].input = json!({"write_path":"c:/Result"});
+        let scheduler = DeterministicScheduler::new(graph).unwrap();
+        let mut states = HashMap::new();
+        let ids = scheduler.schedule(&states).ready;
+        assert_eq!(
+            ids.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+            vec!["b", "d"]
+        );
+        states.insert(ids[0].clone(), NodeExecutionStatus::Running.into());
+        assert!(!scheduler.can_start_node(&states, &TaskNodeId::new("a").unwrap()));
+    }
 
     fn graph(edges: &[(&str, &str)], ids: &[&str]) -> TaskGraph {
         let nodes = ids

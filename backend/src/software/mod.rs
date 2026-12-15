@@ -1,7 +1,9 @@
 //! Project-scoped desktop software sessions. Neither registrations nor host
 //! correlation confer Gateway authority, process ownership, or message access.
 mod actions;
+mod delegation;
 mod desktop;
+pub use delegation::MountRules;
 mod evidence;
 mod lifecycle;
 mod management;

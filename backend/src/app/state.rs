@@ -120,6 +120,7 @@ pub struct DiscoveredSubagent {
 
 /// Shared application server state
 pub struct AppServer {
+    pub(crate) proactive: crate::modules::automation::proactive::Runtime,
     pub software_runtime: Arc<crate::software::SoftwareRuntime>,
     pub plugin_services: Arc<crate::plugin::service_runtime::PluginServiceRuntime>,
     pub(crate) memory_indexer: crate::api::memories::indexing::MemoryIndexer,
@@ -517,6 +518,7 @@ impl AppServer {
         )));
         base_registry.register(Arc::new(crate::tools::memory::SaveMemoryTool(
             self.db.clone_connection(),
+            None,
         )));
         for kind in ["vision", "image"] {
             base_registry.register(Arc::new(

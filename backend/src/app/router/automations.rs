@@ -9,6 +9,14 @@ use std::sync::Arc;
 pub(super) fn router() -> Router<Arc<AppServer>> {
     Router::new()
         .route(
+            "/api/proactive/day",
+            get(crate::api::proactive::today).post(crate::api::proactive::update_today),
+        )
+        .route(
+            "/api/proactive",
+            get(crate::api::proactive::snapshot).post(crate::api::proactive::change),
+        )
+        .route(
             "/api/automations",
             get(crate::api::automations::list).post(crate::api::automations::create),
         )

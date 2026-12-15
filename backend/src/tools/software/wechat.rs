@@ -9,6 +9,8 @@ pub(super) struct WechatSend(pub(super) Arc<SoftwareRuntime>);
 #[serde(deny_unknown_fields)]
 struct Message {
     recipient: String,
+    #[serde(default)]
+    current_only: bool,
     value: String,
     target: SessionTarget,
     registration_revision: u64,
@@ -25,7 +27,7 @@ fn validate(recipient: &str, value: &str) -> Result<(), String> {
             c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
     {
-        return Err("请提供唯一的微信单聊名称和需要发送的单行正文，正文最长 1024 字节。".into());
+        return Err("请提供唯一的微信会话名称和需要发送的单行正文，正文最长 1024 字节。".into());
     }
     Ok(())
 }
@@ -51,11 +53,11 @@ impl Tool for WechatSend {
         "software_wechat_send"
     }
     fn description(&self) -> &str {
-        "申请向已连接的微信单聊发送一条明确消息，必须展示收件人和正文供用户单次确认。不能用于仅写草稿。不同草稿不覆盖，结果未知不重试。"
+        "申请向已连接的微信单聊或已打开的当前会话发送一条明确消息，必须展示收件人和正文供用户单次确认。不能用于仅写草稿。不同草稿不覆盖，结果未知不重试。"
     }
     fn parameters(&self) -> Value {
         json!({"type":"object","additionalProperties":false,"required":["recipient","value"],"properties":{
-            "recipient":{"type":"string","description":"用户指定的微信单聊名称，使用完整、唯一的名称。"},
+            "recipient":{"type":"string","description":"指定单聊填完整唯一名称。用户明确选择当前会话（含群聊）时填当前会话，由系统读取真实名称并锁定。"},
             "value":{"type":"string","description":"用户要发的原始正文，一行，不加引号、称呼或解释。"}
         }})
     }
@@ -78,6 +80,18 @@ impl Tool for WechatSend {
         self.0
             .check_wechat_target(&target, revision)
             .map_err(|e| e.to_string())?;
+        if obj["recipient"]
+            .as_str()
+            .is_some_and(|name| matches!(name, "当前会话" | "当前聊天" | "当前群聊"))
+        {
+            let current = self.0.wechat_conversation(&target).map_err(|e| {
+                format!("无法核实当前微信会话，请开启观察和正文读取并打开目标聊天。{e}")
+            })?;
+            let name = current.title.trim();
+            validate(name, obj["value"].as_str().unwrap_or_default())?;
+            obj.insert("recipient".into(), json!(name));
+            obj.insert("current_only".into(), json!(true));
+        }
         obj.insert("target".into(), json!(target));
         obj.insert("registration_revision".into(), json!(revision));
         obj.insert(
@@ -154,6 +168,7 @@ impl Tool for WechatSend {
                 &args.recipient,
                 &args.value,
                 &args.operation_id,
+                args.current_only,
             )
         });
         match tokio::time::timeout(Duration::from_secs(30), worker).await {

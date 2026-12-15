@@ -653,7 +653,16 @@ impl TaskHarness {
 
     pub fn schedule(&self) -> ScheduleDecision {
         let states = self.latest_states();
-        self.scheduler.schedule(&states)
+        let decision = self.scheduler.schedule(&states);
+        #[cfg(not(test))]
+        let decision = {
+            let mut bounded = decision;
+            let capacity = super::scheduler::pressure_limit().saturating_sub(bounded.active_count);
+            bounded.available_slots = bounded.available_slots.min(capacity);
+            bounded.ready.truncate(bounded.available_slots);
+            bounded
+        };
+        decision
     }
 
     fn latest_states(&self) -> HashMap<TaskNodeId, SchedulerNodeState> {

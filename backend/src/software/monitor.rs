@@ -1,5 +1,6 @@
 //! Background observation of registered software.
 mod content;
+mod report;
 
 use super::*;
 use crate::{
@@ -21,6 +22,7 @@ enum Change {
     WindowClosed,
     WindowRebuilt,
     NotificationReceived,
+    UnreadIncreased,
     WindowContentChanged,
     WechatMessagesReceived,
 }
@@ -31,6 +33,7 @@ impl Change {
             Self::ProcessExited => "软件进程已退出",
             Self::WindowClosed => "软件窗口已关闭，进程仍在运行",
             Self::WindowRebuilt => "软件已创建新的窗口",
+            Self::UnreadIncreased => "软件窗口的未读数增加",
             Self::NotificationReceived => "软件有新系统通知",
             Self::WindowContentChanged => "软件窗口内容或控件状态已变化",
             Self::WechatMessagesReceived => "微信当前会话有新消息",
@@ -50,13 +53,14 @@ struct Alert {
 
 #[derive(Clone, Serialize)]
 pub(crate) struct MonitorStatus {
-    registration_id: String,
+    pub(super) registration_id: String,
     session_id: String,
     #[serde(skip)]
     target: WindowIdentity,
     state: &'static str,
     notification_state: &'static str,
     content_state: &'static str,
+    reading_chat: bool,
     checked_at: Option<i64>,
     latest: Option<Alert>,
     latest_lifecycle: Option<Alert>,
@@ -64,6 +68,15 @@ pub(crate) struct MonitorStatus {
     latest_content: Option<Alert>,
 }
 
+impl MonitorEntry {
+    pub(super) fn invalidate_content(&mut self) {
+        self.status.latest = None;
+        self.status.latest_content = None;
+        self.status.latest_notification = None;
+        self.status.reading_chat = false;
+        self.status.content_state = "checking";
+    }
+}
 pub(super) struct MonitorEntry {
     status: MonitorStatus,
     cancel: CancellationToken,
@@ -78,33 +91,6 @@ impl SoftwareRuntime {
             entry.cancel.cancel();
             false
         });
-    }
-
-    // Called by software_sessions after its existing conversation and permission filter.
-    // Never expose raw UI data, notifications or generated explanations through discovery.
-    pub(crate) fn supervision_status(&self, session: &Session) -> serde_json::Value {
-        let entries = self.monitors.lock();
-        let Some(status) = entries
-            .get(&session.registration_id)
-            .map(|entry| &entry.status)
-            .filter(|status| {
-                status.session_id == session.id && status.target == session.window.identity
-            })
-        else {
-            return json!({"enabled":false});
-        };
-        json!({"enabled":true, "state":status.state, "controls":status.content_state,
-            "notifications":status.notification_state, "checked_at":status.checked_at,
-            "last_event":status.latest.as_ref().map(|alert| json!({"id":alert.id,
-                "kind":alert.kind,"observed_at":alert.observed_at}))})
-    }
-
-    pub(crate) fn monitor_statuses(&self) -> Vec<MonitorStatus> {
-        self.monitors
-            .lock()
-            .values()
-            .map(|entry| entry.status.clone())
-            .collect()
     }
 
     pub(super) fn stop_monitors(&self) {
@@ -142,7 +128,7 @@ impl MonitorStatus {
 
     fn latest_for_kind(&mut self, kind: Change) -> &mut Option<Alert> {
         match kind {
-            Change::NotificationReceived => &mut self.latest_notification,
+            Change::NotificationReceived | Change::UnreadIncreased => &mut self.latest_notification,
             Change::WindowContentChanged | Change::WechatMessagesReceived => {
                 &mut self.latest_content
             }
@@ -209,6 +195,7 @@ pub(crate) fn set_enabled(
                 state: "watching",
                 notification_state: "checking",
                 content_state: "checking",
+                reading_chat: false,
                 checked_at: None,
                 latest: None,
                 latest_lifecycle: None,
@@ -252,6 +239,27 @@ fn transition(phase: Phase, sample: &Sample) -> (Phase, Option<Change>) {
             Phase::Exited,
             (phase != Phase::Exited).then_some(Change::ProcessExited),
         ),
+    }
+}
+
+fn badge_change(old: &mut Option<u32>, value: Option<u32>) -> bool {
+    let prior = std::mem::replace(old, value);
+    matches!((prior,value),(Some(a),Some(b)) if b>a)
+}
+
+#[test]
+fn unread_counter_skips_baseline_reset_and_repeats() {
+    let mut state = None;
+    for (value, expected) in [
+        (Some(5), false),
+        (Some(6), true),
+        (Some(6), false),
+        (None, false),
+        (Some(7), false),
+        (Some(0), false),
+        (Some(1), true),
+    ] {
+        assert_eq!(badge_change(&mut state, value), expected);
     }
 }
 
@@ -313,6 +321,7 @@ async fn watch(
     let wake = Arc::new(Notify::new());
     let mut hook = cancel.child_token();
     let mut phase = Phase::Watching;
+    let mut unread = None;
     let mut notification_ids = None;
     let mut previous_content = None;
     let mut next_notification_check = Instant::now();
@@ -346,6 +355,8 @@ async fn watch(
         let worker_server = server.clone();
         let worker_session = session_id.clone();
         let worker_registration = current.clone();
+        let rules = runtime.rules_for(id);
+        let scoped = rules.block_monitor || !rules.conversations.is_empty();
         let check_notifications = Instant::now() >= next_notification_check;
         if check_notifications {
             next_notification_check = Instant::now() + Duration::from_secs(2);
@@ -363,21 +374,31 @@ async fn watch(
                     )
                 })
                 .flatten();
-            let notifications =
-                check_notifications.then(|| worker_host.monitor_notifications(&original));
-            (lifecycle, notifications, content)
+            let notifications = (check_notifications && !scoped)
+                .then(|| worker_host.monitor_notifications(&original));
+            let badge = if check_notifications
+                && !scoped
+                && worker_registration.config.allow_observe
+                && matches!(&lifecycle, Ok(Sample::Present))
+            {
+                worker_host.unread_count(&original)
+            } else {
+                None
+            };
+            (lifecycle, notifications, content, badge)
         })
         .await;
         if cancel.is_cancelled() {
             break;
         }
-        let (lifecycle, notifications, snapshot) = observed.unwrap_or_else(|_| {
+        let (lifecycle, notifications, snapshot, badge) = observed.unwrap_or_else(|_| {
             (
                 Err(SoftwareError::new(
                     "software_monitor_worker_failed",
                     "Software monitor worker failed",
                 )),
                 check_notifications.then_some(SoftwareNotificationSnapshot::Unavailable),
+                None,
                 None,
             )
         });
@@ -404,7 +425,19 @@ async fn watch(
             }
             _ => ("unavailable", None),
         };
+        if !runtime
+            .registration(id)
+            .is_ok_and(|r| r.revision == current.revision)
+        {
+            notification_ids = None;
+            previous_content = None;
+            continue;
+        }
         let (notification_state, notification_event) = match notifications {
+            _ if scoped => {
+                notification_ids = None;
+                (Some("unavailable"), None)
+            }
             Some(SoftwareNotificationSnapshot::Available(ids)) => (
                 Some("watching"),
                 notification_change(&mut notification_ids, ids),
@@ -416,6 +449,9 @@ async fn watch(
             Some(SoftwareNotificationSnapshot::Unavailable) => (Some("unavailable"), None),
             None => (None, None),
         };
+        let reading_chat = snapshot
+            .as_ref()
+            .is_some_and(content::Snapshot::reading_chat);
         let content_state = if status != "watching" || change.is_some() {
             previous_content = None;
             Some("unavailable")
@@ -435,6 +471,20 @@ async fn watch(
         } else {
             None
         };
+        let increased = if check_notifications {
+            badge_change(&mut unread, badge)
+        } else {
+            false
+        };
+        let has_messages = delta.as_ref().is_some_and(|d| !d.new_messages.is_empty());
+        let notification_event = if has_messages || change.is_some() {
+            None
+        } else {
+            notification_event.or_else(|| increased.then_some(Change::UnreadIncreased))
+        };
+        if notification_event.is_some() {
+            delta = None
+        }
         let alerts: Vec<_> = change
             .into_iter()
             .chain(notification_event)
@@ -470,6 +520,7 @@ async fn watch(
             }
             if let Some(state) = content_state {
                 entry.status.content_state = state;
+                entry.status.reading_chat = state == "watching" && reading_chat;
             }
             for alert in &alerts {
                 entry.status.record_alert(alert);

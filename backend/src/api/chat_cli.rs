@@ -162,7 +162,7 @@ fn build_payload(state: &mut AgentState) -> Result<(String, usize, Option<String
     }
     history.reverse();
     let count = history.len();
-    let mut body = json!({"context":context,"history":history,"user":current});
+    let mut body = json!({"device_now":crate::agent::reality::current(),"context":context,"history":history,"user":current});
     if let Some(summary) = summary_text {
         body["history_summary"] = json!(summary);
     }

@@ -48,6 +48,7 @@ fn software_capability_evidence_binds_closed_window_and_preserves_application_no
         state: "waiting_window",
         notification_state: "watching",
         content_state: "checking",
+        reading_chat: false,
         checked_at: None,
         latest: None,
         latest_lifecycle: None,
@@ -70,6 +71,27 @@ fn software_capability_evidence_binds_closed_window_and_preserves_application_no
     assert!(monitor
         .windowless_process_evidence(&session("session-a", 17, 200))
         .is_none());
+    let mut active = first.clone();
+    active.state = "active".into();
+    let mut checking = monitor.clone();
+    checking.content_state = "watching";
+    checking.reading_chat = true;
+    let runtime =
+        SoftwareRuntime::new(crate::db::Database::new(std::path::Path::new(":memory:")).unwrap());
+    runtime.monitors.lock().insert(
+        active.registration_id.clone(),
+        MonitorEntry {
+            status: checking,
+            cancel: CancellationToken::new(),
+        },
+    );
+    assert_eq!(runtime.supervision_status(&active)["reading_chat"], true);
+    active.window.identity.hwnd = "replacement".into();
+    let stale = runtime.supervision_status(&active);
+    assert_eq!(stale["enabled"], true);
+    assert_eq!(stale["reading_chat"], false);
+    assert_eq!(stale["controls"], "reconnect_required");
+    assert_eq!(runtime.supervision_status(&second)["enabled"], false);
     let monitors = [monitor];
     let first_proof =
         super::super::evidence::project(&registration, Some(&first), None, &[], &monitors, true);
