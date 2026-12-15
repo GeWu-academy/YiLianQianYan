@@ -145,7 +145,7 @@ export async function exerciseAppearance({widget, app, run, helper, until, repor
   const gaps = { default: await renderedGap() };
   assert.deepEqual(gaps.default,[6,6]);
   assert.equal(initial["显示名称"],true,"fresh styles include one-line captions");
-  assert.equal(initial["图标底板"],false,"loose icons initially have no individual glass tile");
+  assert.equal(initial["图标底板"],true,"loose icons start with individual glass tiles");
   for (const name of ["玻璃浓度","圆角"]) {
     const slider = panel.getByRole("slider",{name,exact:true});
     await slider.press(await slider.inputValue() === await slider.getAttribute("max") ? "ArrowLeft" : "ArrowRight");
@@ -247,7 +247,7 @@ export async function enablePersistentIconLabels(widget, tile, report) {
   await button(widget,"桌面样式").click();
   for(const name of ["图标底板","显示名称"]) {
     const preference=panel.getByRole("checkbox",{name,exact:true});
-    assert.equal(await preference.isChecked(),name==="显示名称");
+    assert.equal(await preference.isChecked(),true);
     await preference.check();
   }
   await widget.keyboard.press("Escape");

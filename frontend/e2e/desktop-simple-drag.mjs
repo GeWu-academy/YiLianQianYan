@@ -35,6 +35,10 @@ async function drag({widget, snapshot, until, output}, source, target, {cancel, 
     const to = await target();
     await widget.mouse.move(to.x,to.y,{steps:12});
     await moving.waitFor({timeout:3000});
+    await until("drag image follows the pointer",async()=>{
+      const box=await widget.locator(".dw-move-ghost").boundingBox();
+      return box && to.x>=box.x-1 && to.x<=box.x+box.width+1 && to.y>=box.y-1 && to.y<=box.y+box.height+1;
+    });
     await checkMode(widget,false);
     if (preview) await preview.waitFor({timeout:3000}).catch(async error=>{
       const state = await widget.evaluate(({x,y}) => {
@@ -52,6 +56,8 @@ async function drag({widget, snapshot, until, output}, source, target, {cancel, 
     await widget.mouse.up();
   }
   await moving.waitFor({state:"detached"});
+  await widget.locator(".dw-move-ghost").waitFor({state:"detached"});
+  assert.equal(await widget.locator("[data-move-source],[data-slot-dragging]").count(),0);
   await checkMode(widget,false);
   if (cancel) {
     const after = await snapshot();

@@ -461,6 +461,23 @@ if __name__ == "__main__":
         activation_events()
     elif mode == "fullscreen":
         fullscreen()
+    elif mode == "stage-target":
+        create = bind(user, "CreateWindowExW", wt.HWND, wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
+                      ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID)
+        target = create(0, "STATIC", "Stage QA", 0x00CF0000, 560, 170, 360, 240, None, None, None, None)
+        assert target and window_desktop(target)["desktop"] == name.value
+        bind(user, "ShowWindow", wt.BOOL, wt.HWND, ctypes.c_int)(target, 4)
+        message = wt.MSG()
+        read = bind(user, "GetMessageW", wt.BOOL, ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT)
+        while read(ctypes.byref(message), None, 0, 0) > 0:
+            user.DispatchMessageW(ctypes.byref(message))
+    elif mode == "stage-state":
+        target = find_window("STATIC", "Stage QA")
+        order=list(find_children(None))
+        shell=find_window("WorkerW",None)
+        print(json.dumps({"visible": bool(target and is_visible(target)), "foreground":bool(target and get_foreground() == target),
+                          "aboveShell":bool(target and shell and order.index(target)<order.index(shell)) ,
+                          "minimized":bool(target and bind(user,"IsIconic",wt.BOOL,wt.HWND)(target))}))
     elif mode == "app-switches":
         app_switches(owned_window(int(sys.argv[2]), int(sys.argv[3])))
     elif mode == "work-window":

@@ -91,6 +91,110 @@ try {
     await main.getByRole("heading",{name:"桌面管理台",exact:true}).waitFor();
     await until("visible management HWND without Shell",()=>run(desktop,app.pid).windows.some(w=>w.visible&&!w.minimized&&!w.child&&!w.toolWindow));
     report.managementVisibleWithinMs=Math.round(performance.now()-launchedAt);
+    await main.getByRole("button",{name:"本机通知",exact:true}).click();
+    const notifications=main.getByRole("dialog",{name:"本机通知"});
+    await notifications.getByRole("switch",{name:"小涟有新进展"}).check();
+    await notifications.getByRole("switch",{name:"小涟有新进展"}).uncheck();
+    assert.equal(await notifications.getByRole("switch").count(),4);
+    if(process.env.YILIAN_TEST_LOCAL_TOAST==="1"){
+      await notifications.getByRole("button",{name:"发送测试通知"}).click();
+      await notifications.getByRole("button",{name:"发送测试通知"}).waitFor();
+      const toastResult=await until("notification result",async()=>{
+        const value=await notifications.getByRole("status").innerText();
+        return !value.includes("只发到这台") && value;
+      });
+      assert.match(toastResult,/已提交给 Windows/);
+      report.localToastAccepted=true;
+    }
+    await notifications.screenshot({path:join(output,"本机通知.png"),animations:"disabled"});
+    await main.keyboard.press("Escape");
+    await notifications.waitFor({state:"hidden"});
+    report.notificationSwitches=true;
+    const stageTarget=spawn("python",["-X","utf8",helper,"stage-target"],{windowsHide:true});
+    try{
+      await until("isolated registration target",async()=>(await invoke(main,"software_programs",{source:"running"})).some(t=>t.title==="Stage QA" && t.identity.pid===stageTarget.pid));
+      await main.getByRole("button",{name:"添加软件",exact:true}).click();
+      const editor=main.getByRole("dialog",{name:"登记软件",exact:true});
+      await editor.getByRole("searchbox").fill("Stage QA");
+      const selected=editor.getByRole("button",{name:/Stage QA/});
+      await selected.waitFor();
+      await editor.screenshot({path:join(output,"运行窗口选择.png"),animations:"disabled"});
+      await selected.click();
+      const registration=editor.getByRole("button",{name:"登记并连接"});
+      assert.equal(await editor.locator('input[type="checkbox"]:checked').count(),0);
+      await registration.click();
+      await main.locator(".desktop-app-connected").waitFor();
+      await main.locator(".desktop-app-connected").click();
+      const moveButton=main.getByRole("button",{name:"移到其他桌面",exact:true});
+      await moveButton.waitFor();
+      const box=await moveButton.boundingBox();
+      assert.ok(box && box.height<=56,"desktop action fits one row");
+      await main.screenshot({path:join(output,"已连接软件.png"),animations:"disabled"});
+      report.registeredRunningWindow=true;
+      const independent=main.getByRole("button",{name:"独立显示",exact:true});
+      if(await independent.isVisible())await independent.click();
+      const managed=main.getByRole("region",{name:"软件工作台"});
+      await managed.getByRole("button",{name:"任务验收",exact:true}).click();
+      assert.ok(await managed.getByRole("button",{name:"只读检查"}).isDisabled());
+      await managed.getByRole("button",{name:"托管规则"}).click();
+      const rules=main.getByRole("dialog",{name:/托管规则/});
+      await rules.getByRole("checkbox",{name:/禁止 AI/}).check();
+      await rules.getByRole("button",{name:"保存规则"}).click();
+      await rules.waitFor({state:"hidden"});
+      await managed.getByRole("button",{name:"托管规则"}).click();
+      await rules.getByRole("checkbox",{name:/禁止 AI/}).waitFor();
+      assert.equal(await rules.getByRole("checkbox",{name:/禁止 AI/}).isChecked(),true);
+      await rules.getByRole("button",{name:"取消"}).click();
+      await managed.getByRole("button",{name:"任务验收",exact:true}).click();
+      await main.screenshot({path:join(output,"原生任务验收.png"),animations:"disabled"});
+      report.managedRules=true;
+      if(process.env.YILIAN_CHECK_MANAGED_READ==="1"){
+        await main.locator(".mr-extra summary").click();
+        await main.getByRole("button",{name:"登记与许可",exact:true}).click();
+        const edit=main.getByRole("dialog",{name:"软件登记与 AI 许可",exact:true});
+        await edit.getByRole("checkbox",{name:/允许 AI 观察已连接窗口/}).check();
+        await edit.getByRole("button",{name:"保存登记",exact:true}).click();
+        await edit.waitFor({state:"hidden"});
+        await managed.getByRole("button",{name:"任务验收",exact:true}).click();
+        await managed.getByRole("button",{name:"只读检查",exact:true}).click();
+        await managed.getByText(/读取到 .* 个控件|软件没有提供可读控件/).first().waitFor();
+        await main.screenshot({path:join(output,"原生只读.png"),animations:"disabled"});
+        report.controlResult=await managed.getByText(/读取到 .* 个控件|软件没有提供可读控件/).first().innerText();
+      }
+      await main.getByRole("button",{name:"桌面位置",exact:true}).click();
+      const placement=main.getByRole("dialog",{name:"桌面位置",exact:true});
+      await placement.getByText("移动到 Windows 桌面",{exact:true}).waitFor();
+      await placement.getByRole("button",{name:"重新读取"}).click();
+      await placement.getByText("移动到 Windows 桌面",{exact:true}).waitFor();
+      assert.ok(await placement.getByRole("button",{name:"重新选择窗口"}).isEnabled());
+      assert.equal(await placement.locator("details").first().getAttribute("open"),null);
+      await placement.screenshot({path:join(output,"桌面位置.png"),animations:"disabled"});
+      await main.keyboard.press("Escape");
+      await placement.waitFor({state:"hidden"});
+      report.placementDialog=true;
+    }catch(error){
+      await main.screenshot({path:join(output,"registration-failure.png")});
+      throw error;
+    }finally{stageTarget.kill();}
+    if(process.env.YILIAN_QA_INBOX==="1"){
+      const alerts=["wechat_messages_received","notification_received","unread_increased","unread_increased"].map((kind,i)=>({
+        id:"check"+i,namespace:"software",type:"software.monitor.alert",timestamp:Date.now(),source:"fixture",schema_version:1,
+        payload:{registration_id:"fixture",software_name:"测试软件",alert:{id:"notice"+Math.min(i,2),kind,summary:"测试变化",observed_at:Date.now()}}
+      }));
+      await main.route("**/api/events*",route=>route.fulfill({headers:{"access-control-allow-origin":"*","content-type":"text/event-stream"},
+        body:alerts.map(a=>"data: "+JSON.stringify(a)+"\n\n").join("")}));
+      await main.reload({waitUntil:"domcontentloaded"});
+      await main.locator(".inbox-badge").filter({hasText:"3"}).waitFor();
+      await main.getByRole("button",{name:"本机通知"}).click();
+      await main.getByText("已连接软件未读数增加").waitFor();
+      assert.equal(await main.locator(".inbox-list button").count(),3);
+      await main.screenshot({path:join(output,"消息中心-模拟事件.png"),animations:"disabled"});
+      await main.getByRole("button",{name:"全部已读"}).click();
+      await main.locator(".inbox-badge").waitFor({state:"hidden"});
+      await main.getByRole("button",{name:"清空提醒"}).click();
+      await main.locator(".inbox-list").waitFor({state:"hidden"});
+      report.inboxFixture=true;
+    }
     assert.ok(context.pages().every(p=>!p.url().includes("/floating/desktop-widget")));
     report.steps.push("Without a Shell on the private desktop the packaged management window opens and no component is created.");
   } else {
@@ -103,8 +207,8 @@ try {
       idleContent:node.querySelector('[data-card="pending"]')?.innerText ?? null,
     }));
     await widget.screenshot({path:join(output,"简洁首屏.png"),omitBackground:true,animations:"disabled"});
-    assert.deepEqual(report.initialPresentation,{labels:"true",tiles:"false",visibleCards:["clock"],idleContent:null},
-      "a fresh desktop shows single-line labels without icon tiles or idle startup cards");
+    assert.deepEqual(report.initialPresentation,{labels:"true",tiles:"true",visibleCards:["clock"],idleContent:null},
+      "a fresh desktop uses separate glass icon tiles and single-line labels");
     report.initialLayout=await until("default clock at the upper-right of the grid",async()=>{
       const layout=await widget.evaluate(()=>{
         const grid=document.querySelector(".dw-grid"), clock=document.querySelector("[data-card=clock]");
@@ -159,6 +263,43 @@ try {
     for (const hover of [false, true, false]) {
       report.menuTiming.webview.push(await measureDesktopMenu(widget, { ...menuAt, hover }));
     }
+    const stageTarget=spawn("python",["-X","utf8",helper,"stage-target"],{windowsHide:true});
+    try {
+      await until("stage test window",async()=>(await invoke(widget,"desktop_stage")).some(t=>t.title==="Stage QA"));
+      const stageMenu=await openDesktopMenu(widget,menuAt);
+      await stageMenu.getByRole("menuitem",{name:"台前调度",exact:true}).click();
+      const rail=await until("desktop stage overlay",()=>context.pages().find(p=>p.url().includes("/floating/desktop-stage")));
+      rail.setDefaultTimeout(9000);
+      const live=rail.getByRole("complementary",{name:"Windows 台前调度"});
+      assert.equal(await live.getByRole("button",{name:"固定台前调度"}).getAttribute("aria-pressed"),"true");
+      const running=await invoke(main,"software_programs",{source:"running"});
+      assert.ok(running.some(p=>p.title==="Stage QA" && p.identity && p.executable));
+      report.runningPicker=true;
+      await live.getByRole("button",{name:"最小化 Stage QA",exact:true}).waitFor();
+      const preview=live.locator("[data-window-preview]").first();
+      await preview.waitFor();
+      await sleep(350);
+      const dwm=await preview.getAttribute("data-dwm");
+      await live.screenshot({path:join(output,"Windows台前调度.png"),animations:"disabled"});
+      await live.getByRole("button",{name:"最小化 Stage QA",exact:true}).click();
+      await until("stage minimize",()=>run(helper,"stage-state").minimized);
+      await rail.mouse.move(2,2);
+      await live.locator(".mac-minimized[title=已最小化]").first().waitFor();
+      assert.equal(await live.locator(".mac-caption").filter({hasText:"已最小化"}).count(),0);
+      await live.screenshot({path:join(output,"最小化窗口.png"),animations:"disabled"});
+      await live.getByRole("button",{name:"切换到 Stage QA",exact:true}).click();
+      const restored=await until("stage restore",()=>{const state=run(helper,"stage-state");return state.visible && !state.minimized && state;});
+      if(!restored.foreground){
+        assert.ok(report.appSwitches.stages.every(s=>!s.foregroundAccepted), "private foreground available but switch failed");
+        await live.getByRole("alert").filter({hasText:"系统未确认窗口切换"}).waitFor({timeout:3500});
+      }
+      await live.getByRole("button",{name:"收起到桌面边缘"}).click();
+      await rail.getByRole("button",{name:"展开 Windows 台前调度"}).click();
+      await live.getByRole("button",{name:"固定台前调度"}).click();
+      await live.getByRole("button",{name:"关闭桌面入口"}).click();
+      await until("stage overlay released",()=>rail.isClosed());
+      report.windowsStage={dwm,listed:true,minimized:true,restored:true,focused:restored.foreground,aboveShell:restored.aboveShell,closed:true};
+    } finally {stageTarget.kill();}
     const openMenu = await openDesktopMenu(widget,menuAt);
     const glassPanel = async pane => pane.evaluate(el => {
       const style = getComputedStyle(el);
@@ -171,7 +312,7 @@ try {
     });
     report.menuRoot = await glassPanel(openMenu);
     await openMenu.screenshot({path:join(output,"root-menu.png"),omitBackground:true});
-    assert.deepEqual(report.menuRoot.labels, ["编辑模式","Windows 桌面","桌面管理"]);
+    assert.deepEqual(report.menuRoot.labels, ["编辑模式","台前调度","Windows 桌面","桌面管理"]);
     assert.ok(report.menuRoot.width <= 157 && report.menuRoot.height <= 150, "compact first level");
     assert.ok(report.menuRoot.alpha > 0 && report.menuRoot.alpha < 255 && report.menuRoot.backdrop.includes("blur("), "glass first level");
     await until("native desktop icon remains exposed beside open menu", async () => {
@@ -362,6 +503,21 @@ try {
     await main.keyboard.press("Escape");
     await permission.waitFor({state:"hidden"});
     const taskbar = main.getByRole("navigation",{name:"桌面任务栏"});
+    assert.equal(await taskbar.getAttribute("data-placement"),"top");
+    const stageToggle=taskbar.getByRole("button",{name:"台前调度",exact:true});
+    const initialArea=await main.locator(".desktop-page-area").boundingBox();
+    await stageToggle.click();
+    const stage=main.getByRole("complementary",{name:"台前调度窗口"});
+    await stage.waitFor();
+    assert.deepEqual(await main.locator(".desktop-page-area").boundingBox(),initialArea);
+    await main.screenshot({path:join(output,"台前调度.png"),animations:"disabled"});
+    await stageToggle.click();
+    await stage.waitFor({state:"hidden"});
+    await taskbar.getByRole("button",{name:"状态栏移到底部"}).click();
+    assert.equal(await taskbar.getAttribute("data-placement"),"bottom");
+    await taskbar.getByRole("button",{name:"状态栏置顶"}).click();
+    assert.equal(await taskbar.getAttribute("data-placement"),"top");
+    report.stage={toggle:true,top:true,bottom:true};
     const taskbarMaterial = await taskbar.evaluate(node=>getComputedStyle(node,"::before").backdropFilter);
     assert.ok(taskbarMaterial.includes("blur("));
     await taskbar.getByRole("button",{name:"应用",exact:true}).click();
@@ -391,6 +547,107 @@ try {
     await until("reopened component removed",()=>!context.pages().includes(reopened));
     await until("Hide releases the secondary wallpaper HWND",()=>!run(helper,"page-layer").layer);
     report.steps.push("The management window's Hide/Show controls destroy and recreate the WebView. The new clock survives, and the test closes the component.");
+    const workCount=(await invoke(main,"desktop_windows_list")).length;
+    await taskbar.getByRole("button",{name:"应用",exact:true}).click();
+    await appLauncher.getByRole("button",{name:"对话",exact:true}).click();
+    await until("chat stays in the main shell",()=>new URL(main.url()).pathname.startsWith("/chat"));
+    assert.equal((await invoke(main,"desktop_windows_list")).length,workCount);
+    await main.getByRole("complementary",{name:"会话列表",exact:true}).waitFor();
+    report.chatPanel=await main.evaluate(()=>({width:innerWidth,height:innerHeight,history:document.querySelector(".conversation-sidebar").getBoundingClientRect().width}));
+    if(process.env.YILIAN_QA_DICTATION_FILE){
+      assert.equal(await main.getByRole("button",{name:"开始语音输入",exact:true}).count(),1);
+      assert.equal(await main.getByRole("button",{name:"离线中文听写"}).count(),0);
+      await main.getByRole("button",{name:"添加与更多"}).click();
+      await main.getByRole("button",{name:"转写音频文件"}).waitFor();
+      await main.screenshot({path:join(output,"输入框更多操作.png"),animations:"disabled"});
+      await main.keyboard.press("Escape");
+      await main.locator("input[aria-label=本地音频文件]").setInputFiles(process.env.YILIAN_QA_DICTATION_FILE);
+      await main.waitForFunction(()=>document.querySelector('[aria-label="聊天输入"]')?.value.includes("开会"),null,{timeout:95000});
+      const composer=main.getByLabel("聊天输入",{exact:true});
+      const result=await composer.inputValue();
+      await main.screenshot({path:join(output,"安装包语音输入.png"),animations:"disabled"});
+      await composer.fill("");
+      report.offlineSTT=result;
+    }
+    const pageBefore=await main.locator(".desktop-page-area").boundingBox();
+    await stageToggle.click();await stage.waitFor();
+    await stage.getByRole("button",{name:"带到台前 对话"}).waitFor();
+    assert.deepEqual(await main.locator(".desktop-page-area").boundingBox(),pageBefore);
+    await main.screenshot({path:join(output,"台前调度.png"),animations:"disabled"});
+    await main.keyboard.press("Escape");
+    await stage.waitFor({state:"hidden"});
+    assert.ok(new URL(main.url()).pathname.startsWith("/chat"));
+    await taskbar.getByRole("button",{name:"显示管理台"}).click();
+    await until("return home",()=>new URL(main.url()).pathname==="/desktop");
+    report.stage.sameWindow=true;
+    report.stage.unchangedBounds=true;
+    // Use only the temporary application profile. No model review or software mount.
+    const proactiveButton=name=>main.getByRole("button",{name,exact:true});
+    await proactiveButton("小涟动态").click();
+    await main.getByLabel("写点动态").fill("今天的进展保存在本机");
+    await proactiveButton("发布动态").click();
+    await proactiveButton("赞").first().click();
+    await proactiveButton("评论").first().click();
+    await main.getByLabel("评论内容").fill("本地测试评论");
+    await proactiveButton("发表").click();
+    await main.getByText("本地测试评论",{exact:false}).first().waitFor();
+    await main.screenshot({path:join(output,"安装包动态.png"),animations:"disabled"});
+    report.privateFeed=true;
+    await proactiveButton("开启主动助手").click();
+    const paDialog=main.getByRole("dialog");
+    await paDialog.waitFor();
+    await main.screenshot({path:join(output,"安装包主动设置.png"),animations:"disabled"});
+    assert.equal(await paDialog.getByRole("switch",{name:"空闲复盘时使用模型",exact:true}).isChecked(),false);
+    await proactiveButton("保存设置").click();
+    await paDialog.waitFor({state:"hidden"});
+    await proactiveButton("交给小涟").click();
+    await paDialog.getByRole("textbox").fill("复查交付材料是否齐全");
+    await proactiveButton("开始跟进").click();
+    await proactiveButton("立即复盘").click();
+    await proactiveButton("静音").click();
+    await proactiveButton("恢复提醒").waitFor();
+    await main.keyboard.press("Escape");
+    await proactiveButton("暂停全部").click();
+    await proactiveButton("恢复跟进").waitFor();
+    await main.screenshot({path:join(output,"主动助手.png"),animations:"disabled"});
+    await taskbar.getByRole("button",{name:"显示管理台"}).click();
+    await until("return from proactive",()=>new URL(main.url()).pathname==="/desktop");
+    report.proactive={created:true,reviewed:true,muted:true,paused:true};
+    // Verify the daily plan with a disposable profile only.
+    await taskbar.getByRole("button",{name:"今日计划",exact:true}).click();
+    // Private desktop QA stays offline. Exercise the release WebView with fixed weather responses.
+    await main.route("https://geocoding-api.open-meteo.com/v1/search?*",route=>route.fulfill({
+      headers:{"access-control-allow-origin":"*"},json:{results:[{name:"成都",admin1:"四川",country:"中国",latitude:30.67,longitude:104.07}]}
+    }));
+    await main.route("https://api.open-meteo.com/v1/forecast?*",route=>route.fulfill({
+      headers:{"access-control-allow-origin":"*"},json:{current:{time:"2026-12-15T09:00",temperature_2m:12,weather_code:1},
+        daily:{temperature_2m_min:[7],temperature_2m_max:[16],precipitation_probability_max:[10]}}
+    }));
+    await proactiveButton("设置天气城市").click();
+    await main.getByRole("searchbox",{name:"城市名称"}).fill("成都");
+    await main.getByRole("dialog").getByRole("button",{name:"搜索",exact:true}).click();
+    await main.getByRole("dialog").getByRole("button",{name:/成都/}).click();
+    await main.getByText(/晴间多云/).waitFor();
+    await proactiveButton("记录饮水 250 毫升").click();
+    await proactiveButton("记录一次起身活动").click();
+    await proactiveButton("编辑健康记录").click();
+    await main.getByPlaceholder("未记录",{exact:true}).fill("7.5");
+    await main.getByRole("dialog").getByRole("button",{name:"保存",exact:true}).click();
+    await main.getByText("昨晚睡眠 7.5 小时",{exact:true}).waitFor();
+    await main.screenshot({path:join(output,"今日生活-模拟天气.png"),animations:"disabled"});
+    await proactiveButton("添加安排").click();
+    await main.getByLabel("要做什么",{exact:true}).fill("核对设计稿");
+    await proactiveButton("保存安排").click();
+    await proactiveButton("安排").click();
+    await proactiveButton("确认完成 核对设计稿").click();
+    await proactiveButton("已完成 核对设计稿").waitFor();
+    await proactiveButton("回顾").click();
+    await main.getByText(/近 7 天完成 1 项/).waitFor();
+    await main.screenshot({path:join(output,"今日计划.png"),animations:"disabled"});
+    await main.getByText(/饮水 250 ml · 活动 1 次/).waitFor();
+    await taskbar.getByRole("button",{name:"显示管理台"}).click();
+    await until("return from daily plan",()=>new URL(main.url()).pathname==="/desktop");
+    report.day={created:true,confirmed:true,reviewed:true,weatherFixture:true,healthLog:true};
     // Restart the exact binary with the same profile and a new WebView2 debugging port.
     const ended=once(app,"exit");app.kill();await ended;
     await until("previous backend terminated",async()=>{

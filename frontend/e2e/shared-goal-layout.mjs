@@ -63,7 +63,7 @@ try {
     await input.fill("输入一段可完整阅读和发送的中文内容，按钮不应挤压文字。");
     const inputBox = await input.boundingBox();
     assert.ok(inputBox.width >= Math.min(200, width - 150), `chat text area squeezed at ${width}: ${inputBox.width}`);
-    for (const name of ["发送消息", "导入资源", "切换工作模式", "模型与思考设置"]) {
+    for (const name of ["发送消息", "添加与更多", "切换工作模式", "模型与思考设置"]) {
       const box = await page.getByRole("button", { name, exact: true }).boundingBox();
       assert.ok(box && box.width >= 26 && box.height >= 26 && box.x >= 0 && box.x + box.width <= width + 1 && box.y >= 0 && box.y + box.height <= height, `unusable ${name} at ${width}: ${JSON.stringify(box)}`);
     }

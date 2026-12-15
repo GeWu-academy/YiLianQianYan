@@ -39,7 +39,13 @@ export async function checkSoftwareRegistration(page, output, report) {
       inputs.map(input=>({checked:input.checked,disabled:input.disabled})));
     assert.equal(permissions.length,4);
     assert.ok(permissions.every(option=>!option.checked),"no permission is preselected");
-    assert.equal(permissions.filter(option=>option.disabled).length,3,"dependent choices wait for observation consent");
+    assert.equal(permissions.filter(option=>option.disabled).length,0,"AI permissions can be enabled directly");
+    const boxes=editor.locator('input[type="checkbox"]');
+    await boxes.nth(3).check();
+    assert.deepEqual(await boxes.evaluateAll(inputs=>inputs.map(el=>el.checked)),[true,false,false,true]);
+    await boxes.first().uncheck();
+    assert.deepEqual(await boxes.evaluateAll(inputs=>inputs.map(el=>el.checked)),[false,false,false,false]);
+    report.linkedPermissions=true;
     return permissions.length;
   };
   report.entry=await measure(register);

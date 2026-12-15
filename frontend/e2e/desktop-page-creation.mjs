@@ -81,7 +81,7 @@ export async function exercisePageCreation({ widget, main, app, helper, run, unt
   await menu.waitFor();
   report.modes.simplePages = await menu.getByRole("menuitem").evaluateAll(nodes =>
     nodes.map(el=>el.getAttribute("aria-label") || el.innerText.trim()));
-  assert.deepEqual(report.modes.simplePages, ["编辑模式","切换页面","Windows 桌面","桌面管理"]);
+  assert.deepEqual(report.modes.simplePages, ["编辑模式","台前调度","切换页面","Windows 桌面","桌面管理"]);
   await rootItem("切换页面").click();
   const switcher = widget.getByRole("menu",{name:"切换页面",exact:true});
   await switcher.waitFor();
@@ -256,8 +256,9 @@ export async function exercisePageCreation({ widget, main, app, helper, run, unt
     };
   });
   report.minimalIcon = iconPresentation;
-  assert.equal(iconPresentation.background,"rgba(0, 0, 0, 0)");
-  assert.equal(iconPresentation.shadow,"none");
+  assert.equal(await appCard.getAttribute("data-icon-tile"),"glass");
+  assert.notEqual(iconPresentation.background,"rgba(0, 0, 0, 0)");
+  assert.notEqual(iconPresentation.shadow,"none");
   assert.equal(iconPresentation.captionVisible,true);
   assert.equal(iconPresentation.captionWrap,"nowrap");
   assert.equal(iconPresentation.captionOverflow,"ellipsis");
