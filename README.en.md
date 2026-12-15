@@ -41,6 +41,8 @@ Each standard desktop page has **22 columns and 11 rows** of square cells. Icons
 | --- | --- |
 | Right-click an empty area | Switch between simple and edit modes. In edit mode you can add a widget directly. |
 | Right-click a widget in edit mode | Change its size, appearance, or position. |
+| Right-click an icon | Open it, locate it, edit its appearance, or view properties. **Show more options** opens the Windows context menu. |
+| Click an icon in edit mode or press F2 on a focused icon | Preview and edit its display name, tile, caption visibility, and page. Drag to move it. |
 | Ctrl + mouse wheel | Move to the previous or next page. |
 | Shift + mouse wheel | Resize icons. |
 | Hold a dragged icon at the top or bottom edge | Turn the page and continue dragging. Drop an icon into a group to organize related apps. |

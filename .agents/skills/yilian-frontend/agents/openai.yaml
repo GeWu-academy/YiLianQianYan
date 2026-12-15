@@ -1,0 +1,4 @@
+interface:
+  display_name: "忆涟千言前端开发"
+  short_description: "为忆涟千言设计简洁的桌面交互、小窗布局与可核验的体验"
+  default_prompt: "使用 $yilian-frontend，按忆涟千言的实际代码与本次授权范围完成前端任务，以核心任务为先，验证不同窗口下的可读性、焦点和操作。"
