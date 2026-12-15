@@ -1,3 +1,4 @@
+import {setRecognitionMode,useRecognitionMode} from "../../voice/recognitionMode";
 import type { ProviderConnectionKind } from "../../../api/providerConnection";
 import { Button, Input, Select } from "../../../components/ui";
 import type { AppConfig, ProviderReadinessProjection } from "../../../types";
@@ -51,6 +52,7 @@ export default function VoiceSettings({
   onVerify,
   onPreviewTts,
 }: VoiceSettingsProps) {
+  const mode=useRecognitionMode();
   const voice = config.voice[side];
   const providers = voiceProviders[side];
   const synthesis = side === "tts";
@@ -66,6 +68,16 @@ export default function VoiceSettings({
 
   return (
     <div className="space-y-4">
+      {!synthesis && <section className="recognition-choice" data-mode={mode}>
+        <h3>语音识别方式</h3>
+        <div role="group" aria-label="语音识别方式">
+          <Button variant={mode==="local"?"primary":"secondary"} aria-pressed={mode==="local"} onClick={()=>setRecognitionMode("local")}>本地模型</Button>
+          <Button variant={mode==="cloud"?"primary":"secondary"} aria-pressed={mode==="cloud"} onClick={()=>setRecognitionMode("cloud")}>云端模型</Button>
+        </div>
+        <p className="settings-help">{mode==="local"?"使用内置中文小模型 Vosk，在本机转写，不上传录音。":"录音将交给下方配置的识别服务。请先验证连接并保存云端配置。"}</p>
+        <small>选择自动保存在此设备，下次录音生效。通话中的语音合成另行配置。</small>
+      </section>}
+      {(synthesis||mode==="cloud")&&<>
       <div className="grid gap-3 sm:grid-cols-2">
         <Select label={synthesis ? "语音合成厂商" : "语音识别厂商"} value={voice.provider} options={providers} onChange={(e) => selectProvider(e.target.value)} />
         <Input label="模型" value={voice.model} onChange={(e) => updateVoiceField(side, "model", e.target.value)} />
@@ -99,6 +111,7 @@ export default function VoiceSettings({
           )}
         </div>
       </details>
+      </>}
     </div>
   );
 }

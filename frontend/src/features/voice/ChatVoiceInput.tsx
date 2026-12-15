@@ -1,4 +1,4 @@
-import { Mic, PhoneCall, Square, X, Loader2 } from "lucide-react";
+import { Mic, Square, X, Loader2 } from "lucide-react";
 import type { CaptureStatus } from "./useVoiceCapture";
 
 export interface ChatVoiceControls {
@@ -8,33 +8,16 @@ export interface ChatVoiceControls {
   start: () => void;
   stop: () => void;
   cancel: () => void;
-  /** Host invokes this only after final MiniMax STT; cancellation never invokes it. */
+  /** Only confirmed final transcripts reach the active draft. */
   subscribeFinal: (listener: (text: string) => void) => () => void;
 }
 
 export interface ChatVoiceInputProps {
   controls: ChatVoiceControls | null;
-  /** Requests the already-mounted GlobalVoiceSession; it never creates an alternate agent. */
-  onRequestGlobalVoiceSession?: () => void;
 }
 
-export function ChatVoiceInput({ controls, onRequestGlobalVoiceSession }: ChatVoiceInputProps) {
-  const globalEntry = (
-    <button
-      type="button"
-      className="chat-voice-entry"
-      onClick={onRequestGlobalVoiceSession}
-      disabled={!onRequestGlobalVoiceSession}
-      aria-label="与小涟语音对话"
-      title={onRequestGlobalVoiceSession ? "与小涟通话" : "语音会话正在连接"}
-    >
-      <PhoneCall className="h-4 w-4" aria-hidden="true" />
-    </button>
-  );
-  if (!controls) {
-    return globalEntry;
-  }
-
+export function ChatVoiceInput({controls}:ChatVoiceInputProps) {
+  if(!controls)return null;
   const listening = controls.status === "listening";
   const busy = controls.status === "acquiring" || controls.status === "transcribing";
   const activeCapture = listening || busy;
@@ -64,7 +47,6 @@ export function ChatVoiceInput({ controls, onRequestGlobalVoiceSession }: ChatVo
       {activeCapture ? (
         <button type="button" className="chat-voice-cancel" aria-label="取消语音输入" title="取消语音输入" onClick={controls.cancel}><X className="h-4 w-4" aria-hidden="true" /></button>
       ) : null}
-      {globalEntry}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import type { GlobalVoiceSession } from "../../../api/voice";
 import { desktopFloatingAvailable, openFloatingSurface } from "../floatingSurface";
 
 interface Options {
+  localRecognition?:()=>"local"|"cloud";
   session: GlobalVoiceSession | null;
   epoch: MutableRefObject<number>;
   startSession: () => Promise<GlobalVoiceSession | null>;
@@ -37,7 +38,7 @@ export function useCallConnection(options: Options) {
         const readiness = await getProviderReadiness();
         if (current.epoch.current !== epoch) return;
         if (!readiness) throw new Error("暂时无法读取语音配置，请检查本地服务后重试。");
-        const stt = readiness.stt.available;
+        const stt = current.localRecognition?.()==="local" || readiness.stt.available;
         const tts = readiness.tts.available;
         current.onServicesReady(stt, tts);
         if (!stt) throw new Error("语音识别尚未就绪，请在基础配置中检查识别服务。");

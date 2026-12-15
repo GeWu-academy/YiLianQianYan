@@ -32,6 +32,7 @@ export interface FinalVoiceTranscript {
 export interface UseVoiceCaptureOptions {
   session: GlobalVoiceSession | null;
   handsFreeEnabled?: boolean;
+  recognition?:()=> "local"|"cloud";
   onBargeIn?: () => Promise<GlobalVoiceSession | void> | GlobalVoiceSession | void;
   onFinal?: (transcript: FinalVoiceTranscript) => Promise<void> | void;
   /** Retained for callers that render a partial field; capture never uploads partials. */
@@ -187,6 +188,7 @@ function extractTranscript(response: unknown): string | null {
 export function useVoiceCapture({
   session,
   handsFreeEnabled = false,
+  recognition,
   onBargeIn,
   onFinal,
   onError,
@@ -326,6 +328,7 @@ export function useVoiceCapture({
       controller: AbortController,
       mediaType: string,
       operation: number,
+      local: boolean,
     ) => {
       if (!isCurrentOperation(operation, lease) || controller.signal.aborted) return;
       finalInFlightRef.current = true;
@@ -344,7 +347,10 @@ export function useVoiceCapture({
           controller.abort();
         }, FINAL_TRANSCRIPTION_TIMEOUT_MS);
         try {
-          const response = await transcribeAudio(
+          if(!local&&recognition?.()==="local"){fail("识别方式已切换，本次录音已取消。");return;}
+          const response = local
+            ? {transcript:{text:await (await import("./offlineStt")).localDictation(blob,controller.signal,()=>{})}}
+            : await transcribeAudio(
             blob,
             lease.voice_session_id,
             lease.generation,
@@ -384,7 +390,7 @@ export function useVoiceCapture({
         finalInFlightRef.current = false;
       }
     },
-    [fail, isCurrentOperation, onFinal, releaseStream, reset],
+    [fail, isCurrentOperation, onFinal, releaseStream, reset, recognition],
   );
 
   const start = useCallback(
@@ -411,7 +417,9 @@ export function useVoiceCapture({
         fail("当前环境不支持麦克风录音。");
         return;
       }
-      const mimeType = recorderMimeType();
+      const local=recognition?.()==="local";
+      const mimeType = local&&MediaRecorder.isTypeSupported?.("audio/webm;codecs=opus")
+        ?"audio/webm;codecs=opus":recorderMimeType();
       if (!mimeType) {
         fail("当前环境不支持语音服务可接受的录音格式。");
         return;
@@ -475,7 +483,7 @@ export function useVoiceCapture({
           }
         };
         recorder.onstop = () => {
-          void finalizeRecording(lease, controller, recorder.mimeType || mimeType, operation);
+          void finalizeRecording(lease, controller, recorder.mimeType || mimeType, operation, local);
         };
         recorder.onerror = () => {
           if (isCurrentOperationId(operation)) fail("麦克风录音失败，请重试。");
@@ -505,6 +513,7 @@ export function useVoiceCapture({
       fail,
       handsFreeEnabled,
       finalizeRecording,
+      recognition,
       isCurrentOperationId,
       isCurrentOperation,
       onBargeIn,

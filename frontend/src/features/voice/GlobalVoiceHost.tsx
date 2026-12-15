@@ -1,3 +1,4 @@
+import {recognitionMode} from "./recognitionMode";
 import { useInitialVoiceSnapshot } from "./runtime/useInitialVoiceSnapshot";
 import { useCallConnection } from "./runtime/useCallConnection";
 import { useVoiceProductState } from "./model/useVoiceProductState";
@@ -286,6 +287,7 @@ export default function GlobalVoiceHost({
   }, [playback.interrupt, runtime, session]);
 
   const capture = useVoiceCapture({
+    recognition:recognitionMode,
     session,
     handsFreeEnabled,
     onBargeIn: interruptForBargeIn,
@@ -460,7 +462,7 @@ export default function GlobalVoiceHost({
     subscribeChatFinal,
   ]);
 
-  const connectCall=useCallConnection({session,epoch:callStartEpoch,startSession:()=>startSession(true),
+  const connectCall=useCallConnection({session,localRecognition:recognitionMode,epoch:callStartEpoch,startSession:()=>startSession(true),
     onStart:()=>{callPinnedRef.current=true;setGlobalConversationEnabled(true);setExpanded(true);setConnecting(true);setNotice(null);setMicrophoneMuted(false);setHandsFreeEnabled(false);setConnectedAt(null);setCallChecks({session:false,microphone:false,stt:false,tts:false,output:false});},
     onOutputReady:()=>setCallChecks(value=>({...value,output:true})),onServicesReady:(stt,tts)=>setCallChecks(value=>({...value,stt,tts})),
     onSessionReady:()=>{setCallChecks(value=>({...value,session:true}));setHandsFreeEnabled(true);},onFailure:message=>{setConnecting(false);setHandsFreeEnabled(false);setNotice(message);},

@@ -14,7 +14,7 @@ const controls: ChatVoiceControls = {
 describe("ChatVoiceInput contract", () => {
   it("offers an explicit microphone with a measured listening indicator", () => {
     const html = renderToStaticMarkup(
-      <ChatVoiceInput controls={controls} onRequestGlobalVoiceSession={vi.fn()} />,
+      <ChatVoiceInput controls={controls} />,
     );
     expect(html).toContain('aria-label="停止录音"');
     expect(html).toContain("正在听取");
@@ -22,29 +22,20 @@ describe("ChatVoiceInput contract", () => {
     expect(html).toContain("chat-voice-meter-bar");
     expect(html).toContain("停止录音");
     expect(html).toContain("取消语音输入");
-    expect(html).toContain("与小涟语音对话");
+    expect(html).not.toContain("与小涟语音对话");
   });
 
   it.each(["acquiring", "listening", "transcribing"] as const)(
     "keeps a visible cancel action while %s",
     (status) => {
       const html = renderToStaticMarkup(
-        <ChatVoiceInput controls={{ ...controls, status }} onRequestGlobalVoiceSession={vi.fn()} />,
+        <ChatVoiceInput controls={{ ...controls, status }} />,
       );
       expect(html).toContain("取消语音输入");
     },
   );
 
-  it("uses the existing global voice session entry when capture is unavailable", () => {
-    const html = renderToStaticMarkup(
-      <ChatVoiceInput controls={null} onRequestGlobalVoiceSession={vi.fn()} />,
-    );
-    expect(html).toContain("与小涟语音对话");
-    expect(html).not.toContain("自动发送");
-  });
-
-  it("fails closed when the root has not provided the existing-session request", () => {
-    const html = renderToStaticMarkup(<ChatVoiceInput controls={null} />);
-    expect(html).toContain("disabled");
+  it("does not show an unusable capture control without an audio owner",()=>{
+    expect(renderToStaticMarkup(<ChatVoiceInput controls={null}/>)).toBe("");
   });
 });
