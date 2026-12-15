@@ -63,6 +63,10 @@ fn uncertain() -> SoftwareError {
 }
 
 unsafe fn select(ui: &Surface<'_>, guard: &Guard<'_>) -> ResultOf<Chat> {
+    if ui.current_only {
+        guard.window(ui)?;
+        return ui.chat();
+    }
     let (row, selection) = ui.recipient()?;
     let key = runtime_id(&row, &ui.budget)?;
     if !selection
@@ -409,6 +413,7 @@ pub(in crate::software) fn send(
     target: &WindowIdentity,
     recipient: &str,
     text: &str,
+    current_only: bool,
     cancel: &AtomicBool,
     closing: &AtomicBool,
     before_dispatch: &dyn Fn() -> ResultOf<()>,
@@ -427,6 +432,7 @@ pub(in crate::software) fn send(
     let _com = Apartment::enter()?;
     unsafe {
         let mut ui = Surface::new(target, recipient)?;
+        ui.current_only = current_only;
         #[cfg(test)]
         if !ui.fixture() {
             return Err(error("fixture_required", "测试只允许受控会话窗口"));

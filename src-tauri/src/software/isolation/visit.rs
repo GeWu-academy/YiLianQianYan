@@ -8,6 +8,9 @@ use windows::{
     core::w,
     Win32::{
         Foundation::{LPARAM, LRESULT, POINT, RECT, WPARAM},
+        UI::Input::KeyboardAndMouse::{
+            RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_HOME,
+        },
         UI::Shell::{DefSubclassProc, SetWindowSubclass},
     },
 };
@@ -103,7 +106,7 @@ pub(crate) fn enter(parent: HWND, target: &WindowIdentity) -> Result<(), Softwar
                 // The isolated desktop has no Explorer taskbar. An explicit visit
                 // should let the user reach a minimized or tray-hidden target.
                 if super::super::dock::in_background(window) {
-                    let _ = ShowWindowAsync(window, SW_SHOWNOACTIVATE);
+                    let _ = ShowWindowAsync(window, SW_RESTORE);
                     if !super::super::mount::wait_for_window_state(&target, |handle| {
                         !super::super::dock::in_background(handle)
                     })? {
@@ -118,13 +121,31 @@ pub(crate) fn enter(parent: HWND, target: &WindowIdentity) -> Result<(), Softwar
                     let _ = DestroyWindow(button);
                     return Err(error("desktop_switch_failed", e));
                 }
+                let hotkey = RegisterHotKey(
+                    Some(button),
+                    1,
+                    MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                    VK_HOME.0.into(),
+                )
+                .is_ok();
+                if hotkey {
+                    let _ = SetWindowTextW(button, w!("← 返回主桌面  Ctrl+Alt+Home"));
+                }
+                let timer = SetTimer(Some(button), 2, 650, None);
+                let _ = SetForegroundWindow(window);
                 let _ = tx.send(Ok(()));
                 let mut msg = MSG::default();
                 loop {
                     let status = GetMessageW(&mut msg, None, 0, 0).0;
                     let back = status <= 0
                         || (msg.hwnd == button
-                            && (matches!(msg.message, WM_LBUTTONUP | WM_CLOSE | RETURN_REQUEST)
+                            && (matches!(
+                                msg.message,
+                                WM_LBUTTONUP | WM_CLOSE | RETURN_REQUEST | WM_HOTKEY
+                            ) || (msg.message == WM_TIMER
+                                && msg.wParam.0 == timer
+                                && (!IsWindow(Some(window)).as_bool()
+                                    || GetWindowThreadProcessId(window, None) == 0))
                                 || (msg.message == WM_KEYUP
                                     && matches!(msg.wParam.0, 13 | 27 | 32))));
                     if back {
@@ -136,6 +157,12 @@ pub(crate) fn enter(parent: HWND, target: &WindowIdentity) -> Result<(), Softwar
                     }
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
+                }
+                if hotkey {
+                    let _ = UnregisterHotKey(Some(button), 1);
+                }
+                if timer != 0 {
+                    let _ = KillTimer(Some(button), timer);
                 }
                 let _ = DestroyWindow(button);
                 Ok(())
@@ -150,7 +177,7 @@ pub(crate) fn enter(parent: HWND, target: &WindowIdentity) -> Result<(), Softwar
 }
 
 unsafe fn return_button() -> Result<HWND, SoftwareError> {
-    let x = (GetSystemMetrics(SM_CXSCREEN) - 200).max(0) / 2;
+    let x = (GetSystemMetrics(SM_CXSCREEN) - 276).max(0) / 2;
     let button = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         w!("BUTTON"),
@@ -158,7 +185,7 @@ unsafe fn return_button() -> Result<HWND, SoftwareError> {
         WS_POPUP | WS_VISIBLE,
         x,
         12,
-        200,
+        276,
         44,
         None,
         None,

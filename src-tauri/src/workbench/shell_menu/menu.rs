@@ -228,60 +228,85 @@ impl BackgroundMenu {
         let command = if info.hSubMenu.is_invalid() {
             info.wID
         } else {
-            let owner = Owner(
-                CreateWindowExW(
-                    WS_EX_TOOLWINDOW,
-                    w!("STATIC"),
-                    PCWSTR::null(),
-                    WS_POPUP,
-                    point.x,
-                    point.y,
-                    1,
-                    1,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-                .map_err(strerr)?,
-            );
-            let popup = Popup {
-                messages: &self.extended,
-                root: info.hSubMenu,
-                index,
-            };
-            SetWindowSubclass(owner.0, Some(popup_proc), 1, &popup as *const _ as usize)
-                .ok()
-                .map_err(strerr)?;
-            // The owner is transient and only acquires focus after an explicit menu choice.
-            let previous = GetForegroundWindow();
-            let _ = SetForegroundWindow(owner.0);
-            let exclusion = parents.map(|bounds| TPMPARAMS {
-                cbSize: size_of::<TPMPARAMS>() as u32,
-                rcExclude: bounds,
-            });
-            let alignment = if left { TPM_RIGHTALIGN } else { TPM_LEFTALIGN };
-            let id = TrackPopupMenuEx(
-                info.hSubMenu,
-                (TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_WORKAREA | alignment).0,
-                point.x,
-                point.y,
-                owner.0,
-                exclusion.as_ref().map(|params| params as *const _),
-            )
-            .0 as u32;
-            let _ = RemoveWindowSubclass(owner.0, Some(popup_proc), 1);
-            let active = GetForegroundWindow();
-            if active == owner.0 && !previous.is_invalid() {
-                let _ = SetForegroundWindow(previous);
-            }
-            if id == 0 {
-                // An app switch dismisses the menu chain. Esc only goes up one level.
-                return Ok(!active.is_invalid() && active != previous && active != owner.0);
-            }
-            id
+            return self.track(info.hSubMenu, index, point, parents, left);
         };
         self.invoke(command).map(|()| true)
+    }
+
+    pub(super) unsafe fn item(
+        context: IContextMenu,
+        view: HWND,
+        point: POINT,
+    ) -> Result<Self, String> {
+        Self::query(context, view, point)
+    }
+
+    pub(super) unsafe fn show_item(&self) -> Result<(), String> {
+        self.track(self.handle.0, 0, self.origin, None, false)
+            .map(|_| ())
+    }
+
+    unsafe fn track(
+        &self,
+        handle: HMENU,
+        index: u32,
+        point: POINT,
+        parents: Option<RECT>,
+        left: bool,
+    ) -> Result<bool, String> {
+        let owner = Owner(
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                PCWSTR::null(),
+                WS_POPUP,
+                point.x,
+                point.y,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )
+            .map_err(strerr)?,
+        );
+        let popup = Popup {
+            messages: &self.extended,
+            root: handle,
+            index,
+        };
+        SetWindowSubclass(owner.0, Some(popup_proc), 1, &popup as *const _ as usize)
+            .ok()
+            .map_err(strerr)?;
+        // The owner is transient and only acquires focus after an explicit menu choice.
+        let previous = GetForegroundWindow();
+        let _ = SetForegroundWindow(owner.0);
+        let exclusion = parents.map(|bounds| TPMPARAMS {
+            cbSize: size_of::<TPMPARAMS>() as u32,
+            rcExclude: bounds,
+        });
+        let alignment = if left { TPM_RIGHTALIGN } else { TPM_LEFTALIGN };
+        let id = TrackPopupMenuEx(
+            handle,
+            (TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_WORKAREA | alignment).0,
+            point.x,
+            point.y,
+            owner.0,
+            exclusion.as_ref().map(|params| params as *const _),
+        )
+        .0 as u32;
+        let _ = RemoveWindowSubclass(owner.0, Some(popup_proc), 1);
+        let active = GetForegroundWindow();
+        if active == owner.0 && !previous.is_invalid() {
+            let _ = SetForegroundWindow(previous);
+        }
+        if id == 0 {
+            // An app switch dismisses the menu chain. Esc only goes up one level.
+            return Ok(!active.is_invalid() && active != previous && active != owner.0);
+        }
+
+        self.invoke(id).map(|()| true)
     }
 
     unsafe fn invoke(&self, command: u32) -> Result<(), String> {

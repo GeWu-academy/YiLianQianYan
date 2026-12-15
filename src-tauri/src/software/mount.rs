@@ -419,6 +419,15 @@ impl SoftwareHost for NativeSoftwareHost {
     fn monitor_process_alive(&self, target: &WindowIdentity) -> Result<bool, SoftwareError> {
         identity::process_alive(target)
     }
+    fn unread_count(&self, target: &WindowIdentity) -> Option<u32> {
+        let hwnd = identity::verify(target).ok()?;
+        let mut text = [0u16; 256];
+        let length = unsafe { GetWindowTextW(hwnd, &mut text) };
+        if length <= 0 || identity::verify(target).ok()? != hwnd {
+            return None;
+        }
+        super::unread::count(&String::from_utf16_lossy(&text[..length as usize]))
+    }
     fn monitor_notifications(
         &self,
         target: &WindowIdentity,
@@ -463,6 +472,9 @@ impl SoftwareHost for NativeSoftwareHost {
                 "请先在“桌面位置”中打开原桌面，或将窗口移回此桌面",
             ));
         }
+        if mode == "close_wechat" {
+            return super::recovery::close(target, self.state(target, None)?);
+        }
         if mode == "focus" {
             self.release(target)?;
             let hwnd = identity::verify(target)?;
@@ -471,6 +483,13 @@ impl SoftwareHost for NativeSoftwareHost {
                     "software_host_closed",
                     "Host closed before changing focus",
                 ));
+            }
+            if super::recovery::wechat(target) {
+                let recovered = super::recovery::wake(target)?;
+                unsafe {
+                    let _ = SetForegroundWindow(recovered);
+                }
+                return self.state(target, None);
             }
             unsafe {
                 if IsIconic(hwnd).as_bool() {
@@ -538,6 +557,9 @@ impl SoftwareHost for NativeSoftwareHost {
             ));
         }
         let first_mount = !mounted.contains_key(&target.hwnd);
+        if first_mount && super::recovery::wechat(target) && dock::in_background(hwnd) {
+            return Err(error("wechat_background", "请先找回微信主窗口，再嵌入。"));
+        }
         if first_mount {
             let mut placement = WINDOWPLACEMENT {
                 length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
@@ -649,6 +671,7 @@ impl SoftwareHost for NativeSoftwareHost {
         recipient: &str,
         text: &str,
         cancel: &AtomicBool,
+        current_only: bool,
     ) -> Result<yilian_backend::software::WechatSendReceipt, SoftwareError> {
         let _change = self.begin_change()?;
         isolation::for_target(target, || {
@@ -658,9 +681,15 @@ impl SoftwareHost for NativeSoftwareHost {
                     "隔离桌面仅可观察，请先在原桌面打开微信",
                 ));
             }
-            automation::wechat::send(target, recipient, text, cancel, &self.closing, &|| {
-                self.before_dispatch()
-            })
+            automation::wechat::send(
+                target,
+                recipient,
+                text,
+                current_only,
+                cancel,
+                &self.closing,
+                &|| self.before_dispatch(),
+            )
         })
     }
     fn find_controls(

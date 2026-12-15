@@ -17,9 +17,9 @@ use windows::{
         },
         UI::{
             Shell::{
-                IFolderView, ILCombine, IPersistFolder2, ShellExecuteExW, SEE_MASK_IDLIST,
-                SHELLEXECUTEINFOW, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH,
-                SIGDN_NORMALDISPLAY, SVGIO_ALLVIEW,
+                Common::ITEMIDLIST, IFolderView, ILCombine, IPersistFolder2, SHParseDisplayName,
+                ShellExecuteExW, SEE_MASK_IDLIST, SHELLEXECUTEINFOW, SIGDN_DESKTOPABSOLUTEPARSING,
+                SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, SVGIO_ALLVIEW,
             },
             WindowsAndMessaging::{
                 FindWindowExW, GetAncestor, GetWindowRect, GA_PARENT, SW_SHOWNORMAL,
@@ -47,7 +47,45 @@ pub(crate) fn art(id: &str) -> Result<Vec<u8>, String> {
 }
 
 pub(crate) fn open(id: &str) -> Result<(), String> {
-    scan(None, Some(id)).map(|_| ())
+    with_item(id, |pidl| unsafe {
+        let mut operation = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_IDLIST,
+            lpIDList: pidl.cast_mut().cast(),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        ShellExecuteExW(&mut operation).map_err(stringify)
+    })
+}
+
+// Resolve the catalog ID on the calling shell thread, retaining ownership of
+// the absolute PIDL until the native action (including a popup) has returned.
+pub(crate) fn with_item(
+    id: &str,
+    action: impl FnOnce(*const ITEMIDLIST) -> Result<(), String>,
+) -> Result<(), String> {
+    let item = if id.starts_with("4-") {
+        scan(None, Some(id))?.1.ok_or("该桌面项目已移动或删除")?
+    } else {
+        let path = shortcuts::target(id)?;
+        let mut raw = std::ptr::null_mut();
+        unsafe {
+            SHParseDisplayName(
+                &windows::core::HSTRING::from(path.as_os_str()),
+                None,
+                &mut raw,
+                0,
+                None,
+            )
+            .map_err(stringify)?;
+        }
+        Pidl(raw)
+    };
+    if item.0.is_null() {
+        return Err("找不到这个桌面项目".into());
+    }
+    action(item.0)
 }
 
 #[tauri::command]
@@ -57,12 +95,15 @@ pub(crate) async fn desktop_surface_icons(view: tauri::Webview) -> Result<Vec<It
     }
     trusted(&view)?;
     let board = view.window().hwnd().map_err(strerr)?.0 as usize;
-    tauri::async_runtime::spawn_blocking(move || scan(Some(board), None))
+    tauri::async_runtime::spawn_blocking(move || scan(Some(board), None).map(|(items, _)| items))
         .await
         .map_err(strerr)?
 }
 
-fn scan(board: Option<usize>, launch: Option<&str>) -> Result<Vec<Item>, String> {
+fn scan(
+    board: Option<usize>,
+    requested_id: Option<&str>,
+) -> Result<(Vec<Item>, Option<Pidl>), String> {
     let _com = Apartment::initialize()?;
     unsafe {
         let (shell, hwnd, _, _) = active_desktop_view()?;
@@ -117,17 +158,9 @@ fn scan(board: Option<usize>, launch: Option<&str>) -> Result<Vec<Item>, String>
             }
             let parse = name(&pidl, SIGDN_DESKTOPABSOLUTEPARSING)?;
             let id = shortcuts::shortcut_id(4, Path::new(&parse));
-            if let Some(requested) = launch {
+            if let Some(requested) = requested_id {
                 if id == requested {
-                    let mut operation = SHELLEXECUTEINFOW {
-                        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-                        fMask: SEE_MASK_IDLIST,
-                        lpIDList: pidl.0.cast(),
-                        nShow: SW_SHOWNORMAL.0,
-                        ..Default::default()
-                    };
-                    ShellExecuteExW(&mut operation).map_err(stringify)?;
-                    return Ok(Vec::new());
+                    return Ok((Vec::new(), Some(pidl)));
                 }
                 continue;
             }
@@ -155,10 +188,10 @@ fn scan(board: Option<usize>, launch: Option<&str>) -> Result<Vec<Item>, String>
                 });
             }
         }
-        if launch.is_some() {
+        if requested_id.is_some() {
             return Err("该桌面项目已移动或删除".into());
         }
         *ART.lock().map_err(strerr)? = art;
-        Ok(result)
+        Ok((result, None))
     }
 }

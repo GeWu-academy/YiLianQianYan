@@ -21,6 +21,11 @@ mod monitor;
 mod mount;
 #[cfg(windows)]
 mod notifications;
+pub(crate) mod programs;
+#[cfg(windows)]
+mod recovery;
+#[cfg(windows)]
+mod unread;
 #[cfg(windows)]
 pub use mount::NativeSoftwareHost;
 

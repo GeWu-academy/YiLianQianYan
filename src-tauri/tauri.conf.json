@@ -14,8 +14,8 @@
       {
         "label": "main",
         "title": "忆涟千言",
-        "width": 1440,
-        "height": 900,
+        "width": 1386,
+        "height": 790,
         "minWidth": 800,
         "minHeight": 600,
         "resizable": true,

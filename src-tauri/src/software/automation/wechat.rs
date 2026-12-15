@@ -11,6 +11,7 @@ use yilian_backend::software::{SoftwareError, WechatConversation, WindowIdentity
 mod bubble;
 mod ledger;
 mod sender;
+mod structured;
 mod surface;
 pub(in crate::software) use sender::send;
 #[cfg(test)]
@@ -74,7 +75,12 @@ pub(crate) fn read(target: &WindowIdentity) -> Result<WechatConversation, Softwa
         let view = find(&pane, "mmui::MessageView")?;
         let list = find(&view, "mmui::RecyclerListView")?;
         let cache = client.CreateCacheRequest().map_err(|_| unavailable())?;
+        cache
+            .SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))
+            .map_err(|_| unavailable())?;
         for property in [
+            UIA_AutomationIdPropertyId,
+            UIA_BoundingRectanglePropertyId,
             UIA_ProcessIdPropertyId,
             UIA_ControlTypePropertyId,
             UIA_IsPasswordPropertyId,
@@ -90,6 +96,8 @@ pub(crate) fn read(target: &WindowIdentity) -> Result<WechatConversation, Softwa
             .map_err(|_| unavailable())?;
         let count = rows.Length().map_err(|_| unavailable())?;
         let mut messages = Vec::new();
+        let surface = structured::Frame::new(hwnd, &list);
+        let mut structured_rows = Vec::new();
         let mut message_rows = Vec::new();
         for index in (count - 24).max(0)..count {
             budget.check("wechat_conversation_row")?;
@@ -118,6 +126,7 @@ pub(crate) fn read(target: &WindowIdentity) -> Result<WechatConversation, Softwa
                 {
                     message_rows.push(message.clone());
                 }
+                structured_rows.push(surface.describe(&row, &message, target.pid));
                 messages.push(message);
             }
         }
@@ -130,6 +139,7 @@ pub(crate) fn read(target: &WindowIdentity) -> Result<WechatConversation, Softwa
             return Err(unavailable());
         }
         WechatConversation {
+            rows: structured_rows,
             title,
             messages,
             message_rows,

@@ -130,7 +130,7 @@ fn destination(route: &str) -> Result<Option<(&'static str, &'static str)>, Stri
     }
     match head {
         "" | "desktop" | "browser" | "software" | "more" | "account" | "setup" | "tasks"
-        | "sync" | "privacy" | "channels"
+        | "sync" | "privacy" | "channels" | "today" | "proactive"
             if path != "/browser/window" =>
         {
             Ok(None)
@@ -221,7 +221,9 @@ pub(crate) async fn desktop_window_open(
     trusted_shell(&view)?;
     let windows = app.state::<DesktopWindows>();
     let _opening = windows.open.lock().await;
-    let Some((id, title)) = destination(&route)? else {
+    let validated = destination(&route)?;
+    // Routes from the main shell, including desktop shortcuts, share its WebView.
+    let Some((id, title)) = validated.filter(|_| view.label() != "main") else {
         crate::show_main(&app)?;
         queue(&app, "main", Navigation { route, state });
         return Ok(());

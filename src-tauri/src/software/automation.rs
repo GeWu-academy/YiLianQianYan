@@ -74,6 +74,7 @@ impl Drop for Apartment {
 mod helpers;
 mod patterns;
 mod search;
+pub(super) mod tray;
 pub(super) use search::find_controls;
 pub(super) mod wechat;
 use helpers::{optional_child, optional_pattern};

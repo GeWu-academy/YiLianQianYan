@@ -117,6 +117,27 @@ fn private_explorer_folder_background_uses_system_commands() {
                 .unwrap();
             let item: IShellItem =
                 SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None).unwrap();
+            // The item popup must target the selected Shell object, not the desktop background.
+            {
+                use windows::Win32::{
+                    System::Com::CoTaskMemFree, UI::Shell::SHGetIDListFromObject,
+                };
+                let pidl = SHGetIDListFromObject(&item).unwrap();
+                let menu =
+                    super::super::icon::item_menu(pidl, host.0, POINT { x: 40, y: 40 }).unwrap();
+                assert!(menu
+                    .items()
+                    .unwrap()
+                    .iter()
+                    .any(|entry| entry.enabled && !entry.submenu));
+                POPUP_PROBE.with(|probe| probe.set((menu.handle.0, None, false)));
+                let timer = SetTimer(None, 0, 360, Some(inspect_popup));
+                assert_ne!(timer, 0);
+                menu.show_item().unwrap();
+                POPUP_PROBE
+                    .with(|probe| assert!(probe.get().2, "private item menu must be dismissible"));
+                CoTaskMemFree(Some(pidl.cast()));
+            }
             browser.BrowseToObject(&item, SBSP_ABSOLUTE).unwrap();
             let deadline = Instant::now() + Duration::from_secs(12);
             let view: IShellView = loop {

@@ -45,6 +45,7 @@ pub(super) struct Surface<'a> {
     pub hwnd: HWND,
     pub target: &'a WindowIdentity,
     pub name: &'a str,
+    pub current_only: bool,
     pub budget: Budget,
 }
 pub(super) struct Chat {
@@ -328,6 +329,7 @@ impl<'a> Surface<'a> {
             hwnd,
             target,
             name,
+            current_only: false,
             budget,
         })
     }
@@ -487,10 +489,14 @@ impl<'a> Surface<'a> {
         for index in 0..groups.Length().map_err(unavailable)? {
             let label = groups.GetElement(index).map_err(unavailable)?;
             self.owned(&label)?;
-            if !label.CurrentIsOffscreen().map_err(unavailable)?.as_bool()
+            if !self.current_only
+                && !label.CurrentIsOffscreen().map_err(unavailable)?.as_bool()
                 && !label.CurrentName().map_err(unavailable)?.is_empty()
             {
-                return Err(error("wechat_group_unsupported", "此操作仅支持单聊"));
+                return Err(error(
+                    "wechat_group_unsupported",
+                    "群聊请先打开目标群，再指定发送到当前会话",
+                ));
             }
         }
         let view = self.one(&pane, "mmui::MessageView")?;

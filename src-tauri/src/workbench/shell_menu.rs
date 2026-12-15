@@ -1,4 +1,5 @@
 //! One STA owns each Explorer menu from enumeration until the user selects or dismisses it.
+pub(crate) mod icon;
 mod menu;
 
 use super::{strerr, trusted, LABEL};

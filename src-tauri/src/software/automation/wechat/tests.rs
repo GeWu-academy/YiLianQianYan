@@ -320,16 +320,36 @@ fn private_conversation_reads_back_one_click_without_replay_and_finds_late_contr
                 .iter()
                 .any(|item| item.visible_text.as_deref() == Some(MSG_TEXT))
         );
-        let wrong = send(&target, "受控", MSG_TEXT, &cancel, &closing, &|| Ok(()));
+        let wrong = send(
+            &target,
+            "受控",
+            MSG_TEXT,
+            false,
+            &cancel,
+            &closing,
+            &|| Ok(()),
+        );
         assert_eq!(wrong.unwrap_err().code, "wechat_recipient_not_found");
         assert_eq!(clicked(), 0);
-        let run = || send(&target, CONTACT, MSG_TEXT, &cancel, &closing, &|| Ok(()));
+        let run = || {
+            send(
+                &target,
+                CONTACT,
+                MSG_TEXT,
+                false,
+                &cancel,
+                &closing,
+                &|| Ok(()),
+            )
+        };
         let mut stale = target.clone();
         stale.process_started_at += 1;
         assert_eq!(
-            send(&stale, CONTACT, MSG_TEXT, &cancel, &closing, &|| Ok(()))
-                .unwrap_err()
-                .code,
+            send(&stale, CONTACT, MSG_TEXT, false, &cancel, &closing, &|| Ok(
+                ()
+            ))
+            .unwrap_err()
+            .code,
             "target_changed"
         );
         assert_eq!(clicked(), 0);
@@ -341,6 +361,15 @@ fn private_conversation_reads_back_one_click_without_replay_and_finds_late_contr
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(IsIconic(hwnd).as_bool());
+        let current = || {
+            send(&target, CONTACT, MSG_TEXT, true, &cancel, &closing, &|| {
+                Ok(())
+            })
+        };
+        // The requested row exists but isn't selected. Current-chat mode must
+        // refuse it, while an explicitly named recipient can select it.
+        assert_eq!(current().unwrap_err().code, "wechat_target_changed");
+        assert_eq!(clicked(), 0);
         let first = run().unwrap();
         assert!(!IsIconic(hwnd).as_bool());
         assert!(!first.reused_draft && first.editor_cleared && first.outgoing_verified);
@@ -364,7 +393,7 @@ fn private_conversation_reads_back_one_click_without_replay_and_finds_late_contr
             "保留这份草稿"
         );
         set_draft(MSG_TEXT);
-        let second = run().unwrap();
+        let second = current().unwrap();
         assert!(second.reused_draft);
         assert_eq!(
             (second.matched_before, second.matched_after, clicked()),
@@ -375,10 +404,18 @@ fn private_conversation_reads_back_one_click_without_replay_and_finds_late_contr
             Some(yilian_backend::software::WechatAppend::TailOverlap)
         );
         set_draft(MSG_TEXT);
-        let cancelled = send(&target, CONTACT, MSG_TEXT, &cancel, &closing, &|| {
-            cancel.store(true, Ordering::Release);
-            Ok(())
-        });
+        let cancelled = send(
+            &target,
+            CONTACT,
+            MSG_TEXT,
+            false,
+            &cancel,
+            &closing,
+            &|| {
+                cancel.store(true, Ordering::Release);
+                Ok(())
+            },
+        );
         assert_eq!(cancelled.unwrap_err().code, "cancelled");
         cancel.store(false, Ordering::Release);
         assert_eq!(clicked(), 2);

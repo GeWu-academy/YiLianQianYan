@@ -10,7 +10,14 @@ pub(super) unsafe fn restore(ui: &Surface<'_>, guard: &Guard<'_>) -> ResultOf<()
         return Err(changed());
     }
     if IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
-        let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        if crate::software::recovery::wechat(ui.target) {
+            if !IsWindowVisible(hwnd).as_bool() {
+                return Err(error("wechat_window_hidden", "请从托盘打开微信主窗口。"));
+            }
+            crate::software::recovery::wake(ui.target)?;
+        } else {
+            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        }
         let deadline = Instant::now() + Duration::from_millis(1500);
         while IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
             guard.check()?;

@@ -328,8 +328,15 @@ pub(super) fn write(
     }
     let restored = unsafe { IsIconic(hwnd).as_bool() };
     if restored {
-        unsafe {
-            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        if super::recovery::wechat(target) {
+            if !unsafe { IsWindowVisible(hwnd).as_bool() } {
+                return Err(error("wechat_window_hidden", "请从托盘打开微信主窗口。"));
+            }
+            super::recovery::wake(target)?;
+        } else {
+            unsafe {
+                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            }
         }
         if !super::mount::wait_for_window_state(target, |window| unsafe {
             IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool()

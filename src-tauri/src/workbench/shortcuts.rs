@@ -134,6 +134,56 @@ pub(super) fn catalog(desktop_only: bool) -> Vec<(Shortcut, PathBuf)> {
     entries
 }
 
+/// Inspect known local links without starting their target or passing link arguments.
+pub(crate) fn registration_links() -> Result<Vec<(String, String)>, String> {
+    let _apartment = Apartment::open()?;
+    let mut result = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (shortcut, path) in catalog(false) {
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+        {
+            continue;
+        }
+        let Ok(link) =
+            (unsafe { CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER) })
+        else {
+            continue;
+        };
+        let Ok(file) = link.cast::<IPersistFile>() else {
+            continue;
+        };
+        let mut buf = [0u16; 4096];
+        unsafe {
+            if file.Load(PCWSTR(wide(&path).as_ptr()), STGM_READ).is_err()
+                || link
+                    .GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+                    .is_err()
+            {
+                continue;
+            }
+        }
+        let end = buf.iter().position(|v| *v == 0).unwrap_or(buf.len());
+        let Ok(exe) = String::from_utf16(&buf[..end]) else {
+            continue;
+        };
+        let path = Path::new(&exe);
+        if !matches!(path.components().next(), Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
+            || !path.is_absolute()
+            || !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            || !seen.insert(exe.to_lowercase())
+            || !path.is_file()
+        {
+            continue;
+        }
+        result.push((shortcut.title, exe));
+    }
+    Ok(result)
+}
+
 pub(super) fn target(id: &str) -> Result<PathBuf, String> {
     catalog(false)
         .into_iter()

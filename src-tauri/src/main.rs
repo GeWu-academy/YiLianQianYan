@@ -30,6 +30,7 @@ mod desktop_windows;
 mod floating;
 mod software;
 mod software_bridge;
+mod system_notice;
 mod workbench;
 mod workspace_folder;
 #[cfg(all(feature = "native-browser-fixture", not(debug_assertions)))]
@@ -248,12 +249,12 @@ fn configure_initial_main_window(
     let outer = window.outer_size()?;
     let frame_width = (f64::from(outer.width) - f64::from(inner.width)) / scale;
     let frame_height = (f64::from(outer.height) - f64::from(inner.height)) / scale;
-    let width = (f64::from(work_area.size.width) * 0.9 / scale - frame_width)
+    let width = (f64::from(work_area.size.width) / scale - frame_width)
         .max(800.0)
-        .min(1440.0);
-    let height = (f64::from(work_area.size.height) * 0.9 / scale - frame_height)
+        .min(1386.0);
+    let height = (f64::from(work_area.size.height) / scale - frame_height)
         .max(600.0)
-        .min(900.0);
+        .min(790.0);
     window.set_size(tauri::LogicalSize::new(width, height))?;
     let outer = window.outer_size()?;
     let x = i64::from(work_area.position.x)
@@ -791,6 +792,7 @@ get_control_session_token,
             desktop_windows::desktop_window_open,
             desktop_windows::desktop_window_control,
             desktop_windows::desktop_windows_list,
+            system_notice::notify_local,
             desktop_windows::desktop_window_navigation,
             desktop_windows::desktop_voice_request,
             fixture_main_tray_item,
@@ -821,6 +823,9 @@ get_control_session_token,
             workbench::desktop_workbench_monitor_set,
             workbench::desktop_workbench_edit,
             workbench::desktop_workbench_regions,
+            software::programs::software_programs,
+            workbench::stage::desktop_stage,
+            workbench::stage::panel::stage_surface,
             #[cfg(windows)]
             workbench::shell_menu::desktop_shell_menu_open,
             #[cfg(windows)]
@@ -829,6 +834,8 @@ get_control_session_token,
             workbench::shell_menu::desktop_shell_menu_close,
             #[cfg(windows)]
             workbench::shell_menu::desktop_shell_menu_native,
+            #[cfg(windows)]
+            workbench::shell_menu::icon::desktop_icon_action,
             #[cfg(windows)]
             workbench::organizer::desktop_organizer_status,
             #[cfg(windows)]
@@ -905,6 +912,7 @@ get_control_session_token,
             desktop_windows::desktop_window_open,
             desktop_windows::desktop_window_control,
             desktop_windows::desktop_windows_list,
+            system_notice::notify_local,
             desktop_windows::desktop_window_navigation,
             desktop_windows::desktop_voice_request,
             workspace_folder::pick_workspace_folder,
@@ -932,6 +940,9 @@ get_control_session_token,
             workbench::desktop_workbench_monitor_set,
             workbench::desktop_workbench_edit,
             workbench::desktop_workbench_regions,
+            software::programs::software_programs,
+            workbench::stage::desktop_stage,
+            workbench::stage::panel::stage_surface,
             #[cfg(windows)]
             workbench::shell_menu::desktop_shell_menu_open,
             #[cfg(windows)]
@@ -940,6 +951,8 @@ get_control_session_token,
             workbench::shell_menu::desktop_shell_menu_close,
             #[cfg(windows)]
             workbench::shell_menu::desktop_shell_menu_native,
+            #[cfg(windows)]
+            workbench::shell_menu::icon::desktop_icon_action,
             #[cfg(windows)]
             workbench::organizer::desktop_organizer_status,
             #[cfg(windows)]
@@ -1009,6 +1022,9 @@ get_control_session_token,
         })
         .on_window_event(move |window, event| {
             desktop_windows::window_event(window, event);
+            if matches!(event,tauri::WindowEvent::Destroyed){
+                workbench::stage::panel::cleanup(window);
+            }
             #[cfg(windows)]
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 workbench::organizer::folders::stage_drop(window, paths);

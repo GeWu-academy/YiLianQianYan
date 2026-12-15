@@ -27,6 +27,7 @@ mod gestures;
 mod notifications;
 #[cfg(windows)]
 pub(crate) mod organizer;
+pub(crate) mod stage;
 #[cfg(windows)]
 pub(crate) use organizer::surface_icons;
 #[cfg(windows)]
