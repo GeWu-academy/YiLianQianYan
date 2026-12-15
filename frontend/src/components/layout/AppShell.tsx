@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef } from "react";
-import { ExternalLink, LayoutGrid } from "lucide-react";
+import { LayoutGrid } from "lucide-react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useContentTransition } from "../ui/surfaceMotion";
 import { useTheme } from "../../theme";
@@ -29,8 +29,7 @@ export default function AppShell() {
   const transition = useContentTransition<HTMLElement>(location.pathname.startsWith("/chat/") ? "/chat" : location.pathname);
   const localNavigate = useCallback((route:string, state?:unknown) => navigate(route,{state}),[navigate]);
   const openRoute = useCallback((route:string, state?:unknown) => {
-    if (!isNativeDesktop() || (owner && desktopWindowModule(route) === owner) ||
-      (!owner && !desktopWindowModule(route))) {
+    if (!isNativeDesktop() || !owner || desktopWindowModule(route) === owner) {
       navigate(route,{state});
       return;
     }
@@ -65,12 +64,10 @@ export default function AppShell() {
     data-color-scheme={resolvedScheme} data-background-mode={theme.bgMode} data-shell-host={owner ? "work-window" : "desktop"}>
     <CommandPalette onNavigate={openRoute} />
     <CyreneToast />
-    {owner ? <div className="desk-content-header"><button type="button" onClick={()=>openRoute("/desktop")}><LayoutGrid size={15}/>显示管理台</button></div> :
-      module && isNativeDesktop() && <div className="desk-content-header">
-        <button type="button" onClick={()=>openRoute(path,location.state)}><ExternalLink size={14}/>另开工作窗口</button></div>}
+    {owner ? <div className="desk-content-header"><button type="button" onClick={()=>openRoute("/desktop")}><LayoutGrid size={15}/>显示管理台</button></div> : null}
     <main ref={transition} className={APP_CONTENT_VIEWPORT_CLASS_NAME + " desktop-page-area workspace-region"}>
       <Suspense fallback={<RouteLoadingSurface/>}><RouteErrorBoundary>
-        {needsHandoff ? <p role="status">正在切换窗口…</p> : isNativeDesktop() ? <DesktopLinkRouter owner={owner} sourceModule={module}><Outlet/></DesktopLinkRouter> : <Outlet/>}
+        {needsHandoff ? <p role="status">正在切换窗口…</p> : owner ? <DesktopLinkRouter owner={owner} sourceModule={module}><Outlet/></DesktopLinkRouter> : <Outlet/>}
       </RouteErrorBoundary></Suspense>
     </main>
     {!owner && <DesktopTaskbar openRoute={openRoute} localNavigate={localNavigate}/>}

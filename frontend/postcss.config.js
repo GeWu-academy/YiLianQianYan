@@ -5,6 +5,16 @@ import autoprefixer from "autoprefixer";
 const themeFontWeights = {
   postcssPlugin: "theme-font-weights",
   OnceExit(root) {
+    // Legacy views declare type in pixels. Scale them with the same 18px root
+    // as the theme tokens. Shell thumbnails and icon slots use physical bounds.
+    root.walkDecls("font-size", decl => {
+      const file = (decl.source?.input.file ?? "").replaceAll("\\", "/");
+      if (/node_modules|surfaces\/desktop\/(?!desktopHome\.css)|desktopFloatingGlass/.test(file)) return;
+      const px = /^(\d+(?:\.\d+)?)px$/.exec(decl.value);
+      if (!px || +px[1] < 10) return;
+      const size = Number(px[1]);
+      decl.value = (Math.round((size + Math.min(2, size / 6)) / 18 * 10000) / 10000) + "rem";
+    });
     const adjusted = weight => `max(100, calc(${weight} - var(--dark-font-weight-step, 0)))`;
     root.walkDecls(/^font(-weight)?$/, decl => {
       if (/[\\/]node_modules[\\/]/.test(decl.source?.input.file ?? "")) return;

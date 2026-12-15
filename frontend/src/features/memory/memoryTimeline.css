@@ -1,0 +1,21 @@
+.memory-timeline { padding: 4px 18px 24px; min-width:0; }
+.memory-timeline h3,.memory-linked h3 { display:flex;align-items:center;gap:9px;font-weight:600;font-size:14px;color:var(--text-primary); }
+.memory-timeline h3 { padding:16px 0 9px; }
+.memory-timeline h3 span,.memory-linked p {font-size:12px;color:var(--text-secondary);font-weight:400}
+.memory-timeline-item {display:grid;grid-template-columns:55px minmax(0,1fr);position:relative;padding:4px 0;}
+.memory-timeline-item time {padding-top:17px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--text-secondary);}
+.memory-timeline-item::before {content:"";position:absolute;left:46px;top:-4px;bottom:-4px;border-left:1px solid var(--border);}
+.memory-timeline-item::after {content:"";position:absolute;left:43px;top:26px;width:7px;height:7px;border-radius:50%;background:var(--accent-primary);box-shadow:0 0 0 3px var(--accent-soft);}
+.app-shell .memory-timeline-item .memory-row {margin-left:6px;border-radius:12px;border:1px solid var(--border-soft);background:color-mix(in srgb,var(--surface-solid) 60%,transparent);}
+.app-shell .memory-timeline-item .memory-row:hover,.app-shell .memory-timeline-item .memory-row:focus-visible {background:var(--surface-hover);}
+.app-shell .memory-timeline-item .memory-row.memory-row-selected {background:color-mix(in srgb,var(--accent-soft) 42%,var(--surface-solid));border-color:color-mix(in srgb,var(--accent-primary) 55%,transparent);}
+.app-shell .memory-timeline-item .memory-row-content {font-size:15px;line-height:1.55;}
+.memory-timeline-item:last-child::before {bottom:calc(100% - 30px)}
+.memory-linked {margin-block:16px 6px;}
+.memory-linked a:hover {background:var(--accent-soft);}
+.memory-timeline-item .memory-row-meta,.memory-timeline-item .memory-row-clock {display:none}
+.memory-linked {display:grid;gap:8px;}
+.memory-linked a {display:flex;gap:10px;align-items:center;min-width:0;font-size:13px;background:var(--surface-muted);padding:10px;border-radius:10px}
+.memory-linked a strong {flex:none;color:var(--accent-soft-fg);}
+.memory-linked a span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:560px){.memory-timeline {padding-inline:6px}.memory-timeline .management-memory-icon{display:none}}

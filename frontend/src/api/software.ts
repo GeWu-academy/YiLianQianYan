@@ -18,7 +18,7 @@ export interface SoftwareOperation {
 }
 export interface SoftwareMonitorAlert {
  id: string;
- kind: "process_exited" | "window_closed" | "window_rebuilt" | "notification_received" | "window_content_changed" | "wechat_messages_received";
+ kind: "process_exited" | "window_closed" | "window_rebuilt" | "notification_received" | "window_content_changed" | "unread_increased" | "wechat_messages_received";
  observed_at: number;
  summary: string;
  explanation: string | null;
@@ -30,7 +30,8 @@ export interface SoftwareMonitorStatus {
  session_id?: string;
  state: "watching" | "waiting_window" | "waiting_process" | "unavailable";
  notification_state?: "checking" | "watching" | "access_required" | "unavailable";
- content_state?: "checking" | "watching" | "permission_required" | "unavailable";
+ content_state?: "checking" | "watching" | "permission_required" | "unavailable" | "paused" | "reconnect_required";
+ reading_chat?: boolean;
  latest: SoftwareMonitorAlert | null;
 }
 export type SoftwareDimension = "discover_launch" | "display" | "perceive" | "operate" | "background_run" | "background_interaction";
@@ -44,7 +45,11 @@ export interface SoftwareCapabilityEntry {
 export interface SoftwareCapabilityEvidence {
  registration_id: string; session_id: string | null; generation: number | null; entries: SoftwareCapabilityEntry[];
 }
-export interface SoftwareSnapshot {available: boolean; registrations: SoftwareRegistration[]; sessions: SoftwareSession[]; history: SoftwareOperation[]; monitors?: SoftwareMonitorStatus[]; capability_evidence?: SoftwareCapabilityEvidence[]; preview_session_id?:string|null}
+export interface MountRules {revision:number;conversations:string[];block_actions:boolean;block_send:boolean;block_monitor:boolean}
+export interface ChatRow {text:string;kind:string;sender:string|null;time:string|null;direction:string|null;bounds:[number,number,number,number]|null}
+export interface ChatReading {title:string;messages:string[];rows?:ChatRow[];minimized:boolean;draft:string}
+export interface InspectedControl {role:string;name:string;text?:string;enabled:boolean;invoke:boolean;editable:boolean;toggle?:string;selected?:boolean}
+export interface SoftwareSnapshot {rules?:Record<string,MountRules>;approval_mode?: "full_access" | "full_approval" | "partial_approval"; available: boolean; registrations: SoftwareRegistration[]; sessions: SoftwareSession[]; history: SoftwareOperation[]; monitors?: SoftwareMonitorStatus[]; capability_evidence?: SoftwareCapabilityEvidence[]; preview_session_id?:string|null}
 export interface SoftwareDesktops {isolated:boolean; choices:{id:string;host:boolean;selected:boolean}[]; reason?:string|null}
 export class SoftwareApiError extends Error {
  constructor(message: string, public status: number, public code: string) {super(message);}
@@ -117,6 +122,8 @@ export const pinSoftwarePreview = (session:SoftwareSession, enabled:boolean) =>
 export const acknowledgeSoftwareLaunch = (id: string, operation_id: string) => read<unknown>("POST", registrationPath(id) + "/acknowledge", {operation_id, confirmed: true});
 export const presentSoftware = (session: SoftwareSession, mode: "embedded" | "independent" | "focus", operation_id: string, viewport?: SoftwareViewport) =>
  sessionResult(read("POST", sessionPath(session.id) + "/present", {generation: session.generation, operation_id, mode, viewport}));
+export const closeWechatWindow = (session: SoftwareSession, operation_id:string) =>
+ sessionResult(read("POST",sessionPath(session.id)+"/present",{generation:session.generation,operation_id,mode:"close_wechat",confirmed:true}));
 export const releaseSoftware = (session: SoftwareSession, operation_id: string) =>
  sessionResult(read("POST", sessionPath(session.id) + "/release", {generation: session.generation, operation_id}));
 export async function recognizeWechatCrop(png: string): Promise<string> {
@@ -126,9 +133,15 @@ export async function recognizeWechatCrop(png: string): Promise<string> {
 export const readWechatFrame = (session: SoftwareSession) =>
  read<{png: string}>("POST", sessionPath(session.id) + "/wechat-frame", {generation: session.generation});
 export const readWechatConversation = (session: SoftwareSession) =>
- read<{title: string; messages: string[]; draft: string; minimized: boolean}>(
+ read<ChatReading>(
   "POST", sessionPath(session.id) + "/wechat-conversation", {generation: session.generation});
 export const stopSoftware = (session: SoftwareSession) => sessionResult(read("POST", sessionPath(session.id) + "/stop", {generation: session.generation}));
 export const resumeSoftware = (session: SoftwareSession) => sessionResult(read("POST", sessionPath(session.id) + "/resume", {generation: session.generation}));
 export const acknowledgeSoftware = (session: SoftwareSession) => sessionResult(read("POST", sessionPath(session.id) + "/acknowledge", {generation: session.generation, confirmed: true}));
 
+
+export const saveMountRules=(id:string,rules:MountRules)=>read<MountRules>("PUT",registrationPath(id)+"/rules",rules);
+export const inspectSoftware=(session:SoftwareSession)=>read<{controls:InspectedControl[];truncated:boolean;id:string}>("POST",sessionPath(session.id)+"/inspect",{generation:session.generation});
+
+export const fetchWindowSnapshot=(s: SoftwareSession)=>read<{png:string;at:number}>("POST",sessionPath(s.id)+"/window-snapshot",{generation:s.generation});
+export const readWindowText=(s: SoftwareSession)=>read<{text:string;truncated:boolean}>("POST",sessionPath(s.id)+"/visible-text",{generation:s.generation});

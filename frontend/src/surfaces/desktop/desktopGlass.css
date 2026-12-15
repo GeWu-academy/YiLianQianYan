@@ -157,7 +157,7 @@
 .dw-workbench[data-icon-scale="0"] { --dw-icon-fraction: .7; }
 .dw-workbench[data-icon-scale="2"] { --dw-icon-fraction: 1; }
 .dw-workbench .dw-card:is([data-kind="application"], [data-kind="game"])[data-short="true"] > .dw-shortcut-icon {
-  height: min(var(--dw-shortcut-size,44px),calc((100% - var(--dw-label-size,12px) - 5px) * var(--dw-icon-fraction,.87)));
+  height: min(var(--dw-shortcut-size,44px),calc((100% - var(--dw-label-size,12px) - 3px) * var(--dw-icon-fraction,.9)));
   width: auto;
   aspect-ratio: 1;
 }
@@ -190,20 +190,19 @@
 }
 .dw-workbench .dw-card[data-kind="game"] > .dw-game-cover { border-radius: inherit; }
 .dw-workbench .dw-card[data-kind="game"]:has(.dw-game-cover) .dw-card-title { display: none; }
-.dw-workbench[data-icon-tiles="false"][data-editing="false"] .dw-card:is([data-kind="application"],[data-kind="game"]:not(:has(.dw-game-cover))) {
+.dw-workbench[data-appearance] .dw-card[data-icon-tile="none"]:not(:has(.dw-game-cover)) {
   border-color:transparent;
   background:transparent;
   box-shadow:none;
   backdrop-filter:none;
 }
-.dw-workbench[data-icon-tiles="false"][data-editing="false"] .dw-card:is([data-kind="application"],[data-kind="game"]:not(:has(.dw-game-cover)))::after { display:none; }
-.dw-workbench[data-icon-tiles="false"][data-editing="false"] .dw-card:is([data-kind="application"],[data-kind="game"]:not(:has(.dw-game-cover))) .dw-card-title {
+.dw-workbench[data-appearance] .dw-card[data-icon-tile="none"]:not(:has(.dw-game-cover))::after { display:none; }
+.dw-workbench[data-appearance] .dw-card[data-icon-tile="none"]:not(:has(.dw-game-cover)) .dw-card-title {
   color: white;
   text-shadow: 0 1px 3px rgb(0 0 0 / 90%), 0 0 4px rgb(0 0 0 / 78%);
 }
-.dw-workbench[data-icon-labels="false"] .dw-card:is([data-kind="application"],[data-kind="game"]) .dw-card-title,
-.dw-workbench .dw-card[data-compact-card="true"]:is([data-kind="application"],[data-kind="game"]) .dw-card-title { display:none; }
-.dw-workbench[data-icon-labels="false"] .dw-card[data-kind="application"][data-short="true"] > .dw-shortcut-icon {
+.dw-workbench .dw-card[data-icon-caption="false"] .dw-card-title { display:none; }
+.dw-workbench .dw-card[data-icon-caption="false"][data-short="true"] > .dw-shortcut-icon {
   height: min(var(--dw-shortcut-size,44px),calc(100% * var(--dw-icon-fraction,.87)));
 }
 .dw-workbench[data-editing="false"] .dw-card:is([data-kind="workspace"],[data-kind="conversation"],[data-kind="folder"],[data-kind="approval"]):not([data-inbox]) {
@@ -223,14 +222,6 @@
 .dw-workbench[data-editing="false"] .dw-card[data-kind="folder"]:has(.dw-game-cover) .dw-card-top { display: none; }
 .dw-workbench[data-editing="false"] .dw-card[data-kind="folder"]:has(.dw-game-cover) { align-items: end; }
 .dw-workbench[data-editing="false"] .dw-card[data-kind="folder"]:has(.dw-game-cover) .dw-card-title { position: relative; }
-.dw-workbench[data-editing="true"] .dw-card:is([data-kind="application"],[data-kind="game"])[data-short="true"] {
-  padding-bottom: 18px;
-}
-.dw-workbench[data-editing="true"] .dw-card[data-kind="application"][data-short="true"] > .dw-shortcut-icon {
-  height: min(var(--dw-shortcut-size,44px),100%);
-}
-.dw-workbench[data-editing="true"] .dw-card[data-kind="application"][data-short="true"] .dw-card-title { display:none; }
-.dw-workbench .dw-card[data-kind="application"][data-short="true"] .dw-card-bottom { right: 4px; bottom: 0; }
 .dw-workbench[data-appearance] .dw-group-heading {
   background: var(--glass-tint);
   border-radius: 12px;
@@ -246,7 +237,7 @@
     background-position:24% 22%;
     transition:background-position 230ms ease-out;
   }
-  .dw-workbench[data-motion="true"] .dw-card:is(:hover,:focus-within)::after { background-position:76% 72%; }
+  .dw-workbench[data-motion="true"] .dw-card:is(:hover,:has(:focus-visible))::after { background-position:76% 72%; }
   .dw-workbench[data-motion="true"][data-editing="false"] :is(.dw-card > .dw-shortcut-icon, .dw-slot-art) {
     transition: transform 215ms cubic-bezier(.22,.86,.27,1.25);
   }
@@ -273,7 +264,7 @@
     box-shadow:none;
   }
   .dw-workbench .dw-card::after { display:none; }
-  .dw-workbench[data-icon-tiles="false"][data-editing="false"] .dw-card:is([data-kind="application"],[data-kind="game"]:not(:has(.dw-game-cover))) .dw-card-title {
+  .dw-workbench[data-appearance] .dw-card[data-icon-tile="none"]:not(:has(.dw-game-cover)) .dw-card-title {
     color:var(--text-primary); text-shadow:none;
   }
 }

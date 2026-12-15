@@ -6,7 +6,7 @@ import { listProviderAccounts, type ProviderAccount } from "../../llm/modelPools
 import BasicServicePanel from "./BasicServicePanel";
 import SettingsDialogLayout from "./SettingsDialogLayout";
 type Kind="chat"|"stt"|"tts"|"search"|"vision"|"image"|"embedding";
-const cards=[{id:"chat",title:"对话模型",description:"选择厂商、模型和密钥，直接开始对话",icon:BrainCircuit},{id:"stt",title:"语音识别",description:"将麦克风音频转换为文字",icon:Mic},{id:"tts",title:"语音合成",description:"配置朗读模型、音色与试听",icon:Volume2},{id:"search",title:"联网搜索",description:"查询公开信息并返回来源",icon:Search},{id:"vision",title:"图像识别",description:"上传图像，验证真实视觉理解",icon:ScanEye},{id:"image",title:"图像生成",description:"从提示词生成可查看的图像",icon:ImagePlus},{id:"embedding",title:"向量模型",description:"独立配置知识检索的向量空间",icon:Database}] as const;
+const cards=[{id:"chat",title:"对话模型",description:"选择厂商、模型和密钥，直接开始对话",icon:BrainCircuit},{id:"stt",title:"语音识别",description:"选择本地或云端识别模型",icon:Mic},{id:"tts",title:"语音合成",description:"配置朗读模型、音色与试听",icon:Volume2},{id:"search",title:"联网搜索",description:"查询公开信息并返回来源",icon:Search},{id:"vision",title:"图像识别",description:"上传图像，验证真实视觉理解",icon:ScanEye},{id:"image",title:"图像生成",description:"从提示词生成可查看的图像",icon:ImagePlus},{id:"embedding",title:"向量模型",description:"独立配置知识检索的向量空间",icon:Database}] as const;
 interface Props {modelPanel:ReactNode;renderVoice:(side:"stt"|"tts")=>ReactNode;embeddingPanel:ReactNode;onSave?:()=>Promise<void>;saving?:boolean;dirty?:boolean}
 const searchProviders = [
   { value: "anysearch", label: "AnySearch", baseUrl: "https://api.anysearch.com" },

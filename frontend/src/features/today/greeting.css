@@ -1,0 +1,7 @@
+.daily-tab,.daily-hello{display:flex;align-items:center;gap:10px;position:fixed;border-radius:18px;background:var(--surface-solid,#fffbfe);color:var(--text-primary,#36283e);box-shadow:0 12px 40px #3e244d24,inset 0 1px 1px #fffa;border:1px solid var(--border-soft,#f6dfe9);font-size:13px;line-height:1.65}
+.daily-hello{right:15px;top:65px;z-index:38;padding:15px;max-width:min(355px,calc(100vw - 30px));overflow-wrap:anywhere}
+.daily-hello img{width:54px;flex:none}.daily-hello strong{font-size:16px}.daily-hello button{padding:4px 10px;border-radius:8px;font-size:12px}
+.daily-hello p{margin:3px 0 8px}.daily-hello div button:first-of-type{color:var(--accent-soft-fg);background:var(--accent-soft)}
+.daily-hello>button{align-self:start}.daily-tab{pointer-events:auto;right:20px;top:30px;z-index:79;padding:11px 16px;background:#fff6fbef;color:#623c5b}
+@media(prefers-reduced-motion:no-preference){.daily-hello[data-motion=true] img,.today-wake{animation:daily-wake .85s ease-out;transform-origin:center bottom}
+@keyframes daily-wake{0%{transform:translateY(6px) scale(.92)}35%{transform:rotate(10deg)}70%{transform:rotate(-7deg)}100%{transform:none}}}

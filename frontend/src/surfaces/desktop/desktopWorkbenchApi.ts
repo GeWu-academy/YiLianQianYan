@@ -237,3 +237,16 @@ export async function onWorkbenchChange(callback: (reason: ChangeReason) => void
     throw error;
   }
 }
+
+export interface RunningProgram {
+  name: string;
+  title: string;
+  executable: string;
+  identity: import("../../api/software").SoftwareWindowIdentity | null;
+}
+export function softwarePrograms(source:"running"|"links") {
+  return invoke<RunningProgram[]>("software_programs",{source});
+}
+export function notifyLocal(title:string, message:string) {
+  return invoke<void>("notify_local",{title,message});
+}

@@ -193,7 +193,7 @@
 }
 
 /* Keep a real writing area when the mode and tool controls share a narrow window. */
-@media (max-width: 900px) {
+@media (max-width: 620px) {
   .compact-composer[data-workspace-mode] .composer-card,
   .workbench-grid .home-composer.compact-composer[data-workspace-mode] .composer-card,
   .workbench-grid[data-chat-view="conversation"] .conversation-composer .compact-composer[data-workspace-mode] .composer-card {
@@ -209,4 +209,65 @@
   .compact-composer .composer-workspace-mode { white-space: nowrap; }
   .compact-composer .composer-textarea,
   .workbench-grid .home-composer.compact-composer textarea { min-height: 36px; line-height: 22px; }
+}
+
+/* Fit the composer to its own column, including split and approval views. */
+.compact-composer{container:composer / inline-size}
+.compact-composer .composer-actions{position:relative;gap:4px}
+.compact-composer .composer-card .composer-textarea{font-size:var(--font-size-body);line-height:1.52}
+.compact-composer .composer-mode-slot .composer-workspace-mode{display:inline-flex;width:max-content;min-width:56px;white-space:nowrap}
+.compact-composer .composer-mode-slot .composer-workspace-mode>span{flex-shrink:0}
+.compact-composer .chat-voice-microphone svg,.compact-composer .chat-voice-cancel svg{width:17px;height:17px;flex:none}
+.compact-composer .chat-voice-microphone,.compact-composer .chat-voice-cancel{padding:0}
+.shared-dialog[data-layout].settings-node-editor:has(.recognition-choice[data-mode="local"]){width:min(100%,580px);height:auto;max-height:calc(100dvh - 36px)}
+.shared-dialog[data-layout].settings-node-editor:has(.recognition-choice[data-mode="local"])>div:nth-child(3){flex:0 1 auto}
+.shared-dialog[data-layout].settings-node-editor:has(.recognition-choice[data-mode="local"]) .settings-dialog-actions button[aria-label="保存设置"]:disabled{display:none}
+@media(max-width:640px){
+ .compact-composer .composer-mode-slot .composer-workspace-mode>svg:last-child{display:none}
+ .compact-composer .composer-mode-slot .composer-workspace-mode{padding:0 4px;gap:5px}
+}
+.compact-composer .composer-model-trigger{width:32px;padding:0;border-radius:10px}
+.compact-composer .composer-model-label,.compact-composer .composer-model-trigger > svg:last-child{display:none}
+.compact-composer .composer-control.composer-add,.compact-composer .chat-voice-microphone{background:transparent;color:var(--text-secondary);border:0;box-shadow:none}
+.compact-composer :is(.composer-control.composer-add,.chat-voice-microphone):hover{background:var(--accent-soft);color:var(--accent-soft-fg)}
+.compact-composer .chat-voice-microphone:has(+.chat-voice-listening){background:var(--accent-soft);color:var(--accent-soft-fg)}
+.composer-popover:has(.composer-extras){width:min(216px,calc(100vw - 24px));padding:6px}
+.composer-extras{display:grid;gap:3px}
+.composer-extras button{display:flex;align-items:center;gap:10px;border-radius:9px;padding:9px 13px;font-size:var(--font-size-control);text-align:left;cursor:pointer;color:var(--text-primary)}
+.composer-extras button:enabled:hover,.composer-extras button:focus-visible{background:var(--accent-soft)}
+.composer-extras button:disabled{opacity:.45;cursor:default}
+.composer-converting{display:flex;align-items:center;gap:5px;position:absolute;bottom:calc(100% + 15px);right:0;background:var(--surface-solid);color:var(--text-secondary);border-radius:10px;box-shadow:var(--shadow-card);font-size:var(--font-size-meta);padding:7px 10px;white-space:nowrap}
+.recognition-choice{display:grid;gap:10px}
+.recognition-choice h3{font-size:var(--font-size-body);font-weight:600}
+.recognition-choice>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.recognition-choice small{color:var(--text-secondary);font-size:var(--font-size-meta)}
+@container composer (max-width:550px){
+ .compact-composer .composer-card.conversation-composer-inner{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"input input" "mode actions";gap:4px;padding:9px 11px;min-height:84px;border-radius:18px}
+ .compact-composer .composer-actions{gap:2px;justify-self:end}
+ .compact-composer .composer-workspace-mode{padding-inline:4px}
+ .compact-composer .composer-textarea{min-height:32px;max-height:100px}
+}
+@container composer (max-width:335px){
+ .compact-composer .composer-actions{gap:0}
+ .compact-composer .composer-workspace-mode{font-size:var(--font-size-meta);gap:2px}
+ .compact-composer .composer-workspace-mode>svg:last-child{display:none}
+ .compact-composer .composer-actions .composer-control,.compact-composer .chat-voice-microphone,.compact-composer .chat-voice-cancel{width:27px}
+}
+
+.chat-shell-header .composer-control.chat-header-workflow{width:auto;max-width:135px;gap:4px;border-radius:8px}
+.chat-shell-header .composer-control.chat-no-workflow{width:32px}
+.chat-shell-header .chat-no-workflow .chat-header-action-label{display:none}
+@media(max-width:1050px){
+ .chat-shell-header .chat-header-action-label,.chat-shell-header .chat-topbar-panels button>span{display:none}
+ .chat-shell-header .composer-control.chat-header-workflow{width:32px}
+ .chat-shell-header .titlebar-brand{min-width:0;flex:1}
+ .workbench-grid .conversation-message-actions{gap:4px}
+ .workbench-grid .conversation-message-actions button{padding:6px}
+ .workbench-grid .conversation-message-content.conversation-message-assistant{padding:12px 14px!important}
+}
+@media(max-height:620px){
+ .workbench-grid .conversation-composer,.workbench-grid .home-composer{padding-block:6px}
+ .workbench-grid .conversation-message{margin-bottom:12px}
+ .workbench-grid .conversation-message-actions{margin-top:7px}
+ .workbench-grid .composer-textarea{max-height:84px}
 }

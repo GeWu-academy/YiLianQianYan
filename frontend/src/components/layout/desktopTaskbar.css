@@ -44,3 +44,30 @@
 .desk-service-status span { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
 .desk-service-status span[data-service="healthy"] { background: var(--success); }
 .desk-service-status span[data-service="offline"] { background: var(--danger); }
+.desktop-taskbar[data-placement="top"] {order:-1;border-top:none;border-bottom:1px solid var(--border-soft);min-height:48px;box-shadow:0 2px 16px #28142809;}
+.desktop-taskbar[data-placement="top"] .desk-popover {top:calc(100% + 6px);bottom:auto}
+.desktop-taskbar[data-placement="top"] .desk-window-trigger svg:last-child {transform:rotate(180deg)}
+.desktop-taskbar button[aria-pressed="true"] {background:var(--accent-soft);color:var(--accent-soft-fg)}
+.desk-bar-time {font-size:13px;font-weight:550;font-variant-numeric:tabular-nums;padding:0 5px}
+.desk-stage {position:fixed;z-index:36;left:12px;bottom:64px;}
+.desk-stage[data-top=true]{top:60px;bottom:auto}
+@media(max-width:960px){.desk-stage-toggle span{display:none}}
+@media(max-width:660px){
+ .desk-bar-time{display:none}
+ .desktop-taskbar button.desk-bar-place,.desktop-taskbar button.desk-stage-toggle{padding-inline:6px}
+}
+
+@media(max-width:1020px){.desktop-taskbar .desk-initiative span{display:none}.desktop-taskbar .desk-initiative{padding-inline:5px}}
+
+@media(max-width:480px){.desktop-taskbar .desk-apps-trigger{flex:none;white-space:nowrap;padding-inline:6px}.desktop-taskbar .desk-home-trigger{padding-inline:4px}.desktop-taskbar{gap:3px}}
+
+.desktop-shell .desk-content-header{min-height:40px;height:auto;padding-block:4px}
+.desktop-taskbar :is(.desk-window-trigger,.desk-apps-trigger,.desk-stage-toggle,.desk-initiative,.desk-bar-time){white-space:nowrap}
+.desktop-taskbar .desk-task-button{min-width:0}
+@media(max-width:800px){.desktop-taskbar{gap:3px;padding-inline:6px}.desktop-taskbar>button{padding-inline:6px}}
+@media(max-width:560px){.desktop-taskbar .desk-bar-time,.desktop-taskbar .desk-window-trigger span{display:none}}
+
+@media(max-width:540px){
+ .desktop-taskbar .desk-task-button{padding:6px;width:32px;flex:none}
+ .desktop-taskbar .desk-task-button>span:not(.workspace-icon){display:none}
+}

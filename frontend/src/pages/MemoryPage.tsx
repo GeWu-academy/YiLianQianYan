@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { ChevronDown, Clock3, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import type { MemoryRecord } from "../api/client";
 import { getMemory, listWithdrawnMemories } from "../api/memory";
+import {MemoryTimeline,promotionLabel} from "../features/memory/MemoryTimeline";
 import MemoryDetail from "../features/memory/MemoryDetail";
 import MemoryNetwork from "../features/memory/MemoryNetwork";
 import { MemoryIndexControls } from "../features/memory/MemoryIndexControls";
@@ -74,7 +75,7 @@ export default function MemoryPage() {
 
   const [layer, setLayer] = useState<MemoryLayer>("long");
   const [view, setView] = useState<"active" | "withdrawn">("active");
-  const [presentation, setPresentation] = useState<MemoryGraphMode | "list">("network");
+  const [presentation, setPresentation] = useState<MemoryGraphMode | "list">("list");
   const [graphRefresh, setGraphRefresh] = useState(0);
   const [graphScope, setGraphScope] = useState("");
   const [graphRecords, setGraphRecords] = useState<MemoryRecord[]>([]);
@@ -302,8 +303,8 @@ export default function MemoryPage() {
             <button type="button" aria-pressed={view === "withdrawn"} onClick={() => { memoryScroll.remember(); setView("withdrawn"); }}>已撤回</button>
           </div>
           <div className="management-status-tabs" aria-label="记忆显示方式">
+            <button type="button" aria-pressed={presentation === "list"} onClick={() => setPresentation("list")}>时间线</button>
             <button type="button" aria-pressed={presentation !== "list"} onClick={() => setPresentation("network")}>关系图谱</button>
-            <button type="button" aria-pressed={presentation === "list"} onClick={() => setPresentation("list")}>列表</button>
           </div>
           <div className="memory-category-select"><Select size="sm" aria-label="记忆分类筛选" value={filterCategory} onChange={event => setFilterCategory(event.target.value)} options={[...MEMORY_CATEGORY_OPTIONS]} /></div>
           <Button size="sm" variant="ghost" iconOnly onClick={reload} aria-label="刷新记忆列表"><RefreshCw className="h-4 w-4" /></Button>
@@ -341,7 +342,7 @@ export default function MemoryPage() {
             onSelect={id => { setSelectedId(id); setDetailOpen(true); }} onReview={() => setLayer("candidates")}
             onAdd={() => setShowAddModal(true)} onClearFilters={handleClearFilters} />
         ) : <section ref={memoryScroll.ref} className="management-memory-list scrollbar-thin" aria-label="记忆列表">
-          {listLoading ? <MemoryListSkeleton /> : listError ? <ErrorState title="记忆暂时无法加载" description={listError} action={<Button variant="secondary" size="sm" onClick={reload}>重试</Button>} /> : memories.length === 0 ? hasActiveFilter ? <EmptyState icon={<WorkspaceIcon name="memory-record" size={24} />} title="没有匹配的记忆记录" description="当前搜索或筛选条件下未找到匹配项。" action={<Button variant="secondary" size="sm" onClick={handleClearFilters}>清除筛选</Button>} /> : <EmptyState icon={<WorkspaceIcon name="memory-record" size={24} />} title="这里暂时还没有记忆记录" description={view === "withdrawn" ? "撤回的记忆会保留在这里，不再用于检索。" : "添加一条记忆，或在对话中明确让小涟记住。"} /> : memories.map(memory => <MemoryRow key={memory.id} memory={memory} selected={memory.id === selectedId} withdrawn={view === "withdrawn"} onSelect={() => { setSelectedId(memory.id); setDetailOpen(true); }} onEdit={() => handleOpenEdit(memory)} onDelete={() => setDeletingMemory(memory)} />)}
+          {listLoading ? <MemoryListSkeleton /> : listError ? <ErrorState title="记忆暂时无法加载" description={listError} action={<Button variant="secondary" size="sm" onClick={reload}>重试</Button>} /> : memories.length === 0 ? hasActiveFilter ? <EmptyState icon={<WorkspaceIcon name="memory-record" size={24} />} title="没有匹配的记忆记录" description="当前搜索或筛选条件下未找到匹配项。" action={<Button variant="secondary" size="sm" onClick={handleClearFilters}>清除筛选</Button>} /> : <EmptyState icon={<WorkspaceIcon name="memory-record" size={24} />} title="这里暂时还没有记忆记录" description={view === "withdrawn" ? "撤回的记忆会保留在这里，不再用于检索。" : "添加一条记忆，或在对话中明确让小涟记住。"} /> : <MemoryTimeline items={memories}>{memory => <MemoryRow key={memory.id} memory={memory} selected={memory.id === selectedId} withdrawn={view === "withdrawn"} onSelect={() => { setSelectedId(memory.id); setDetailOpen(true); }} onEdit={() => handleOpenEdit(memory)} onDelete={() => setDeletingMemory(memory)} />}</MemoryTimeline>}
         </section>}
         </>}
         </div>
@@ -454,7 +455,7 @@ function MemoryRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={categoryBadgeTone(memory.category)}>{relationship ? relationshipKinds[relationship.kind] : category.label}</Badge>
-            <span className="memory-row-source">{relationship && isReviewedAiRelationship(memory) ? "AI 提议 · 用户审阅" : getMemorySourceLabel(memory.source)}</span>
+            <span className="memory-row-source">{relationship && isReviewedAiRelationship(memory) ? "AI 提议 · 用户审阅" : promotionLabel(memory) || getMemorySourceLabel(memory.source)}</span>
             {documentId && <Badge tone="default">文档片段 · 只读</Badge>}
           </div>
           <p className="memory-row-content">{truncateMemoryContent(memory.content)}</p>

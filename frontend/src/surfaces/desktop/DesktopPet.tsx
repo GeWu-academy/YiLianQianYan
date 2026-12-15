@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useFloatingDrag } from "../../features/voice/floatingSurface";
-import { useDesktopPetChatActivity } from "./desktopPetChat";
+import { useDesktopPetChatActivity, type TaskNotice } from "./desktopPetChat";
 import { useDesktopPetMotion } from "./useDesktopPetMotion";
 import type { PetCanvasControl } from "./Live2DPetCanvas";
 import { loadPetModel, type PetModelPackage } from "./petModel";
@@ -19,10 +19,10 @@ export default function DesktopPet() {
   const [modelPackage, setModelPackage] = useState<PetModelPackage | null>(null);
   const [live2DReady, setLive2DReady] = useState(false);
   const [modelError, setModelError] = useState("");
-  const [taskNotice, setTaskNotice] = useState<{ label: string } | null>(null);
+  const [taskNotice, setTaskNotice] = useState<TaskNotice | null>(null);
   const canvas = useRef<PetCanvasControl | null>(null);
   const motion = useDesktopPetMotion(!companion.avatar || Boolean(modelPackage), renderPreferences.reducedMotion);
-  const onTask = useCallback((notice: { label: string }) => setTaskNotice({ label: notice.label }), []);
+  const onTask = useCallback((notice: TaskNotice) => setTaskNotice(notice), []);
   useDesktopPetChatActivity(motion.onChatActivity, onTask,setLowMemory);
   useEffect(() => {
     if (!taskNotice) return;
@@ -166,7 +166,12 @@ export default function DesktopPet() {
       <button className="desktop-pet-close" type="button" aria-label="关闭桌宠" title="关闭桌宠" onClick={() => void close()}>
         <X size={14} aria-hidden="true" />
       </button>
-      {activity && !error && !modelError && <p role="status" className="desktop-pet-bubble">{activity}</p>}
+      {activity && !error && !modelError && (taskNotice?.open
+        ? <button type="button" aria-label="有新进展，打开主动对话" className="desktop-pet-bubble pet-progress" onClick={()=>{
+            taskNotice.open?.();
+            setTaskNotice(null);
+          }}>{activity}</button>
+        : <p role="status" className="desktop-pet-bubble">{activity}</p>)}
       {(error || modelError) && <p role="alert" title={error || modelError} className="desktop-pet-error">{error || "Live2D 无法加载"}</p>}
     </main>
   );

@@ -1,6 +1,10 @@
+import ManagedBoard from "./ManagedBoard";
+import type {MountRules} from "../../api/software";
+import {moveLabel} from "./desktopMove";
+import {supervisionLabel} from "./SoftwareSupervision";
 import type {SoftwareSession, SoftwareRegistration, SoftwareMonitorStatus, SoftwareCapabilityEvidence} from "../../api/software";
 import type { RefObject } from "react";
-import { Activity, ArrowUpRight, ChevronDown, CircleStop, History, Info, Maximize2, MessageSquareText, Minimize2, MonitorUp,
+import { Activity, Layers, ArrowUpRight, ChevronDown, CircleStop, History, Info, Maximize2, MessageSquareText, Minimize2, MonitorUp,
   PanelsTopLeft, Play, Plug, Power, ScanSearch, Settings2, ShieldCheck, Trash2, Unplug } from "lucide-react";
 import { SoftwareArtwork, SoftwareMark } from "./SoftwareArtwork";
 import {softwareAccessHint} from "./softwareAccess";
@@ -14,9 +18,14 @@ interface Props {
  registration: SoftwareRegistration; session?: SoftwareSession; sessions: SoftwareSession[]; available: boolean; busy: boolean; uncertain?: boolean;
  onSession: (id: string) => void; onDiscover: () => void; onLaunch: () => void; onEdit: () => void;
  onHistory: () => void; onDelete: () => void; onDetails: () => void; onMode: (mode: "embedded" | "independent" | "focus") => void;
+ onCloseWechat?:()=>void;
  onStop: () => void; onResume: () => void; onRelease: () => void; onReview: () => void;
  onReadChat?: () => void;
+ onCrop?:()=>void; rules?:MountRules;refresh?:()=>Promise<void>;
  onDesktop?:()=>void;
+ onSwitchDesktop?:()=>void;
+ fullAccess?:boolean;
+ onGrantAccess?:()=>void;
  monitor?: SoftwareMonitorStatus;
  onMonitorChange?: (enabled: boolean) => void;
 }
@@ -37,6 +46,8 @@ const notificationState: Record<NonNullable<SoftwareMonitorStatus["notification_
 const contentState: Record<NonNullable<SoftwareMonitorStatus["content_state"]>, string> = {
  checking: "正在检查窗口内容",
  watching: "正在监控窗口内容和控件状态",
+ paused:"AI 会话已停止，请先恢复会话。",
+ reconnect_required:"窗口已变化，请重新连接后在登记与许可中切换监管窗口。",
  permission_required: "窗口内容监管需要软件观察许可",
  unavailable: "当前窗口暂无可监控的内容或控件状态",
 };
@@ -66,7 +77,7 @@ export function SoftwareWindowStage({session, name, busy, onMount, registration,
   </div>;
  }
  if (softwareSessionEmbedded(session) && window.visible && !window.minimized) {
-  return <p className="sw-live-note">打开设置或离开页面时，窗口会恢复独立显示。</p>;
+  return <p className="sw-live-note">调整许可后窗口会自动嵌回。离开页面时恢复独立显示。</p>;
  }
  const hidden = window.minimized || !window.visible;
  return <div className="sw-stage-prompt">
@@ -86,11 +97,11 @@ function MonitorControl({monitor,session,available,busy,onMonitorChange}:Props) 
  if (!onMonitorChange || (!monitor && !session)) return null;
  const other = monitor?.session_id && monitor.session_id !== session?.id;
  const active = session && softwareSessionActive(session) && !softwareSessionUnknown(session);
- const state = other ? "其他会话" : monitor ? monitorState[monitor.state] : "关闭";
- return <button type="button" role="switch" aria-label="后台监管" className="sw-monitor-toggle" aria-checked={!!monitor}
-   title={other ? "正在监管其他会话，点击停止" : "后台监管 · " + state}
-   disabled={busy || (!monitor && (!available || !active))}
-   onClick={()=>onMonitorChange(!monitor)}>
+ const state = supervisionLabel(monitor,session);
+ return <button type="button" role="switch" aria-label="后台监管" className="sw-monitor-toggle" aria-checked={!!monitor && !other}
+   title={other ? "切换到此窗口，停止对原窗口的监管" : "后台监管 · " + state}
+   disabled={busy || ((!monitor || !!other) && (!available || !active || session?.state!=="active"))}
+   onClick={()=>onMonitorChange(!monitor || !!other)}>
    <span>后台监管 · {state}</span><i aria-hidden="true"/>
  </button>;
 }
@@ -127,6 +138,7 @@ export default function SoftwareSessionPanel(props: Props) {
  const activeSessions = sessions.filter(softwareSessionActive);
  const picker = activeSessions.length > 1 || (!active && activeSessions.length > 0);
  const separate = active && (session.window.mode === "isolated" || session.window.mode === "virtual");
+ const switchLabel=session?moveLabel(session.window):"移到其他桌面";
  const focusLabel = focused ? "退出专注" : "专注窗口";
  const FocusIcon = focused ? Minimize2 : Maximize2;
  const canRecover = active && !separate && (!embedded || session.window.minimized || !session.window.visible);
@@ -158,10 +170,14 @@ export default function SoftwareSessionPanel(props: Props) {
       </select><ChevronDown size={14} aria-hidden="true"/>
      </label>}
      <div className="software-toolbar-meta">
-      {info.map(({label,Icon,action})=>
+      <details className="mr-extra" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus()}}}>
+     <summary>更多 <ChevronDown size={14}/></summary><div onClick={e=>{if((e.target as Element).closest("button"))e.currentTarget.closest("details")!.open=false}}>
+     {info.map(({label,Icon,action})=>
        <Button key={label} variant="ghost" size="sm" aria-label={label} title={label} disabled={busy} onClick={action}>
         <Icon size={16} aria-hidden="true"/><span>{label}</span>
        </Button>)}
+      {active&&<Button size="sm" variant="ghost" disabled={busy||!available} onClick={props.onDiscover}><Plug size={16}/>连接其他窗口</Button>}
+      </div></details>
       {!active && <Button size="sm" variant="ghost" iconOnly aria-label="移除登记" title="移除登记" className="sw-remove"
        disabled={busy || activeSessions.length>0} onClick={props.onDelete}><Trash2 size={16} aria-hidden="true"/></Button>}
       {props.onFocusChange && <Button size="sm" variant={focused ? "secondary":"ghost"} className="sw-zoom"
@@ -171,13 +187,13 @@ export default function SoftwareSessionPanel(props: Props) {
      </div>
     </div>
     {active && <div className="software-row-actions">
-     <Button size="sm" variant="ghost" title="连接其他窗口" aria-label="连接其他窗口" disabled={busy || !available} onClick={props.onDiscover}>
-      <Plug size={16} aria-hidden="true"/><span>连接其他窗口</span>
-     </Button>
-     {registration.adapter === "wechat" && props.onReadChat && <Button size="sm" variant="ghost" aria-label="读取当前群聊"
+     {registration.adapter === "wechat" && props.onReadChat && (embedded||!props.refresh) && <Button size="sm" variant="ghost" aria-label="读取当前群聊"
       disabled={busy || !available || session.state !== "active" || !registration.allow_observe || missingChatText}
       title={!registration.allow_observe ? "请先在登记与许可中开启 AI 观察" : missingChatText ? "最小化读取需要正文许可" : "读取当前群聊"} onClick={props.onReadChat}>
        <MessageSquareText size={16} aria-hidden="true"/><span>读取当前群聊</span>
+     </Button>}
+     {props.onSwitchDesktop && <Button size="sm" variant="secondary" className="sw-desktop-action" disabled={busy || !available || session.state!=="active"} aria-label={switchLabel} title={switchLabel} onClick={props.onSwitchDesktop}>
+      <Layers size={15}/><span>{switchLabel==="移到其他桌面"?"送到后台":switchLabel==="移回主桌面"?"带回来":switchLabel}</span>
      </Button>}
      {props.onDesktop && <Button size="sm" variant="ghost" aria-label="桌面位置" title="桌面位置" disabled={busy || !available || unknown}
        onClick={props.onDesktop}><PanelsTopLeft size={16} aria-hidden="true"/><span>桌面位置</span></Button>}
@@ -193,6 +209,8 @@ export default function SoftwareSessionPanel(props: Props) {
       {embedded && canRecover && <Button size="sm" variant="ghost" aria-label="解除嵌入" title="解除嵌入"
        disabled={busy || !available} onClick={()=>props.onMode("independent")}><Unplug size={16}/><span>解除嵌入</span></Button>}
      </>}
+     {props.onCloseWechat && registration.adapter==="wechat" && !separate && session.window.visible && <Button size="sm" variant="ghost" disabled={busy||!available||unknown} aria-label="关闭微信窗口" title="关闭微信窗口" onClick={props.onCloseWechat}>
+       <Power size={16}/><span>关闭窗口</span></Button>}
      <div className="sw-control-group">
       {session.state === "stopped" ?
        <Button size="sm" variant="ghost" disabled={busy || !available} aria-label="恢复 AI 会话" title="恢复 AI 会话" onClick={props.onResume}><Play size={16}/><span>恢复 AI 会话</span></Button> :
@@ -210,7 +228,10 @@ export default function SoftwareSessionPanel(props: Props) {
    <div className="sw-stage">
     <div ref={props.viewport} className="software-viewport" aria-label="软件原生显示区域"
       data-native-mode={active ? session.window.mode : "none"}>
-     {available && active && <SoftwareWindowStage session={session} name={registration.name} busy={busy} onMount={()=>props.onMode("embedded")}
+     {available && active && props.refresh && !embedded ? <ManagedBoard key={[session.id,session.generation,registration.revision,session.window.mode,session.state,session.window.visible,session.window.minimized].join("-")}
+       app={registration} s={session} read={props.onReadChat} crop={props.onCrop} evidence={props.evidence} monitor={monitor}
+       rules={props.rules} refresh={props.refresh} move={props.onSwitchDesktop} recover={()=>props.onMode("focus")} edit={props.onEdit}
+       embed={()=>props.onMode("embedded")} busy={busy}/> : available && active && <SoftwareWindowStage session={session} name={registration.name} busy={busy} onMount={()=>props.onMode("embedded")}
        registration={registration} evidence={props.evidence} onEdit={props.onEdit} onDetails={props.onDetails}/>}
     </div>
     {!active && <div className="sw-stage-prompt">
@@ -231,7 +252,13 @@ export default function SoftwareSessionPanel(props: Props) {
        <span>控件观察{registration.allow_observe ? "已允许" : "关闭"}</span>
        <span>正文读取{registration.allow_content ? "已允许" : "关闭"}</span>
        <span>文字识别{registration.allow_window_ocr ? "已允许" : "关闭"}</span>
-       <span>AI 操作{registration.allow_actions ? "可请求审批" : "关闭"}</span>
+       <span>AI 操作{registration.allow_actions ? props.fullAccess ? "已允许" : "可请求审批" : "关闭"}</span>
+       {props.onGrantAccess && (props.fullAccess
+          ? !registration.allow_actions || !registration.allow_content || !registration.allow_observe
+          : registration.adapter==="wechat" && (!registration.allow_observe || !registration.allow_content)) &&
+        <button type="button" className="sw-grant-access" disabled={busy || !available || unknown}
+          title={props.fullAccess ? "对当前软件开启控件观察、可见文字和操作。保留整窗识别设置，微信发信仍要确认。" : "只开启控件观察与微信正文读取，保留其他许可。"}
+          onClick={props.onGrantAccess}>{props.fullAccess?"允许 AI 读取和操作":"允许 AI 读取微信正文"}</button>}
       </div>
       {permissionHint && <div className="sw-access-hint">
        <span>{permissionHint}</span>

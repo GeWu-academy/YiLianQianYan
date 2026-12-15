@@ -22,14 +22,16 @@ const common = {registration:app, session, onClose:noop, busy:false, error:""};
 const button = (html:string, name:string) => html.match(/<button\b[\s\S]*?<\/button>/g)?.find(item=>item.includes(name));
 
 describe("software dialog presentation and action boundaries", () => {
-  it("keeps long paths, unavailable project bindings and locked permission controls on an active registration", () => {
+  it("locks the active target while allowing live permission changes", () => {
     const html = renderToStaticMarkup(<SoftwareRegistrationDialog {...common} active workspaces={[]}
       draft={softwareRegistrationDraft(app)} onDraft={noop} onSave={noop}/>);
     expect(html).toContain(app.executable);
     expect(html).toContain("原项目已归档或暂不可用");
     const controls = html.match(/<input[^>]+type="checkbox"[^>]*>/g) ?? [];
     expect(controls).toHaveLength(4);
-    expect(controls.every(input=>input.includes('disabled=""'))).toBe(true);
+    expect(controls.some(input=>input.includes('disabled=""'))).toBe(false);
+    expect(html).toContain("连接中可以直接调整 AI 许可");
+    expect(html).toMatch(/<select[^>]*disabled/);
   });
 
   it("keeps raw candidate details available without opening them or selecting a window", () => {
@@ -44,7 +46,7 @@ describe("software dialog presentation and action boundaries", () => {
 
   it("requires observation for a new preview but keeps removal available for the pinned window", () => {
     const render = (pinned?:string) => renderToStaticMarkup(<SoftwareDesktopDialog {...common} pinned={pinned}
-      onMove={noop} onPreview={noop} onVisit={noop}/>);
+      onRestore={noop} onReconnect={noop} onMove={noop} onPreview={noop} onVisit={noop}/>);
     expect(button(render(),"固定到桌面")).toContain('disabled=""');
     expect(button(render("other"),"替换当前桌面预览")).toContain('disabled=""');
     const remove = button(render(session.id),"移除桌面预览");

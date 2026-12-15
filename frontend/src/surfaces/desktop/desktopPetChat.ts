@@ -7,9 +7,18 @@ import { subscribeToEvents, type ProductEvent } from "../../api/events";
 import { managementRequest } from "../../api/productManagement";
 
 const CHANNEL = "yilian-desktop-pet-chat";
-type TaskNotice = { label: string };
+export type TaskNotice = { label: string; open?: () => void };
+export function relayToday(){return forward?.("today")??false;}
+let forward: ((conversation:string) => boolean) | undefined;
+
+// This is a local handoff to the existing main-window bridge. The conversation
+// ID, title and message text never travel to the pet or other webviews.
+export function relayProactiveNotice(conversation:string): boolean {
+  return forward?.(conversation) ?? false;
+}
 type ChatMessage = ConversationActivity | "sync" | "sync-request" |
   { kind: "attach" | "detach"; id: string } | { kind: "work-activity"; activity: ConversationActivity } |
+  { kind: "progress" | "open-progress"; ticket: string; today?:boolean } |
   { kind: "task"; notice: TaskNotice } | {kind:"pressure"; lowMemory:boolean};
 
 function taskNotice(event: ProductEvent): TaskNotice | undefined {
@@ -63,7 +72,17 @@ export function useDesktopPetChatBridge(mainSurface: boolean) {
     let events: AbortController | undefined;
     let active = true;
     let unlisten: (() => void) | undefined;
-    const stopEvents = () => { events?.abort(); events = undefined; };
+    let progress: {ticket:string; path:string; expires:number} | undefined;
+    const send = (conversation:string) => {
+      const today=conversation==="today";
+      if (!active || !subscribers.size || (!today && !/^proactive-[a-f0-9]{64}$/.test(conversation))) return false;
+      const ticket = crypto.randomUUID();
+      progress = {ticket,path:today?"/today":"/chat/"+conversation,expires:Date.now()+15000};
+      channel.postMessage({kind:"progress",ticket,...(today?{today:true}:{})} satisfies ChatMessage);
+      return true;
+    };
+    forward = send;
+    const stopEvents = () => { progress=undefined; events?.abort(); events = undefined; };
     void import("@tauri-apps/api/event")
       .then(({ listen }) => listen<boolean>("desktop-pet:open-changed", event => {
         if (!event.payload) { subscribers.clear(); stopEvents(); }
@@ -71,6 +90,13 @@ export function useDesktopPetChatBridge(mainSurface: boolean) {
       .then(dispose => { if (active) unlisten = dispose; else dispose(); })
       .catch(() => undefined);
     channel.onmessage = ({ data }: MessageEvent<ChatMessage>) => {
+      if (typeof data === "object" && data?.kind === "open-progress") {
+        if (!progress || progress.ticket!==data.ticket || Date.now()>=progress.expires) return;
+        const path=progress.path;
+        progress=undefined;
+        void openDesktopWindow(path).catch(error=>showToast("无法打开主动对话："+String(error),"error"));
+        return;
+      }
       if (typeof data === "object" && data.kind === "work-activity") {
         workActivity = data.activity;
         publish(workActivity);
@@ -102,7 +128,11 @@ export function useDesktopPetChatBridge(mainSurface: boolean) {
       if (inProgress(activity) || inProgress(workActivity)) publish(activity);
     };
     channel.postMessage("sync-request");
-    return () => { active = false; unlisten?.(); unsubscribe(); stopEvents(); channel.close(); };
+    return () => {
+      if (forward === send) forward=undefined;
+      active=false;
+      unlisten?.(); unsubscribe(); stopEvents(); channel.close();
+    };
   }, [mainSurface]);
 }
 
@@ -119,7 +149,12 @@ export function useDesktopPetChatActivity(onActivity: (activity: ConversationAct
     channel.onmessage = ({ data }: MessageEvent<ChatMessage>) => {
       if (data === "sync-request") attach();
       else if (typeof data === "string" && data !== "sync") onActivity(data);
-      else if (typeof data === "object" && data.kind === "task") onTask?.(data.notice);
+      else if (typeof data === "object" && data?.kind === "progress") {
+        onTask?.({label:data.today?"今日计划已准备好":"有新进展",open:()=>{
+          channel.postMessage({kind:"open-progress",ticket:data.ticket} satisfies ChatMessage);
+        }});
+      }
+      else if (typeof data === "object" && data.kind === "task") onTask?.({label:data.notice.label});
       else if (typeof data === "object" && data.kind === "pressure") onPressure?.(data.lowMemory);
     };
     if (onTask) window.addEventListener("pagehide", detach);

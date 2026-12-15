@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyEdgeChanges,
   applyNodeChanges,
@@ -9,6 +9,7 @@ import {
   ReactFlowProvider,
   SelectionMode,
   useReactFlow,
+  useStore,
   type Connection,
   type EdgeChange,
   type NodeChange,
@@ -44,6 +45,7 @@ interface TaskWorldCanvasProps {
   semanticLocked?: boolean;
   trailOpen: boolean;
   onCloseTrail: () => void;
+  createdNode?: string;
   onAddNode: () => void;
   onAddCapability?: () => void;
   canAddNode: boolean;
@@ -72,7 +74,7 @@ function TaskWorldCanvasSurface({
   onDeleteNodes,
   onDeleteEdges,
   semanticLocked = false,
-  trailOpen, onCloseTrail, onAddNode, onAddCapability, canAddNode, onRunSelected, canRunSelected, runLabel,
+  createdNode, trailOpen, onCloseTrail, onAddNode, onAddCapability, canAddNode, onRunSelected, canRunSelected, runLabel,
 }: TaskWorldCanvasProps) {
   const incomingEdges = useMemo(() => {
     const hidden = new Set(view?.groups.filter((group) => group.collapsed).flatMap((group) => group.node_ids));
@@ -95,12 +97,28 @@ function TaskWorldCanvasSurface({
     setEdges((current) => incomingEdges.map((edge) => ({ ...current.find((item) => item.id === edge.id), ...edge })));
   }, [incomingEdges]);
 
+  const outside = useStore(({width,height,transform:[x,y,zoom]})=>{
+    if(!width || !height || !nodes.some(n=>!n.hidden))return false;
+    return !nodes.some(n=>!n.hidden && x+n.position.x*zoom<width && y+n.position.y*zoom<height &&
+      x+(n.position.x+(n.width??240))*zoom>0 && y+(n.position.y+(n.height??128))*zoom>0);
+  });
   const moveCamera = useCallback((event: CanvasCameraEvent) => {
     if (event.type === "locate" && (!getNode(event.nodeId) || getNode(event.nodeId)?.hidden)) return;
     const command = canvasCameraCommand(event);
-    if (command?.kind === "fit") void fitView(command.options);
+    if (command?.kind === "fit") void fitView({maxZoom:1.25,...command.options});
     if (command?.kind === "zoom") void zoomTo(command.zoom);
   }, [fitView, getNode, zoomTo]);
+
+  const located = useRef<string>();
+  useEffect(()=>{
+    if(!createdNode || located.current===createdNode || !nodes.some(n=>n.id===createdNode))return;
+    const frame=requestAnimationFrame(()=>{
+      if(!getNode(createdNode))return;
+      located.current=createdNode;
+      moveCamera({type:"locate",nodeId:createdNode});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[nodes,createdNode,getNode,moveCamera]);
 
   const selectFromTrail = useCallback((nodeId: string) => {
     setNodes((current) => current.map((node) => node.selected === (node.id === nodeId)
@@ -186,6 +204,20 @@ function TaskWorldCanvasSurface({
         aria-label="无限任务画布"
       >
         <Background gap={24} size={1} color="var(--task-world-grid)" />
+        {outside && <FlowPanel position="top-center" className="studio-start">
+          <strong>任务节点在视野外</strong><p>保留当前布局，移回任务所在位置。</p>
+          <button type="button" onClick={()=>moveCamera({type:"fit-all"})}>找回全部节点</button>
+        </FlowPanel>}
+        {!nodes.length && <FlowPanel position="top-center" className="studio-start">
+          <strong>从第一个任务开始</strong>
+          <p>写下要做的事，再把任务连起来。</p>
+          <button type="button" disabled={!canAddNode} onClick={onAddNode}>＋ 新建第一个任务</button>
+          {onAddCapability && <button type="button" disabled={!canAddNode} onClick={onAddCapability}>选用已有能力</button>}
+        </FlowPanel>}
+        {!!nodes.length && nodes.every(node=>node.hidden) && <FlowPanel position="top-center" className="studio-start">
+          <strong>所有节点均已折叠</strong><p>在分组面板展开对应分组。</p>
+        </FlowPanel>}
+        {semanticLocked && <FlowPanel position="top-center" className="studio-lock" role="status">正在执行任务，运行结束后可编辑节点。</FlowPanel>}
         <FlowPanel position="bottom-left" className="studio-flow-tools">
           <StudioToolbar onFit={()=>moveCamera({type:"fit-all"})} onReset={()=>moveCamera({type:"zoom-100"})} onLayout={autoLayout} onAdd={onAddNode} onAddCapability={onAddCapability} onRun={onRunSelected} canAdd={canAddNode} canRun={canRunSelected} runLabel={runLabel}/>
         </FlowPanel>

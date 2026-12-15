@@ -5,8 +5,6 @@
   background-image: linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px);
 }
 .dw-context.dw-card-settings { width: min(214px, calc(100vw - 16px)); }
-.dw-context.dw-icon-menu { width: min(182px, calc(100vw - 16px)); }
-.dw-icon-menu small { display: block; padding: 3px 8px 5px; color: var(--menu-subtle); font-size: 11px; }
 .dw-materials { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px; padding: 3px; margin: 4px; font-size: 12px; background: var(--surface-muted); border-radius: 9px; }
 .dw-materials button { border-radius: 7px; min-height: 26px; }
 .dw-materials button:is(:hover,:focus-visible) { background: var(--surface-hover); }
@@ -133,13 +131,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dw-workbench[data-icon-labels="false"] .dw-slot-body,
-.dw-workbench .dw-card[data-compact-card="true"] .dw-slot-body {
+.dw-workbench .dw-slot[data-icon-caption="false"] .dw-slot-body {
   --slot-icon: var(--slot-bare-icon);
   grid-template-rows: max-content;
 }
-.dw-workbench[data-icon-labels="false"] .dw-slot-label,
-.dw-card[data-compact-card="true"] :is(.dw-card-kind,.dw-clock-date,.dw-slot-label,.dw-card-bottom > span) { display:none; }
+.dw-workbench .dw-slot[data-icon-caption="false"] .dw-slot-label,
+.dw-card[data-compact-card="true"] :is(.dw-card-kind,.dw-clock-date,.dw-card-bottom > span) { display:none; }
 @container (max-height: 43px) {
   .dw-workbench .dw-card .dw-slot-body { --slot-icon: var(--slot-bare-icon); grid-template-rows: max-content; }
   .dw-slot-label { display: none; }

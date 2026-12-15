@@ -77,6 +77,7 @@ function TaskWorldSession({ graphId, onBack }: { graphId: string; onBack?: () =>
   const requestedNode = searchParams.get("node");
   const requestedPanel = searchParams.get("panel");
   const capabilities = useCanvasCapabilities();
+  const [createdNode, setCreatedNode] = useState<string>();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [activePanel, setActivePanel] = useState<StudioPanel>(null);
   const [viewMode, setViewMode] = useState<"goal" | "expert">(() =>
@@ -217,11 +218,18 @@ function TaskWorldSession({ graphId, onBack }: { graphId: string; onBack?: () =>
   if (error && !detail) return <ErrorState title="任务图暂时无法加载" description={error.message} action={<Button onClick={() => void reload()}>重试</Button>} />;
   if (!projection) return <TaskWorldLoading />;
 
-  const addNode = () => { void mutate(() => addTaskNode(graphId, projection.revision, { id: crypto.randomUUID(), kind: "work", title: "新任务", input: { instruction: "", acceptance_criteria: [] }, retry_policy: { max_attempts: 1 } })); };
+  const addNode = async () => {
+    const id=crypto.randomUUID();
+    if (await mutate(()=>addTaskNode(graphId,projection.revision,{id,kind:"work",title:"新任务",input:{instruction:"",acceptance_criteria:[]},retry_policy:{max_attempts:1}}))) {
+      setCreatedNode(id);
+      setFocusedNodeId(id);
+      changePanel("inspector");
+    }
+  };
   const addCapability = async (tool: CapabilityDescriptor) => {
     const id = crypto.randomUUID();
     if (await mutate(() => addTaskNode(graphId, projection.revision, {id,kind:"work",title:tool.name,input:{executor_ref:`capability://${tool.id}`,capability_input:{}},retry_policy:{max_attempts:1}}))) {
-      setPickerOpen(false); setFocusedNodeId(id); changePanel("inspector");
+      setPickerOpen(false); setCreatedNode(id); setFocusedNodeId(id); changePanel("inspector");
     }
   };
   const nodeAction = goalNodeAction(detail!, selectedNode, error?.message || proofGoal?.budget_error?.message);
@@ -467,6 +475,7 @@ function TaskWorldSession({ graphId, onBack }: { graphId: string; onBack?: () =>
               semanticLocked={graphLocked}
               trailOpen={activePanel==="trail"}
               onCloseTrail={()=>changePanel(null)}
+              createdNode={createdNode}
               onAddNode={addNode}
               onAddCapability={()=>{setPickerOpen(true);void capabilities.refresh(true);}}
               canAddNode={!saving && !graphLocked}

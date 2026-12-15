@@ -12,6 +12,8 @@ export interface DesktopApp {
 
 export const DESKTOP_APPS: readonly DesktopApp[] = [
   ...NAV_ENTRIES,
+  {id:"today",label:"今日计划",to:"/today",workspaceIcon:"task-calendar",group:"core",keywords:["今天","早安","日程","晚间复盘","研究"]},
+  {id:"proactive",label:"动态",to:"/proactive",workspaceIcon:"task-calendar",group:"core",keywords:["小涟","主动助手","日记","跟进"]},
   { id: "approvals", label: "安全与审批", to: "/system?card=approvals", workspaceIcon: "security", group: "system", keywords: ["审批中心", "权限", "待确认"] },
   { id: "browser", label: "浏览器", to: "/browser", workspaceIcon: "workspace-switch", group: "core", keywords: ["网页"] },
   { id: "software", label: "应用管理", to: "/software", workspaceIcon: "extensions", group: "core", keywords: ["软件", "登记", "挂载"] },

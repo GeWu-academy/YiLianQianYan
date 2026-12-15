@@ -54,7 +54,6 @@
 .workbench-grid[data-chat-view="conversation"] .conversation-composer .composer-card:focus-within { border-color: var(--accent-purple); box-shadow: 0 0 0 2px var(--accent-soft); }
 /* The older message theme declares important backgrounds; keep these overrides scoped. */
 .workbench-grid .conversation-composer { background: transparent; }
-.workbench-grid .conversation-message-assistant { border: 0; background: transparent !important; box-shadow: none; }
 .workbench-grid .conversation-message-user { background: var(--accent-soft) !important; border-color: transparent !important; box-shadow: none; }
 .workbench-grid .conversation-tool-card { border: 0; border-left: 2px solid var(--border-soft); border-radius: 4px; background: var(--surface-muted); box-shadow: none; }
 .workbench-grid .tool-card-icon-well { background: transparent; box-shadow: none; }

@@ -106,9 +106,9 @@ function sameGroup(a: Card, b: Card) {
   return (a.group_id ?? null) === (b.group_id ?? null);
 }
 
-export function swapShortcutCells(page: DesktopPage, source: Card, to: Cell, columns: number): DesktopPage | undefined {
+export function swapShortcutCells(page: DesktopPage, source: Card, to: Cell, columns: number,
+  shown = projectCards(page.cards.filter(card => sameGroup(card, source)), columns)): DesktopPage | undefined {
   if (!isShortcut(source.kind) || source.w !== 1 || source.h !== 1) return;
-  const shown = projectCards(page.cards.filter(card => sameGroup(card, source)), columns);
   const from = shown.find(card => card.id === source.id);
   const target = shown.find(card => card.x === to.x && card.y === to.y);
   if (!from || !target || from === target || !isShortcut(target.kind)) return;

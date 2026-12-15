@@ -3,7 +3,8 @@ import { AppWindow, LayoutGrid, PanelsTopLeft, Plus, Settings2 } from "lucide-re
 import { Link, useSearchParams } from "react-router-dom";
 import ProgramIcon from "./ProgramIcon";
 import { Button } from "../../components/ui";
-import { listSoftware, saveSoftware, type SoftwareSnapshot } from "../../api/software";
+import type { RunningProgram } from "./desktopWorkbenchApi";
+import { attachSoftware, listSoftware, saveSoftware, type SoftwareSnapshot } from "../../api/software";
 import { listWorkspaces, type Workspace } from "../../api/workspaces";
 import SoftwareRegistrationDialog from "../../features/software/SoftwareRegistrationDialog";
 import { emptySoftwareDraft, softwareError, validateSoftwareDraft } from "../../features/software/softwareForm";
@@ -91,14 +92,20 @@ export default function DesktopHome() {
     });
     return () => { active = false; };
   }, [dialog]);
-  async function add() {
+  async function add(selected?:RunningProgram) {
     const input = validateSoftwareDraft(draft);
     if (!input.value) { setSaveError(input.error ?? "请核对软件路径"); return; }
     setSaving(true);
     try {
-      await saveSoftware({ ...input.value, workspace_id: input.value.workspace_id || null });
+      const saved=await saveSoftware({ ...input.value, workspace_id: input.value.workspace_id || null });
       setDialog(null);
+      let connectionProblem="";
+      if (selected?.identity) {
+        try { await attachSoftware(saved.id,selected.identity,crypto.randomUUID()); }
+        catch (error) { connectionProblem="已登记，未能连接窗口。"+softwareError(error); }
+      }
       await refresh();
+      if(connectionProblem)setProblem(connectionProblem);
     } catch (error) { setSaveError(softwareError(error)); }
     finally { setSaving(false); }
   }
@@ -150,7 +157,7 @@ export default function DesktopHome() {
               <span className="desktop-app-art"><Plus size={24} aria-hidden="true" /></span><span>添加软件</span>
             </button>
           </div>
-          {data?.registrations.length === 0 && <p className="desktop-feed-message">选择本机 EXE，即可在桌面打开它的软件页。</p>}
+          {data?.registrations.length === 0 && <p className="desktop-feed-message">从运行中的窗口或开始菜单添加软件。</p>}
           {!data && !problem && <p role="status" className="desktop-feed-message">正在读取已登记软件…</p>}
           {problem && <p role="alert" className="desktop-feed-message">{problem} <Button size="sm" variant="ghost" onClick={refresh}>重试</Button></p>}
         </section>

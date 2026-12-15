@@ -15,6 +15,10 @@
   background: color-mix(in srgb, var(--danger-fg) 12%, transparent);
 }
 .dw-move-ghost {
+  left:0;
+  top:0;
+  will-change:transform;
+  contain:layout paint;
   z-index: 6;
   display: grid;
   align-content: center;
@@ -37,6 +41,10 @@
   white-space: nowrap;
 }
 .dw-card[data-move-source="true"] { opacity: .36; }
+.dw-workbench .dw-card, .dw-workbench .dw-slot { user-select:none; -webkit-user-select:none; }
+.dw-workbench .dw-card img { -webkit-user-drag:none; }
+.dw-workbench[data-card-moving="true"] { cursor:grabbing; }
+.dw-workbench[data-card-moving="true"] .dw-card { transition:none; }
 .dw-workbench .dw-move-ghost[data-icon="true"] {
   border: none;
   box-shadow: none;

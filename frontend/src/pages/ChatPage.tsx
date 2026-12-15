@@ -50,7 +50,7 @@ export default function ChatPage() {
     getWorkspaceMode(window.innerWidth)
   );
   const [conversationDrawerOpen, setConversationDrawerOpen] = useState(false);
-  const [historyCollapsed, setHistoryCollapsed] = useState(true);
+  const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [executionDrawerOpen, setExecutionDrawerOpen] = useState(false);
   const [executionCollapsed, setExecutionCollapsed] = useState(true);
   const [activityMode,setActivityMode]=useState<ActivityMode>("auto");
@@ -290,8 +290,8 @@ export default function ChatPage() {
       data-chat-view={conversationId ? "conversation" : "home"}
       data-mode={workspaceMode}
       style={{ gridTemplateColumns: workspaceMode === "full"
-        ? `${historyCollapsed ? 0 : 250}px minmax(0, 1fr) ${executionCollapsed ? 0 : 360}px`
-        : workspaceMode === "compact" ? `${historyCollapsed ? 0 : 240}px minmax(0, 1fr)` : "minmax(0, 1fr)" }}
+        ? `${historyCollapsed ? 0 : 306}px minmax(0, 1fr) ${executionCollapsed ? 0 : 360}px`
+        : workspaceMode === "compact" ? `${historyCollapsed ? 0 : 268}px minmax(0, 1fr)` : "minmax(0, 1fr)" }}
       data-history-collapsed={historyCollapsed ? "true" : "false"}
       data-execution-collapsed={
         workspaceMode === "full" && executionCollapsed ? "true" : "false"

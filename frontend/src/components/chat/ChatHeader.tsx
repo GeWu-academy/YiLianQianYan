@@ -84,7 +84,7 @@ export default function ChatHeader({
           aria-label="打开任务列表"
           aria-controls={conversationHistoryOpen === undefined ? undefined : "chat-history-panel"}
           aria-expanded={conversationHistoryOpen}
-          title={conversationHistoryOpen ? "收起任务列表" : "打开任务列表"}
+          title={conversationHistoryOpen ? "收起会话列表" : "打开会话列表"}
         >
           <PanelLeft className="h-4 w-4" />
         </button>
@@ -96,7 +96,7 @@ export default function ChatHeader({
         </h1>
       </div>
 
-      <ComposerPopover label="切换工作流" className="chat-header-workflow"
+      <ComposerPopover label="切换工作流" className={"chat-header-workflow"+(activeWorkflow?"":" chat-no-workflow")}
         trigger={<><WorkflowIcon size={14} aria-hidden="true" /><span className="chat-header-action-label truncate">{activeWorkflow?.name || "无工作流"}</span><ChevronDown className="chat-header-action-label" size={13} aria-hidden="true" /></>}>
         {close => <div className="composer-menu-options" role="group" aria-label="可用工作流">
           <ComposerOption icon={ListTree} label="不使用工作流" description="直接在当前对话中执行" selected={!activeWorkflow} onClick={() => { onSelectWorkflow(null); close(); }} />

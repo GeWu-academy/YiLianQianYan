@@ -36,7 +36,7 @@ function TaskNode({ data, selected }: NodeProps<TaskGraphCanvasNode>) {
       <div className="task-world-node-kicker"><span>{appearance.label}</span><span>{appearance.executor}</span></div>
       <div className="task-world-node-summary" title={data.task.instruction_summary}>{data.task.instruction_summary || "添加任务说明…"}</div>
       <div className="task-world-node-execution">
-        <span className="studio-node-status">{data.executionStatus ? executionStatusLabel(data.executionStatus) : statusLabel(data.status)}</span>
+        <span className="studio-node-status">{data.executionStatus ? executionStatusLabel(data.executionStatus) : data.status==="runnable" && !data.task.executor_ref && data.task.kind==="work" ? "待配置" : statusLabel(data.status)}</span>
         <span>{data.task.latest_execution ? `第 ${data.task.latest_execution.attempt} 次` : "尚未执行"}</span>
       </div>
       <Handle type="source" position={Position.Right} className="task-world-handle" />

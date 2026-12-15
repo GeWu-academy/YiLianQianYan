@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { CYRENE_SEMANTIC_TOKENS } from "../../theme/presets";
+import { readIconStyles, type IconStyles } from "./iconStyle";
 
 
 export const finishes = [
@@ -25,12 +26,13 @@ export interface Appearance {
   strength: number;
   radius: number;
   tiles: boolean;
+  icons?: IconStyles;
   labels: boolean;
   motion: boolean;
   backgrounds: Record<string, PageBackdrop>;
 }
 export const defaultAppearance: Appearance = {
-  mode: "glass", strength: 67, radius: 18, labels: true, tiles: false, motion: true, backgrounds: {},
+  mode: "glass", strength: 67, radius: 18, labels: true, tiles: true, motion: true, backgrounds: {},
 };
 
 export function parseAppearance(raw: string | null): Appearance {
@@ -44,8 +46,7 @@ export function parseAppearance(raw: string | null): Appearance {
     data = { mode: legacy.id };
   }
   const choice = finishes.find(item => item.id === data.mode) ?? finishes[0];
-  // Previous releases saved both default switches whenever any style changed.
-  const previousDefaults = data.version === undefined && data.labels === true && data.tiles === true;
+  const icons=readIconStyles(data.icons);
   const backgrounds = Object.fromEntries(Object.entries(data.backgrounds ?? {})
     .filter(([,key]) => Object.prototype.hasOwnProperty.call(pageBackdrops, key)));
   return {
@@ -55,7 +56,8 @@ export function parseAppearance(raw: string | null): Appearance {
     ...(data.clockFace === "light" || data.clockFace === "digital" ? {clockFace:data.clockFace} : {}),
     strength: Number.isFinite(data.strength) ? Math.min(100, Math.max(48, data.strength!)) : choice.strength,
     radius: Number.isFinite(data.radius) ? Math.min(30, Math.max(6, data.radius!)) : defaultAppearance.radius,
-    tiles: !previousDefaults && data.tiles === true,
+    tiles: typeof data.tiles==="boolean" ? data.tiles : choice.id !== "airy",
+    ...(Object.keys(icons).length ? {icons} : {}),
     labels: data.labels !== false,
     motion: data.motion !== false,
     backgrounds,

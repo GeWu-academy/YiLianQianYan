@@ -1,3 +1,4 @@
+import {deliver,eventNotice} from "../notifications/local";
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { subscribeToEvents, type ProductEvent } from "../../api/events";
@@ -41,6 +42,7 @@ export default function PersonalAssistantNoticeHost() {
     };
     const connection = subscribeToEvents(event => {
       if (event.type !== "automation.personal.updated") return;
+      void deliver(eventNotice(event));
       const { automation_id, occurrence_id, status } = event.payload;
       if (typeof automation_id !== "string" || typeof occurrence_id !== "string" || typeof status !== "string") return;
       if (!messages[status]) { pending.delete(automation_id); return; }

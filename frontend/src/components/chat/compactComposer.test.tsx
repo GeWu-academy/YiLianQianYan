@@ -12,7 +12,10 @@ describe("compact composer rendering", () => {
     expect(html).toContain('data-workspace-mode="chat"');
     expect(html.match(/aria-label="模型与思考设置"/g)).toHaveLength(1);
     expect(html).not.toContain("<select");
-    expect(html).toContain('aria-label="导入资源"');
+    expect(html).toContain('aria-label="添加与更多"');
+    expect(html.match(/aria-label="开始语音输入"/g)).toHaveLength(1);
+    expect(html).not.toContain("离线中文听写");
+    expect(html).not.toContain('aria-label="与小涟语音对话"');
     expect(html).toContain('aria-label="开始语音输入"');
     expect(html).toContain('aria-label="切换工作模式"');
     expect(html).toContain('aria-label="发送消息"');

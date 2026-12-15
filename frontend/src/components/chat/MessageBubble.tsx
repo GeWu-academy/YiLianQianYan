@@ -1,3 +1,4 @@
+import BrowserActivity from "./BrowserActivity";
 import { memo, useMemo, useState } from "react";
 import { Check, Copy, GitBranch, Trash2, Undo2, Volume2 } from "lucide-react";
 import type { Message } from "../../types";
@@ -92,11 +93,12 @@ function MessageBubble({ message, conversationId, images, onOpenImage, onSpeak, 
           ) : conversationId && hasRichFence(message.content)
             ? <RichReply key={conversationId + ":" + message.id} conversation={conversationId} message={message.id} text={message.content} sources={sources} />
             : <ConversationMarkdown text={message.content} sources={sources} />}
-          {!isUser && <ReplyImagePreviews images={images} onOpen={onOpenImage} />}
+          {!isUser && <BrowserActivity calls={message.process?.tools} images={images} onOpen={onOpenImage}/>}
+          {!isUser && <ReplyImagePreviews images={images?.filter(image=>!image.browser)} onOpen={onOpenImage} />}
           {!isUser && (message.content || images?.length) && (
             <div className="conversation-message-actions mt-3 flex flex-wrap items-center gap-1" role="group" aria-label="回答操作">
               {conversationId && <SaveAnswerToPage conversation={conversationId} message={message.id}
-                imageIds={images?.map(image => image.resourceId)} disabled={actionsDisabled} />}
+                imageIds={images?.filter(image=>!image.browser).map(image => image.resourceId)} disabled={actionsDisabled} />}
               {onBranch && <button type="button" onClick={()=>onBranch(message)} disabled={actionsDisabled}
                 className="inline-flex items-center gap-1 rounded-md border border-[var(--border-soft)] bg-[var(--surface-solid)] px-2 py-1.5 text-xs text-[var(--accent-soft-fg)] disabled:opacity-50"
                 title="保留当前路径，从这条回答新建分支" aria-label="从这条回答新建分支"><GitBranch className="h-3.5 w-3.5"/>新建分支</button>}

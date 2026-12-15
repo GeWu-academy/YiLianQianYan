@@ -1,3 +1,5 @@
+import {addIncoming} from "../notifications/inbox";
+import {deliver,eventNotice} from "../notifications/local";
 import { useEffect } from "react";
 import { subscribeToEvents } from "../../api/events";
 import { showToast, toastManager } from "../../components/ui/CyreneToast";
@@ -5,6 +7,7 @@ import { showToast, toastManager } from "../../components/ui/CyreneToast";
 /** Deliver software alerts even when the workbench route is closed. */
 export default function SoftwareMonitorNotices() {
   useEffect(() => {
+    const seen = new Set<string>();
     const pending = new Map<string, string>();
     const shown = new Map<string, string>();
     const announce = (id: string, message: string) => {
@@ -18,6 +21,13 @@ export default function SoftwareMonitorNotices() {
       if (typeof id !== "string" || typeof name !== "string" || !alert || typeof alert !== "object") return;
       const { summary, explanation } = alert as { summary?: unknown; explanation?: unknown };
       if (typeof summary !== "string") return;
+      const alertId=(alert as {id?:string}).id||event.id;
+      const key=event.type+"/"+id+"/"+alertId;
+      if(seen.has(key))return;
+      seen.add(key);
+      if(seen.size>256)seen.delete(seen.values().next().value!);
+      addIncoming(event);
+      void deliver(eventNotice(event));
       const hasExplanation = typeof explanation === "string" && explanation.length > 0;
       if (event.type === "software.monitor.explained" && !hasExplanation) return;
       const message = `${name} · ${summary}${hasExplanation ? `。AI 解释：${explanation}` : ""}`;

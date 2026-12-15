@@ -237,3 +237,42 @@
   .software-dialog .software-candidate label { padding-right: 0; }
   .software-dialog .software-candidate summary { position: static; padding-inline: 0; }
 }
+.sd-access-presets { display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0;}
+.sd-access-presets span {font-size:12px;color:var(--text-secondary);}
+.software-permission-summary .sw-grant-access {padding:4px 10px;background:var(--accent-soft);color:var(--accent-soft-fg);font-weight:550;border-radius:9px}
+.software-permissions .sd-access-presets .ui-button {min-height:30px;padding:4px 10px}
+
+.software-dialog .sd-supervision {grid-column:1/-1;padding:12px 14px;display:grid;gap:7px;border-radius:14px;background:color-mix(in srgb,var(--accent-soft) 48%,var(--surface-solid));border:1px solid var(--border-soft);min-width:0}
+.sd-supervision>div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sd-supervision>div>span {font-size:12px;color:var(--accent-soft-fg);margin-right:auto}
+.sd-supervision p,.sd-supervision small {margin:0;color:var(--text-secondary);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.sd-supervision>.ui-button {justify-self:start}
+
+.program-picker {display:grid;gap:9px;min-width:0}
+.program-sources,.program-search,.program-chosen{display:flex;align-items:center;gap:8px}
+.program-sources{flex-wrap:wrap}
+.program-sources button,.program-list button{border-radius:10px;padding:7px 10px;font-size:var(--font-size-control);text-align:left}
+.program-sources button:last-child{margin-left:auto}
+.program-sources button[aria-pressed=true],.program-list button:hover{background:var(--accent-soft);color:var(--accent-soft-fg)}
+.program-search{border-radius:10px;border:1px solid var(--border-soft);padding:6px 12px;background:var(--input-bg)}
+.program-search input{min-width:0;flex:1;background:transparent;color:var(--text-primary);font-size:var(--font-size-control)}
+.program-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));max-height:165px;overflow:auto;overscroll-behavior:contain;gap:5px;scrollbar-width:thin}
+.program-list button{min-width:0;display:flex;align-items:center;gap:9px;background:var(--surface-muted)}
+.program-list button svg{flex:none}
+.program-list span{display:grid;min-width:0}
+.program-list small,.program-list b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.program-list small{font-size:var(--font-size-caption);color:var(--text-secondary)}
+.program-chosen{padding:8px 10px;justify-content:space-between;background:var(--accent-soft);border-radius:10px;overflow-wrap:anywhere}
+.program-chosen button{flex:none}
+
+.software-row-actions .ui-button.sw-desktop-action {color:var(--accent-soft-fg);background:var(--accent-soft);flex:none}
+.software-row-actions .ui-button.sw-desktop-action span:not(.grid,.inline-flex){display:inline;white-space:nowrap}
+.software-location-dialog .sd-location-hint{background:var(--sd-soft);padding:9px 12px;border-radius:10px}
+.software-location-dialog .software-desktop-row{flex-wrap:wrap;gap:8px}
+.software-location-dialog .software-desktop-row[data-selected]{background:var(--sd-selected);border-color:var(--accent-primary)}
+.software-location-dialog .software-desktop-row b{font-size:var(--font-size-control)}
+.software-location-dialog .sd-recovery{display:flex;flex-wrap:wrap;gap:8px}
+.software-location-dialog .sd-preview-options{border-top:1px solid var(--sd-line);padding-top:12px}
+.software-location-dialog summary{cursor:pointer;font-weight:500}
+.software-location-dialog summary svg{display:inline;vertical-align:middle;margin-right:6px}
+.software-location-dialog .sd-preview-options p{margin-block:10px}

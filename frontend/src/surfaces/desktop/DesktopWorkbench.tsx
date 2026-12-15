@@ -1,3 +1,4 @@
+import {useWindowsStage} from "./WindowsStage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useWorkbenchCloseRequest } from "./useWorkbenchCloseRequest";
@@ -22,7 +23,10 @@ import { createGridCard, DESKTOP_COLUMNS, isShortcut, pageOnMonitor, updatePage,
 import { removeIcon } from "./surfaceIcons";
 import { useSurfaceIcons } from "./useSurfaceIcons";
 import WorkbenchShortcutPicker from "./WorkbenchShortcutPicker";
-import WorkbenchCardSettings, { WorkbenchIconMenu } from "./WorkbenchCardSettings";
+import WorkbenchCardSettings from "./WorkbenchCardSettings";
+import { DesktopIconMenu, DesktopIconEditor } from "./DesktopIconActions";
+import { desktopItemEvents, type ItemDialog } from "./desktopItemEvents";
+import { IconTheme } from "./iconStyle";
 import { GridContents } from "./WorkbenchLaunchGrid";
 import { ApprovalList, DiscardLayoutDialog, WorkbenchCardDialog, WorkbenchGroupDialog, WorkbenchPageDialog } from "./WorkbenchEditDialogs";
 import WorkbenchPageView from "./WorkbenchPageView";
@@ -45,9 +49,7 @@ import "./desktopGlass.css";
 import "./workbenchCardSettings.css";
 
 type Dialog =
-  | { kind:"icon"; pageId:string; id:string; slot?:string; point:Point }
-  | { kind: "cardSettings"; pageId: string; id:string; point:Point }
-  | { kind: "gridContents"; pageId: string; id:string }
+  | Exclude<ItemDialog,{kind:"card"}>
   | { kind: "card"; card?: Card; initialKind?: CardKind; pageId?: string; at?: PlacementAnchor }
   | { kind: "shortcuts"; pageId: string; at?: PlacementAnchor }
   | { kind: "folder"; id: string }
@@ -103,14 +105,15 @@ export default function DesktopWorkbench({
   const shortcutScale = useShortcutScale(snapshot.scope, page?.id);
   const sourceId = dialog && "pageId" in dialog ? dialog.pageId : undefined;
   const sourcePage = sourceId ? layout.pages.find(item => item.id === sourceId) : page;
-  const contextCard = (dialog?.kind === "cardSettings" || dialog?.kind === "gridContents")
+  const contextCard = (dialog?.kind === "cardSettings" || dialog?.kind === "gridContents" || dialog?.kind==="icon" || dialog?.kind==="iconEditor")
     ? sourcePage?.cards.find(c=>c.id===dialog.id) : undefined;
   useEffect(() => {
-    if (sourceId && !sourcePage) {
+    if (sourceId && (!sourcePage || ((dialog?.kind==="icon" || dialog?.kind==="iconEditor") &&
+      (!contextCard || (dialog.slot && !contextCard.shortcuts?.includes(dialog.slot)))))) {
       setDialog(null);
       setNotice("原来的页面已被移除，请在另一页添加。");
     }
-  }, [sourceId, sourcePage]);
+  }, [sourceId, sourcePage, contextCard, dialog]);
   const layoutChanged = useMemo(
     () => !!draft && draft.original !== draft.layout && JSON.stringify(draft.original) !== JSON.stringify(draft.layout),
     [draft],
@@ -306,11 +309,13 @@ export default function DesktopWorkbench({
     if (editing) { if (conflict) return; void (dirty ? save() : leave()); }
     else void begin();
   }
+  const stage=useWindowsStage(visible,setError);
   function menuAction(item: MenuAction) {
     const target = menu?.pageId ? layout.pages.find(item => item.id === menu.pageId) : page;
     const at = menu?.at;
     closeMenu();
     if (item === "preferences") return setDialog({kind:"preferences"});
+    if (item === "stage") return stage.open();
     if (item === "edit") return toggle();
     if (item === "home" || item === "software" || item === "organize") return showPanel(item === "organize" ? "icons" : item);
     if (!editing) return;
@@ -362,7 +367,9 @@ export default function DesktopWorkbench({
       setNotice(""); setError("");
     },
   });
-  return (
+  const items=desktopItemEvents({pageId:page?.id,busy,editing,dialog:dialog?.kind,menu:!!menu,
+    closeMenu,openMenu,setDialog,begin,loadShortcuts});
+  return (<>
     <main
       className="dw-workbench"
       data-density={page?.density ?? "comfortable"}
@@ -382,22 +389,7 @@ export default function DesktopWorkbench({
       data-desktop-wheel-pages={turnPages.length>1 && !busy && !dialog && !menu}
       data-desktop-fullscreen={privatePage && ((!!dialog && dialog.kind!=="cardSettings" && dialog.kind!=="icon") || (editing && !menu && !dialog))}
       {...gesture}
-      onContextMenuCapture={event=>{
-        const el=(event.target as HTMLElement).closest<HTMLElement>(".dw-card[data-card]");
-        if (!el || !page || busy || (dialog && dialog.kind!=="cardSettings" && dialog.kind!=="icon")) return;
-        event.preventDefault(); event.stopPropagation(); closeMenu();
-        const rect=el.getBoundingClientRect();
-        const point=event.clientX||event.clientY ? {x:event.clientX,y:event.clientY} : {x:rect.left+12,y:rect.top+12};
-        if (!editing) {
-          const slot=(event.target as Element).closest<HTMLElement>("[data-slot-id]")?.dataset.slotId;
-          if (slot || el.dataset.kind==="application" || el.dataset.kind==="game") {
-            setDialog({kind:"icon",pageId:page.id,id:el.dataset.card!,slot,point});
-            return;
-          }
-          return openMenu(point);
-        }
-        setDialog({kind:"cardSettings",pageId:page.id,id:el.dataset.card!,point});
-      }}
+      {...items.bindings}
     >
       {external.overlay}
       <DesktopModeHint editing={editing} page={page} pages={turnPages} notice={notice} />
@@ -437,6 +429,7 @@ export default function DesktopWorkbench({
           </button>
         </div>
       )}
+      <IconTheme.Provider value={style}>
       <WorkbenchPageView
         page={page}
         gap={style.gap}
@@ -456,19 +449,36 @@ export default function DesktopWorkbench({
         onPageDrop={dropOnPage}
         onCollect={collect}
         onPageHover={setPageDropTarget}
-        onConfigure={card=>{
-          if(card.kind==="grid" && page){loadShortcuts();setDialog({kind:"gridContents",pageId:page.id,id:card.id});}
-          else setDialog({kind:"card",card});
-        }}
+        onConfigure={items.configure}
         onGroup={(group) => setDialog({ kind: "group", group })}
         onOpen={openCard}
         onNotice={setNotice}
       />
+      </IconTheme.Provider>
       {notice && editing && <div className="dw-status" data-desktop-region=""><span role="status">{notice}</span></div>}
       {dialog?.kind==="preferences" && surface.settings(()=>setDialog(null), editing)}
-      {dialog?.kind==="icon" && <WorkbenchIconMenu point={dialog.point} onClose={()=>setDialog(null)}
-        onEdit={()=>{setDialog(null);void begin({...dialog,kind:"cardSettings"});}}
-        onRemove={()=>{setDialog(null);direct.commit(layout,removeIcon(layout,dialog.pageId,dialog.id,dialog.slot),dialog.pageId,true);}}/>}
+      {dialog?.kind==="icon" && contextCard && <DesktopIconMenu card={contextCard} slot={dialog.slot}
+        style={style} snapshot={snapshot} point={dialog.point} onClose={()=>setDialog(null)}
+        perform={action} onOpen={openCard} onEdit={()=>items.editIcon(dialog.id,dialog.slot)}
+        onRemove={()=>{
+          setDialog(null);
+          const next=removeIcon(layout,dialog.pageId,dialog.id,dialog.slot);
+          if(editing) modify(()=>next);
+          else direct.commit(layout,next,dialog.pageId,true);
+        }}/>}
+      {dialog?.kind==="iconEditor" && contextCard && sourcePage && <DesktopIconEditor
+        card={contextCard} slot={dialog.slot} page={sourcePage} layout={layout} columns={columns} from={dialog.from}
+        style={style} snapshot={snapshot} busy={busy} onClose={()=>setDialog(null)}
+        onApply={(nextStyle,next,id)=>{
+          setPreviewAppearance(nextStyle);
+          if(next!==layout){modify(()=>next,id,sourcePage.id);selectPage(id);}
+          setDialog(null);
+        }}
+        onLayout={()=>{
+          loadShortcuts();
+          setDialog(dialog.slot ? {kind:"gridContents",id:dialog.id,pageId:dialog.pageId}
+            : {kind:"card",card:contextCard,pageId:dialog.pageId});
+        }}/>}
       {direct.undo && !editing && !dialog && !menu && !notice && <div className="dw-status dw-removed" role="status" data-desktop-region="">
         已移除图标<button type="button" disabled={busy} onClick={direct.undo}>撤销</button>
       </div>}
@@ -583,5 +593,5 @@ export default function DesktopWorkbench({
       {dialog?.kind === "approvals" && <ApprovalList snapshot={snapshot} disabled={busy || offline}
         onClose={() => setDialog(null)} onOpen={id => void openBoundTarget("approval", id)} error={error}/>}
     </main>
-  );
+  </>);
 }

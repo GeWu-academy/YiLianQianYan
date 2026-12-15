@@ -1,3 +1,9 @@
+import ReadingReview from "./ReadingReview";
+import type {ChatReading} from "../../api/software";
+import {showToast} from "../../components/ui/CyreneToast";
+import {chooseRoute,quickDestination,type LaunchRoute} from "./desktopMove";
+import type {Program} from "./ProgramPicker";
+import SoftwareSupervision from "./SoftwareSupervision";
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Plus, RefreshCw, PanelLeft, ShieldCheck} from "lucide-react";
 import {useLocation, useNavigate, useParams} from "react-router-dom";
@@ -10,8 +16,8 @@ import SoftwareMountShell from "./SoftwareMountShell";
 import {Button, EmptyState, ErrorState, Skeleton} from "../../components/ui";
 import {listWorkspaces, type Workspace} from "../../api/workspaces";
 import {
- acknowledgeSoftware, acknowledgeSoftwareLaunch, attachSoftware, deleteSoftware, discoverSoftware, launchSoftware, listSoftware,
- moveSoftwareDesktop, pinSoftwarePreview, visitSoftwareDesktop,
+ closeWechatWindow, acknowledgeSoftware, acknowledgeSoftwareLaunch, attachSoftware, deleteSoftware, discoverSoftware, launchSoftware, listSoftware,
+ getSoftwareDesktops, moveSoftwareDesktop, pinSoftwarePreview, visitSoftwareDesktop,
  readWechatConversation, readWechatFrame, presentSoftware, releaseSoftware, resumeSoftware, saveSoftware, setSoftwareMonitor, SoftwareApiError, stopSoftware, isSoftwareSession, initializeSoftwareHost,
  type SoftwareCandidate, type SoftwareSession, type SoftwareSnapshot, type SoftwareRegistration,
 } from "../../api/software";
@@ -43,7 +49,7 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
  const [accessNotice, setAccessNotice] = useState("");
  const target = desktopId ? softwarePageTarget(typeof state?.sessionId === "string" ? state.sessionId : "", viewChoices.get(desktopId)) : undefined;
  const reopen = useRef(target?.reopen);
- const [chatSource, setChatSource] = useState<{png: string} | {text: string} | null>(null);
+ const [chatSource, setChatSource] = useState<{png:string}|{chat:ChatReading;sessionId:string;generation:number;revision:number}|null>(null);
  const [data, setData] = useState<SoftwareSnapshot>(blank), [loaded, setLoaded] = useState(false);
  const [loadError, setLoadError] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
  const [workspaces, setWorkspaces] = useState<Workspace[]>([]), [workspaceError, setWorkspaceError] = useState("");
@@ -58,7 +64,7 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
  const [reviewed, setReviewed] = useState(false), [uncertain, setUncertain] = useState<string | null>(null);
  const [launchOperationId, setLaunchOperationId] = useState("");
  const [approvedLaunch, setApprovedLaunch] = useState<SoftwareRegistration | null>(null);
- const [launchIsolated,setLaunchIsolated] = useState(false);
+ const [route,setRoute]=useState<LaunchRoute>("auto");
  const [desktopSession,setDesktopSession] = useState("");
  const [editingRegistration, setEditingRegistration] = useState<SoftwareRegistration | undefined>();
  const [removingRegistration, setRemovingRegistration] = useState<SoftwareRegistration | null>(null);
@@ -211,8 +217,7 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
   try {
    const reply = await promise;
    if (!alive.current) return null;
-   // A dialog/visibility change may arrive while the native embed is pending.
-   // Recheck after its acknowledgement, even when there is no later DOM mutation.
+   // Recheck for dialogs that opened during a native mount.
    if (reply && softwareSessionEmbedded(reply) && (document.hidden || idRef.current !== reply.id || document.querySelector('[role="dialog"], [role="alertdialog"]'))) {
     const latest = dataRef.current.sessions.find(item => item.id === reply.id) ?? reply;
     const restoreId = crypto.randomUUID();
@@ -223,8 +228,13 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
  }
  async function prepareDialog(next: SoftwareDialog, operationId = "") {
   if (flight.current) return;
-  if (softwareSessionEmbedded(currentSession()) && !await present("independent")) return;
-  if (next === "launch") { setLaunchIsolated(false); setApprovedLaunch(registration ? {...registration} : null); }
+  const current=currentSession();
+  if (current && softwareSessionEmbedded(current)) {
+   if (next==="details" || next==="history") {
+    if (!await detachForDialog(current)) return;
+   } else if (!await present("independent")) return;
+  }
+  if (next === "launch") { setRoute("auto"); setApprovedLaunch(registration ? {...registration} : null); }
   if (next === "delete") setRemovingRegistration(registration ? {...registration} : null);
   if (next === "review-launch") setLaunchOperationId(operationId);
   setError(""); setReviewed(false); setDialog(next);
@@ -232,12 +242,11 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
  useEffect(() => {
   if (!registration || !session || !reopen.current || reopen.current !== session.id) return;
   reopen.current = "";
-  if (data.available && !document.hidden && softwareCanRemount(session)) {
+  if (registration.adapter!=="wechat" && data.available && !document.hidden && softwareCanRemount(session)) {
    void present("embedded", false, session);
   }
  }, [registration?.id, session?.id]);
- // All application dialogs sit below a native child HWND; restore it immediately.
- // Our own dialogs are opened only after a confirmed independent presentation.
+ // A native window must detach for a modal.
  useEffect(() => {
   const observer = new MutationObserver(() => {
    const current = currentSession();
@@ -285,19 +294,85 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
    viewChoices.set(next.registration_id, {sessionId: next.id, independent: !softwareSessionEmbedded(next)});
   }
  }
+ const [manualMove,setManualMove] = useState<{id:string;destination:string}>();
+ const [restoreSlot,setRestoreSlot] = useState("");
+ async function detachForDialog(target: SoftwareSession | undefined) {
+  if (!target || !softwareSessionEmbedded(target)) return target;
+  const detached = await present("independent",false,target);
+  if (detached && alive.current) sessionStorage.setItem("sw-slot-"+target.id,"embedded");
+  return detached;
+ }
+ function restoreSlotAfterClose(id: string) {
+  if (sessionStorage.getItem("sw-slot-"+id)) setRestoreSlot(id);
+ }
+ useEffect(() => {
+  if (!restoreSlot || desktopSession || dialog || busy || flight.current) return;
+  setRestoreSlot("");
+  if (!session || session.id !== restoreSlot || session.window.mode !== "independent" || uncertain) return;
+  sessionStorage.removeItem("sw-slot-"+session.id);
+  if (!document.hidden && softwareCanRemount(session)) void changeMode("embedded");
+ }, [restoreSlot,desktopSession,dialog,busy,session,uncertain]);
+ function closeLocation() {
+  setManualMove(undefined);
+  setDesktopSession(""); setError("");
+  restoreSlotAfterClose(desktopSession);
+ }
  async function openDesktopOptions() {
-  if (!session || flight.current) return;
-  if (softwareSessionEmbedded(session) && !await present("independent")) return;
+  if (!session || flight.current || !await detachForDialog(session)) return;
   setError(""); setDesktopSession(session.id);
  }
- async function placeWindow(destination?:string) {
-  if (!session || desktopSession!==session.id) return;
-  const id=crypto.randomUUID();
-  const reply=await run(()=> destination ? moveSoftwareDesktop(session,destination,id) : visitSoftwareDesktop(session,id),id,false);
-  if (reply) {
-   viewChoices.set(reply.registration_id,{sessionId:reply.id,independent:true});
-   setDesktopSession("");
+ function arrived(reply: SoftwareSession, destination?: string) {
+  if (!alive.current || idRef.current !== reply.id) return;
+  setManualMove(undefined); setError("");
+  showToast(reply.window.mode==="virtual"?"已移到虚拟桌面":"已确认窗口位置","success");
+  viewChoices.set(reply.registration_id,{sessionId:reply.id,independent:true});
+  setDesktopSession("");
+  if (reply.window.mode === "virtual" && destination && destination!=="new") {
+   sessionStorage.setItem("sw-desktop-"+reply.id,destination);
+  } else if (reply.window.mode === "independent") {
+   if (sessionStorage.getItem("sw-slot-"+reply.id)) restoreSlotAfterClose(reply.id);
+   else void changeMode("focus");
   }
+ }
+ async function transfer(target: SoftwareSession, destination: string, operation: string) {
+  setManualMove(undefined);
+  try {
+   return await moveSoftwareDesktop(target,destination,operation);
+  } catch (cause) {
+   if (cause instanceof SoftwareApiError && cause.code==="desktop_move_refused") {
+    setManualMove({id:target.id,destination});
+   }
+   throw cause;
+  }
+ }
+ async function placeWindow(destination?:string) {
+  if (!session || (desktopSession && desktopSession!==session.id)) return;
+  const id=crypto.randomUUID();
+  const reply=await run(()=> destination ? transfer(session,destination,id) : visitSoftwareDesktop(session,id),id,false);
+  if(reply) arrived(reply,destination);
+ }
+ async function switchDesktop(fresh?:SoftwareSession){
+  const target=fresh??currentSession();
+  if(!target || (!fresh&&target.id!==session?.id) || flight.current) return;
+  if(target.window.mode==="isolated") return placeWindow();
+  const detached=await detachForDialog(target);
+  if(!detached || !alive.current) return;
+  const op=crypto.randomUUID();
+  let choosing=false;
+  const next=await run(async()=>{
+   const list=await getSoftwareDesktops(detached);
+   const choice=quickDestination(list,detached.window.mode,sessionStorage.getItem("sw-desktop-"+detached.id));
+   if(!choice){
+    choosing=true;
+    setDesktopSession(detached.id);
+    return null;
+   }
+   const moved=await transfer(detached,choice,op);
+   sessionStorage.setItem("sw-desktop-"+detached.id,list.choices.find(d=>d.selected && !d.host)?.id??choice);
+   return moved;
+  },op,false);
+  if(next) arrived(next,sessionStorage.getItem("sw-desktop-"+detached.id) ?? undefined);
+  else if(!choosing && alive.current) setDesktopSession(detached.id);
  }
  async function setPreview(enabled:boolean) {
   if (!session || desktopSession!==session.id) return;
@@ -306,7 +381,7 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
    return pinSoftwarePreview(session,enabled);
   },undefined,false);
   if(success) {
-   setDesktopSession("");
+   closeLocation();
    if(window.__TAURI_INTERNALS__) {
     void import("@tauri-apps/api/event").then(({emitTo})=>emitTo("desktop-widget","software-preview:changed")).catch(()=>{});
    }
@@ -320,11 +395,12 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
   const next = dataRef.current.sessions.find(item => item.id === id && item.registration_id === selectedId);
   if (!next || !softwareSessionActive(next)) return;
   viewChoices.set(selectedId, {sessionId: id, independent: false});
-  if (desktopId && softwareCanRemount(next)) await present("embedded", false, next);
+  if (desktopId && registration?.adapter!=="wechat" && softwareCanRemount(next)) await present("embedded", false, next);
  }
  async function edit(create = false, app = registration) {
   if (!create && !app) return;
-  if (softwareSessionEmbedded(currentSession()) && !await present("independent")) return;
+  const target=currentSession();
+  if (target && softwareSessionEmbedded(target) && !await detachForDialog(target)) return;
   if (!alive.current) return;
   if (!create && app && app.id !== selectedId) {
    setSelectedId(app.id);
@@ -356,23 +432,27 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
   idRef.current = next.id;
   setSessionId(next.id);
   viewChoices.set(registrationId, {sessionId: next.id, independent: false});
-  if (embed && softwareCanRemount(next)) await present("embedded", false, next);
+  if (embed && registration?.adapter!=="wechat" && softwareCanRemount(next)) await present("embedded", false, next);
  }
  async function confirm() {
   if (!registration) return;
-  if (dialog === "discover") {
+  if (dialog==="close-wechat" && session) {
+   const op=crypto.randomUUID(); const closed=await run(()=>closeWechatWindow(session,op),op);
+   if(closed)showToast(closed.window.mode==="closed"?"微信窗口已关闭":"微信窗口已收起","success");
+  } else if (dialog === "discover") {
    const chosen = candidates.find(item => item.identity.hwnd === candidate);
    if (!chosen || launchBlocked || softwareWindowOwner(chosen, dataRef.current.sessions)) return;
    await connectWindow(registration.id, chosen, Boolean(desktopId));
   } else if (dialog === "launch") {
    if (launchBlocked || !approvedLaunch) return;
    const operationId = crypto.randomUUID();
-   const next = await run(() => launchSoftware(approvedLaunch, operationId, launchIsolated), operationId);
+   const next = await run(() => launchSoftware(approvedLaunch, operationId, chooseRoute(route,approvedLaunch)==="isolated"), operationId);
    if (next && alive.current) {
     idRef.current = next.id;
     setSessionId(next.id);
     viewChoices.set(registration.id, {sessionId: next.id, independent: false});
-    if (desktopId && softwareCanRemount(next)) await present("embedded", false, next);
+    if(route==="away"&&next.window.mode==="independent")await switchDesktop(next);
+    else if (desktopId && registration?.adapter!=="wechat" && softwareCanRemount(next)) await present("embedded", false, next);
    }
   } else if (dialog === "delete" && removingRegistration) await run(() => deleteSoftware(removingRegistration));
   else if (dialog === "review-launch" && reviewed && launchOperationId) {
@@ -383,31 +463,59 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
    const operationId = crypto.randomUUID(); await run(() => releaseSoftware(session, operationId), operationId);
   } else if (dialog === "review" && session && reviewed) await run(() => acknowledgeSoftware(session));
  }
- async function readChat() {
-  const target = currentSession();
-  if (!target || flight.current) return;
-  const source = await run(async () => {
-   const live = (await listSoftware()).sessions.find(item => item.id === target.id);
-   if (live?.window.minimized) {
-    const chat = await readWechatConversation(target);
-    return {text: [chat.title, ...chat.messages, ...(chat.draft ? [`未发送草稿：${chat.draft}`] : [])].join("\n")};
-   }
+ async function readChat(crop=false) {
+  const target=currentSession();
+  if(!registration||!target||flight.current)return;
+  const source=await run(async()=>{
+   if(!crop&&registration.allow_content)return {chat:await readWechatConversation(target),sessionId:target.id,generation:target.generation,revision:registration.revision};
    return readWechatFrame(target);
-  }, undefined, false);
-  if (!source || !alive.current || currentSession()?.id !== target.id) return;
-  // Capture before restoring the window: restoration can hide or resize the chat.
-  if ("png" in source && softwareSessionEmbedded(currentSession()) && !await present("independent")) return;
-  if (alive.current) setChatSource(source);
+  },undefined,false);
+  if(!source||!alive.current||currentSession()?.id!==target.id)return;
+  if(softwareSessionEmbedded(currentSession())){
+   const detached=await present("independent",false,target);
+   if(!detached)return;
+   if("chat" in source)source.generation=detached.generation;
+  }
+  setChatSource(source);
  }
- async function save() {
+ async function save(selected?:Program) {
   const value = validateSoftwareDraft(draft);
   if (!value.value) {setError(value.error ?? "登记无效"); return;}
   const next = await run(() => saveSoftware({...value.value!, workspace_id: value.value!.workspace_id || null}, dialog === "edit" ? editingRegistration : undefined));
   if (next) {
-   if (desktopId) navigate("/desktop/apps/" + encodeURIComponent(next.id));
+   if(dialog==="create" && selected?.identity){
+    setSelectedId(next.id);
+    const op=crypto.randomUUID();
+    const attached=await run(()=>attachSoftware(next.id,selected.identity!,op),op,false);
+    if(attached){idRef.current=attached.id;setSessionId(attached.id);viewChoices.set(next.id,{sessionId:attached.id,independent:true});}
+    else setAccessNotice("已登记软件，窗口连接未完成。请点击「连接软件」重新选择。");
+   }
+   if (dialog==="edit") restoreSlotAfterClose(sessionId);
+   if (desktopId && next.id !== desktopId) navigate("/desktop/apps/" + encodeURIComponent(next.id));
    else setSelectedId(next.id);
   }
  }
+ async function grantCurrent(){
+  if (!registration) return;
+  const operate = data.approval_mode==="full_access";
+  if (!operate && registration.adapter!=="wechat") return;
+  const draft=softwareRegistrationDraft(registration);
+  const granted=await run(()=>saveSoftware({...draft,workspace_id:draft.workspace_id||null,
+    allow_observe:true,allow_content:true,allow_actions:operate || draft.allow_actions},registration));
+  if(granted) setAccessNotice("已允许 AI "+(operate?"读取和操作":"读取")+"「"+granted.name+"」。"+(session?.state==="stopped"?"会话已停止，恢复后生效。":"可在「登记与许可」中随时关闭。"));
+ }
+ const monitor=data.monitors?.find(item=>item.registration_id===registration?.id);
+ async function monitorChange(enabled:boolean){
+  if(!registration)return;
+  const reported=await run(()=>setSoftwareMonitor(registration.id,enabled,session?.id),undefined,false);
+  if(!reported || !alive.current)return;
+  setData(previous=>({...previous,monitors:reported}));
+  const confirmed=reported.find(item=>item.registration_id===registration.id);
+  if(enabled ? confirmed?.session_id!==session?.id : !!confirmed) setError("监管状态未确认，请刷新核对。");
+ }
+ const supervision=registration && <SoftwareSupervision registration={registration} session={session} monitor={monitor}
+   busy={busy || !data.available} change={enabled=>void monitorChange(enabled)}
+   edit={dialog==="details"?()=>void edit():undefined} reconnect={()=>void discover()}/>;
  const createButton = (prominent = false) => <Button size={prominent ? "md" : "sm"} aria-label="登记软件" title="登记软件"
   className="sw-register" loadingLabel="" disabled={busy} onClick={() => void edit(true)}>
   <Plus size={17} aria-hidden="true"/><span className={prominent ? "" : "software-action-label"}>登记软件</span>
@@ -447,32 +555,37 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
     </div>}
     {registration ? <SoftwareSessionPanel registration={registration} session={session} sessions={sessions} available={data.available} busy={busy} uncertain={launchBlocked} evidence={evidence}
       viewport={viewport} focused={focused} onFocusChange={canFocus ? ()=>setFocusSession(focused ? "" : sessionId) : undefined}
-      onDesktop={()=>void openDesktopOptions()}
-      monitor={data.monitors?.find(item => item.registration_id === registration.id)}
-      onReadChat={() => void readChat()}
-      onMonitorChange={enabled => void run(() => setSoftwareMonitor(registration.id, enabled, session?.id), undefined, false)}
+      onDesktop={()=>void openDesktopOptions()} onSwitchDesktop={()=>void switchDesktop()} fullAccess={data.approval_mode==="full_access"} onGrantAccess={()=>void grantCurrent()}
+      monitor={monitor}
+      onReadChat={() => void readChat()} onCrop={()=>void readChat(true)} rules={registration&&data.rules?.[registration.id]} refresh={refresh}
+      onMonitorChange={enabled=>void monitorChange(enabled)}
       onSession={id => void selectSession(id)} onDiscover={() => void discover()} onLaunch={() => {if (!launchBlocked) void prepareDialog("launch");}}
       onEdit={() => void edit()} onHistory={() => void prepareDialog("history")} onDelete={() => void prepareDialog("delete")} onDetails={() => void prepareDialog("details")}
       onMode={mode => void changeMode(mode)} onStop={() => {const target = currentSession(); if (target) void run(() => stopSoftware(target));}}
       onResume={() => {const target = currentSession(); if (target) void run(() => resumeSoftware(target));}}
-      onRelease={() => void prepareDialog("release")} onReview={() => void prepareDialog("review")} />
+      onCloseWechat={()=>void prepareDialog("close-wechat")} onRelease={() => void prepareDialog("release")} onReview={() => void prepareDialog("review")} />
      : desktopId && !loadError ? <EmptyState title="此软件登记已不可用" description="返回图标页查看当前档案中的软件。" />
      : firstRun ? <section className="sw-welcome" aria-labelledby="software-welcome">
        <SoftwareArtwork scene="start"/>
        <h2 id="software-welcome">尚未登记软件</h2>
-       <p>选择电脑上的程序，连接已打开的窗口，<br/>或在隔离桌面中启动它。</p>
+       <p>直接选择正在运行的窗口，<br/>连接后可移到其他桌面或移回。</p>
        {createButton(true)}
        <small><ShieldCheck size={15} aria-hidden="true"/>登记后，AI 观察与操作权限默认关闭</small>
       </section> : null}
    </div>
   </div>}
-  {chatSource && <WechatExcerptDialog returnFocusRef={dialogTrigger} source={chatSource} onClose={() => setChatSource(null)} onUse={text => {setChatSource(null); navigate("/chat", {state: {suggestedText: chatExcerptDraft(text, "text" in chatSource)}});}}/>}
-  {(dialog === "create" || dialog === "edit") && <SoftwareRegistrationDialog returnFocusRef={dialogTrigger} registration={dialog === "edit" ? editingRegistration : undefined} draft={draft} workspaces={workspaces} active={dialog === "edit" && sessions.some(softwareSessionActive)} busy={busy} error={error} onDraft={setDraft} onSave={() => void save()} onClose={() => setDialog(null)} />}
+  {chatSource&&"chat" in chatSource&&session&&registration&&session.id===chatSource.sessionId&&session.generation===chatSource.generation&&registration.revision===chatSource.revision&&session.state==="active"&&<ReadingReview chat={chatSource.chat} session={session} frameAllowed={!data.rules?.[registration.id]?.conversations.length} onClose={()=>setChatSource(null)} onUse={text=>{setChatSource(null);navigate("/chat",{state:{suggestedText:chatExcerptDraft(text,true)}})}}/>}
+  {chatSource&&"png" in chatSource&&<WechatExcerptDialog returnFocusRef={dialogTrigger} source={chatSource} onClose={()=>setChatSource(null)} onUse={text => {setChatSource(null); navigate("/chat", {state: {suggestedText: chatExcerptDraft(text)}});}}/>}
+  {(dialog === "create" || dialog === "edit") && <SoftwareRegistrationDialog supervision={dialog==="edit" && editingRegistration?.id===registration?.id ? supervision:undefined} fullAccess={data.approval_mode==="full_access"} returnFocusRef={dialogTrigger} registration={dialog === "edit" ? editingRegistration : undefined} draft={draft} workspaces={workspaces} active={dialog === "edit" && sessions.some(softwareSessionActive)} busy={busy} error={error} onDraft={setDraft} onSave={selected => void save(selected)} onClose={() => {setDialog(null);restoreSlotAfterClose(sessionId);}} />}
   {registration && session && session.id===desktopSession && <SoftwareDesktopDialog returnFocusRef={dialogTrigger}
     registration={registration} session={session} pinned={data.preview_session_id} busy={busy} error={error}
-    onClose={()=>{setDesktopSession("");setError("");}} onVisit={()=>void placeWindow()}
+    manualTarget={manualMove?.id===session.id ? manualMove.destination : undefined}
+    onConfirmed={destination=>arrived(session,destination)}
+    onReconnect={()=>{setDesktopSession("");setManualMove(undefined);void discover(true);}}
+    onRestore={()=>session.state==="stopped"?void run(()=>resumeSoftware(session)):void present("focus")}
+    onClose={closeLocation} onVisit={()=>void placeWindow()}
     onMove={id=>void placeWindow(id)} onPreview={enabled=>void setPreview(enabled)} />}
-  {registration && <SoftwareDialogs returnFocusRef={dialogTrigger} dialog={dialog} isolated={launchIsolated} onIsolated={setLaunchIsolated}
+  {registration && <SoftwareDialogs supervision={supervision} returnFocusRef={dialogTrigger} dialog={dialog} route={route} onRoute={setRoute} isolated={chooseRoute(route,registration)==="isolated"} onIsolated={v=>setRoute(v?"isolated":"host")}
    registration={dialog === "launch" && approvedLaunch ? approvedLaunch : dialog === "delete" && removingRegistration ? removingRegistration : registration}
    session={session} sessions={data.sessions} candidates={candidates} candidate={candidate} onCandidate={setCandidate}
    onRescan={() => void discover(true)} onLaunch={sessions.some(softwareSessionActive) ? undefined : () => void prepareDialog("launch")}
@@ -480,7 +593,7 @@ function SoftwareWorkspace({desktopId}: {desktopId?: string}) {
    evidence={evidence}
    busy={busy} error={error} reviewed={reviewed} onReviewed={setReviewed} launchOperationId={launchOperationId} mutationBlocked={launchBlocked}
    onReviewLaunch={id => {setLaunchOperationId(id); setReviewed(false); setDialog("review-launch");}}
-   onClose={() => setDialog(null)} onConfirm={() => void confirm()} />}
+   onClose={() => {if(dialog==="history" || dialog==="details") restoreSlotAfterClose(sessionId);setDialog(null);}} onConfirm={() => void confirm()} />}
  </SoftwareMountShell>;
 }
 

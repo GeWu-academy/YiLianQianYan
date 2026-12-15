@@ -1,3 +1,4 @@
+import ComposerExtras from "./ComposerExtras";
 import {
   useEffect,
   useRef,
@@ -5,7 +6,7 @@ import {
   type ChangeEvent,
   type KeyboardEvent,
 } from "react";
-import { Monitor, Paperclip, Send, Square } from "lucide-react";
+import { Send, Square } from "lucide-react";
 import { getResourcePreview, uploadResource } from "../../api/resources";
 import { AttachmentQueue, MAX_ATTACHMENTS, type Attachment } from "../../features/resources/attachmentQueue";
 import ResourceAttachments from "../../features/resources/ResourceAttachments";
@@ -211,11 +212,12 @@ export default function ChatInput({
         />
         <div className="composer-actions">
           <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelected}/>
-          <button type="button" className="composer-control" onClick={() => fileInputRef.current?.click()} disabled={isLoading || sending || disabled || activeAttachments.length >= MAX_ATTACHMENTS} aria-label="导入资源" title="选择、拖入或粘贴附件 · 最多 8 个，每个 25 MiB"><Paperclip size={16}/></button>
-          {screenCaptureAvailable() && <button type="button" className="composer-control" onClick={() => setCaptureOpen(true)}
-            disabled={!queue || isLoading || sending || disabled || activeAttachments.length >= MAX_ATTACHMENTS}
-            aria-label="选取屏幕画面" title="选取屏幕画面"><Monitor size={16}/></button>}
-          <ChatVoiceInput controls={chatVoiceControls} onRequestGlobalVoiceSession={onRequestGlobalVoiceSession}/>
+          <ComposerExtras key={conversationId??"new"} attach={()=>fileInputRef.current?.click()}
+            blocked={!queue||isLoading||sending||disabled||activeAttachments.length>=MAX_ATTACHMENTS}
+            voiceBusy={!!chatVoiceControls&&!["idle","error"].includes(chatVoiceControls.status)}
+            capture={screenCaptureAvailable()?()=>setCaptureOpen(true):undefined} call={onRequestGlobalVoiceSession}
+            insert={text=>{setInput(current=>appendFinalTranscriptToComposer(current,text));textareaRef.current?.focus()}}/>
+          <ChatVoiceInput controls={chatVoiceControls}/>
           <ComposerModelControls conversationId={conversationId} modelId={modelId} agentId={agentId} thinking={thinking} disabled={isLoading || sending} onModel={setModelId} onAgent={setAgentId} onThinking={setThinking}/>
           <ApprovalModeControl disabled={isLoading || sending}/>
           {isLoading && <Button type="button" className={allowSendWhileRunning ? "composer-control" : "composer-send"} iconOnly size="sm" variant="danger" onClick={onStop} title="停止执行" aria-label="停止执行"><Square size={16}/></Button>}

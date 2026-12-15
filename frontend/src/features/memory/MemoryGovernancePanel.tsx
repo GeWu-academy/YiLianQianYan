@@ -37,14 +37,14 @@ export function MemoryGovernancePanel({ memory, onChanged, readOnly = false, gra
     return () => { active = false; };
   }, [memory.id, memory.updated_at, refresh, graphHistory]);
 
-  const save = async (action: "correct" | "withdraw") => {
-    if (!governance || pending || !reason.trim()) return;
+  const save = async (action: "correct" | "withdraw", undo=false) => {
+    if (!governance || pending || (!undo && !reason.trim())) return;
     setPending(true); setError(null);
     try {
       if (action === "correct") {
         await correctMemory(memory.id, { content: content.trim(), expected_revision: governance.revision, reason: reason.trim(), scope, source_ref: sourceRef.trim() || undefined });
       } else {
-        await withdrawMemory(memory.id, { expected_revision: governance.revision, reason: reason.trim() });
+        await withdrawMemory(memory.id, { expected_revision: governance.revision, reason: undo ? "用户撤销对话记忆保存" : reason.trim() });
         useMemoryStore.getState().evictMemory(memory.id);
       }
       setRefresh((value) => value + 1); onChanged();
@@ -89,6 +89,8 @@ export function MemoryGovernancePanel({ memory, onChanged, readOnly = false, gra
         </>}
       </dl>
       {!readOnly && governance.status === "active" && <Button variant="secondary" size="sm" onClick={() => setEditing(!editing)}>{editing ? "取消纠正" : "纠正或撤回"}</Button>}
+      {!readOnly && !editing && governance.status==="active" && memory.source_conversation_id && governance.revision===1 &&
+        <Button size="sm" variant="secondary" disabled={pending} onClick={()=>void save("withdraw",true)}>撤销记忆保存</Button>}
       {!readOnly && editing && <div className="space-y-3 rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3">
         <Textarea label="纠正后的内容" value={content} onChange={(event) => setContent(event.target.value)} />
         <Textarea label="变更原因（必填）" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="说明为什么需要纠正或撤回" />
@@ -109,7 +111,7 @@ export function MemoryGovernancePanel({ memory, onChanged, readOnly = false, gra
       </div>}
     </>}
     {(!readOnly || versions.length > 1) && <details className="memory-technical-details">
-      <summary>历史版本（{versions.length}）</summary>
+      <summary>查看历史版本（{versions.length}）</summary>
       <ol className="memory-version-stack mt-3 space-y-3">
         {versions.map((version) => <li key={version.revision} className="rounded border border-[var(--border-soft)] p-3 text-xs">
           <p className="font-medium">{version.layer === 0 ? version.baseline ? "已知基线" : "原始层" : `第 ${version.layer} 层`} · {version.status === "active" ? "记录时有效" : "已撤回"} · {new Date(version.recorded_at).toLocaleString("zh-CN")}</p>

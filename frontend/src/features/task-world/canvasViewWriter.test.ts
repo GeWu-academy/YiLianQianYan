@@ -142,3 +142,16 @@ describe("canvas view write queue", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 });
+
+it("surfaces missing view state and retains the edit for a retry", async()=>{
+  let current:CanvasView|null=null;
+  const onError=vi.fn(),onSaved=vi.fn();
+  const queue=createCanvasViewWriteQueue({readCurrent:()=>current,acceptCurrent:v=>{current=v;},
+    save:async v=>({ok:true,data:v}),onError,onSaved});
+  await queue.enqueue(v=>({...v,selection:["new"]}));
+  expect(onError).toHaveBeenCalledWith(expect.objectContaining({code:"canvas_view_unavailable"}));
+  current=initialView;
+  await queue.retry();
+  expect(current.selection).toEqual(["new"]);
+  expect(onSaved).toHaveBeenCalledOnce();
+});

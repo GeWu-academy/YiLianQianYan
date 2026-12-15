@@ -12,7 +12,7 @@ describe("desktop icon detail defaults", () => {
 
   it("shows a name under each icon for new profiles and legacy named themes", () => {
     for (const value of [null, "glass", "dark", "light", "theme"]) {
-      expect(parseAppearance(value)).toMatchObject({ mode: value ?? "glass", labels: true, tiles: false });
+      expect(parseAppearance(value)).toMatchObject({ mode: value ?? "glass", labels: true, tiles: true });
     }
   });
 
@@ -22,10 +22,10 @@ describe("desktop icon detail defaults", () => {
     expect(parseAppearance(JSON.stringify(saved))).toMatchObject({ labels: true, tiles: true, backgrounds: saved.backgrounds });
   });
 
-  it("simplifies the previous pair of defaults and retains other style choices", () => {
+  it("preserves both explicit background choices across theme versions", () => {
     const saved = { mode: "mint", strength: 73, radius: 20, motion: false, backgrounds: { evening: "night" } };
     const old = { ...saved, labels: true, tiles: true };
-    expect(parseAppearance(JSON.stringify(old))).toEqual({ ...saved, labels: true, tiles: false });
+    expect(parseAppearance(JSON.stringify(old))).toEqual(old);
     expect(parseAppearance(JSON.stringify({ ...old, tiles: false }))).toEqual({ ...old, tiles: false });
     expect(parseAppearance(JSON.stringify({ ...old, version: 2 }))).toEqual(old);
   });

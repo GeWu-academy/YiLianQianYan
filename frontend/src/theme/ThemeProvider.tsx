@@ -73,7 +73,8 @@ export function normalizeStoredTheme(raw: unknown): ThemeConfig {
     panelOpacity: typeof raw.panelOpacity === "number" ? Math.max(.35,Math.min(1,raw.panelOpacity)) : DEFAULT_THEME.panelOpacity,
     blur: typeof raw.blur === "number" ? Math.max(0,Math.min(24,raw.blur)) : DEFAULT_THEME.blur,
     brightness: typeof raw.brightness === "number" ? Math.max(.5,Math.min(1.5,raw.brightness)) : DEFAULT_THEME.brightness,
-    fontSize: typeof raw.fontSize === "number" ? Math.max(12, Math.min(20, raw.fontSize)) : DEFAULT_THEME.fontSize,
+    fontSize: rawPresetId === "cyrene-ripple" && raw.fontSize === 14 && !raw.typeScaleVersion
+      ? DEFAULT_THEME.fontSize : typeof raw.fontSize === "number" ? Math.max(12, Math.min(20, raw.fontSize)) : DEFAULT_THEME.fontSize,
   };
 }
 
@@ -136,7 +137,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     applyThemeToDom(theme, resolvedScheme, bgImageUrl);
-    if (!desktopWidget) localStorage.setItem(STORAGE_KEY, JSON.stringify(theme));
+    if (!desktopWidget) localStorage.setItem(STORAGE_KEY, JSON.stringify({...theme,typeScaleVersion:2}));
   }, [theme, resolvedScheme, bgImageUrl, desktopWidget]);
 
   const setPreset = useCallback((id: PresetId) => {

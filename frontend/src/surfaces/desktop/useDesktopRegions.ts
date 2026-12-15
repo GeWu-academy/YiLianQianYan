@@ -83,7 +83,11 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
     }
 
     const publish = () => {
-      const fullscreen = !!surface.querySelector('[data-desktop-fullscreen="true"]');
+      // The Explorer-backed page must keep unrelated native icons clickable.
+      // A managed page already owns its wallpaper during a held gesture.
+      const dragging = !!surface.querySelector('[data-card-moving="true"]');
+      const privatePage = !!surface.querySelector('[data-desktop-private-page="true"]');
+      const fullscreen = (dragging && privatePage) || !!surface.querySelector('[data-desktop-fullscreen="true"]');
       const elements = fullscreen ? [] : [
         ...surface.querySelectorAll<HTMLElement>(regionSelector),
         // The desktop widget is its own WebView. Shared dialogs render in document.body.
@@ -106,13 +110,23 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
       const viewportHeight = document.documentElement.clientHeight;
       const regions = fullscreen ? [{ x: 0, y: 0, width: viewportWidth, height: viewportHeight }]
         : collectRegions(elements, viewportWidth, viewportHeight);
-      const privatePage = !!surface.querySelector('[data-desktop-private-page="true"]');
+      if (dragging && !privatePage) {
+        const ghost = surface.querySelector<HTMLElement>(".dw-move-ghost");
+        if (ghost) {
+          const rect=ghost.getBoundingClientRect();
+          const x=Math.max(0,Math.floor(rect.left/64)*64-64);
+          const y=Math.max(0,Math.floor(rect.top/64)*64-64);
+          const width=Math.min(viewportWidth-x,rect.width+192);
+          const height=Math.min(viewportHeight-y,rect.height+192);
+          if(width>0 && height>0) regions.push({x,y,width,height});
+        }
+      }
       const menuOpen = !!surface.querySelector('.dw-context[role="menu"], [data-card-settings], .dw-style-panel');
       const wheelPages = !!surface.querySelector('[data-desktop-wheel-pages="true"]:not([data-card-moving="true"])') && !menuOpen;
       const wheelIcons = isVisible.current && !menuOpen
         && !!surface.querySelector('[data-desktop-wheel-icons="true"]:not([data-card-moving="true"])');
       const nativeIconDrag = !menuOpen && !!surface.querySelector('[data-native-drop-enabled="true"]');
-      const launchGrids = menuOpen || !isVisible.current || document.querySelector(modalSelector)
+      const launchGrids = dragging || menuOpen || !isVisible.current || document.querySelector(modalSelector)
         ? [] : collectRegions([...surface.querySelectorAll<HTMLElement>("[data-grid-can-drop]")], viewportWidth, viewportHeight);
       const payload = { regions, launchGrids, viewportWidth, viewportHeight, privatePage, menuOpen, wheelPages, wheelIcons, nativeIconDrag };
       const key = `${visibility}:${JSON.stringify(payload)}`;
@@ -129,12 +143,22 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
       });
     }
 
-    const mutations = new MutationObserver(schedule);
+    const mutations = new MutationObserver(changes=>{
+      // The shared desktop only needs a new region when the ghost crosses a tile.
+      if (changes.every(({target,attributeName}) => {
+        if (!(target instanceof Element)) return false;
+        if (attributeName === "style" && target.matches(".dw-move-ghost")) return true;
+        return (attributeName === "style" || attributeName === "data-drag-tile") &&
+          target.matches(".dw-move-ghost,.dw-move-cell") &&
+          !!target.closest('[data-desktop-private-page="true"]');
+      })) return;
+      schedule();
+    });
     mutations.observe(document.body, {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["style", "data-desktop-fullscreen", "data-desktop-region", "data-desktop-private-page", "data-desktop-wheel-pages", "data-desktop-wheel-icons", "data-card-moving", "data-native-drop-enabled", "data-grid-can-drop"],
+      attributeFilter: ["style", "data-drag-tile", "data-desktop-fullscreen", "data-desktop-region", "data-desktop-private-page", "data-desktop-wheel-pages", "data-desktop-wheel-icons", "data-card-moving", "data-native-drop-enabled", "data-grid-can-drop"],
     });
     window.addEventListener("resize", schedule);
     document.addEventListener("scroll", schedule, true);

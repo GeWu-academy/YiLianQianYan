@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { Button, Input, Modal } from "../../components/ui";
 import { Plus } from "lucide-react";
 import type { Card, DesktopPage, Snapshot } from "./desktopWorkbenchApi";
+import { IconTheme, iconLook } from "./iconStyle";
 import ShortcutArtwork from "./ShortcutArtwork";
 import ShortcutOptions from "./ShortcutOptions";
 import { gridSlots, moveGridIcon } from "./workbenchGridDrop";
@@ -25,11 +26,12 @@ export function visibleGridSlots(slots: ReturnType<typeof gridSlots>, visibleCap
   return slots.slice(0, end);
 }
 
-export function LaunchGrid({ card, capacity, page, snapshot, editing, busy, onOpen, onMove, onBeginMove, onAdd }: {
+export function LaunchGrid({ card, capacity, page, snapshot, editing, busy, onOpen, onMove, onBeginMove, onAdd, onEdit }: {
   card: Card; capacity: number; snapshot: Snapshot; editing: boolean; busy: boolean; onOpen: (card: Card) => void;
   page: DesktopPage; onBeginMove: BeginMove; onMove: (page: DesktopPage) => void;
-  onAdd: () => void;
+  onAdd: () => void; onEdit: (id:string,event:React.MouseEvent)=>void;
 }) {
+  const theme=useContext(IconTheme);
   const entries = snapshot.catalog.shortcuts;
   const grid = useRef<HTMLDivElement>(null);
   const slots = useMemo(() => gridSlots(card, capacity), [card, capacity]);
@@ -111,12 +113,13 @@ export function LaunchGrid({ card, capacity, page, snapshot, editing, busy, onOp
       if (!id) return <span key={"empty-"+index} className="dw-slot dw-slot-empty" data-launch-slot={index} aria-hidden="true"/>;
       const entry = entries?.find(item => item.id === id);
       const shortcut: Card = {...card, kind:"application", resource_id:id, cover_id:null};
-      const title = entry?.title ?? (entries ? "原快捷方式不可用" : "快捷方式");
+      const {title,visible,tile}=iconLook(theme,card,entry?.title ?? (entries ? "原快捷方式不可用" : "快捷方式"),id);
       return <button key={id} type="button" className="dw-slot" data-launch-slot={index} data-slot-id={id}
-        disabled={busy} data-icon-name={title} aria-label={(editing || !entry ? "移动" : "打开")+title}
+        data-icon-tile={tile} data-icon-caption={visible}
+        disabled={busy} data-icon-name={title} aria-label={(editing ? "编辑" : !entry ? "移动" : "打开")+title}
         onPointerDown={event => dragAt(event,id)}
         onKeyDown={editing ? event=>moveWithKeyboard(event,id,index) : undefined}
-        onClick={editing || !entry ? undefined : () => onOpen(shortcut)}>
+        onClick={editing ? event=>onEdit(id,event) : entry ? ()=>onOpen(shortcut) : undefined}>
         <span className="dw-slot-body">
           <span className="dw-slot-art"><ShortcutArtwork card={shortcut} snapshot={snapshot}/></span>
           <span className="dw-slot-label">{title}</span>

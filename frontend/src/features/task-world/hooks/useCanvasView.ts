@@ -25,7 +25,12 @@ export function useCanvasView(
 ) {
   const [view, setView] = useState<CanvasView | null>(null);
   const viewRef = useRef<CanvasView | null>(null);
-  const [canvasSavePending, setCanvasSavePending] = useState(false);
+  const [canvasSavePending, setPending] = useState(false);
+  const pending = useRef(false);
+  const setCanvasSavePending = useCallback((next:boolean)=>{
+    pending.current=next;
+    setPending(next);
+  },[]);
   const [canvasSaveError, setCanvasSaveError] = useState<ApiError | null>(null);
 
   const acceptView = useCallback((incoming: CanvasView) => {
@@ -56,17 +61,21 @@ export function useCanvasView(
       setCanvasSaveError(writeError);
     },
     onSaved: () => { setCanvasSavePending(false); setCanvasSaveError(null); },
-  }), [acceptView, graphId]);
+  }), [acceptView, graphId,setCanvasSavePending]);
 
   const retrySave = useCallback(() => { setCanvasSavePending(true); void viewWriter.retry(); }, [viewWriter]);
 
   const persistView = useCallback((update: (current: CanvasView) => CanvasView) => {
+    // React Flow also emits selection/viewport events while hydrating.
+    // Ignore identical echoes, but keep reversals queued during a write.
+    if (!viewRef.current || (!pending.current && update(viewRef.current)===viewRef.current)) return;
     setCanvasSavePending(true);
     onSaveError(null);
     void viewWriter.enqueue(update);
-  }, [onSaveError, viewWriter]);
+  }, [onSaveError, viewWriter,setCanvasSavePending]);
 
   const updateLayouts = useCallback((changed: CanvasNodeLayout[]) => {
+    if(!changed.length)return;
     persistView((current) => {
       const changedById = new Map(changed.map((layout) => [layout.node_id, layout]));
       const node_layouts = current.node_layouts.map((layout) => changedById.get(layout.node_id) || layout);

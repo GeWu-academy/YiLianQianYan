@@ -1,12 +1,12 @@
 
 /* The history column changes width while its content keeps its layout. */
 .ui-opt-chat {
-  --history-rail-width: 250px;
+  --history-rail-width: 306px;
   --history-ease: cubic-bezier(.2, .75, .25, 1);
   transition: grid-template-columns var(--motion-normal, 220ms) var(--history-ease);
 }
 
-.ui-opt-chat[data-mode="compact"] { --history-rail-width: 240px; }
+.ui-opt-chat[data-mode="compact"] { --history-rail-width: 268px; }
 .ui-opt-chat .conversation-region { overflow: clip; min-width: 0; }
 .conversation-region-inner { width: var(--history-rail-width); height: 100%; }
 
@@ -259,3 +259,17 @@
     transition: none !important;
   }
 }
+
+.conversation-sidebar .conversation-row{position:relative;min-height:72px;padding:4px 6px;grid-template-columns:minmax(0,1fr);border-radius:11px}
+.conversation-sidebar .history-row-primary{display:grid;width:100%;grid-template-columns:44px minmax(0,1fr) auto;grid-template-rows:auto auto;align-content:center;align-items:center;gap:3px 9px;padding:6px;min-height:62px}
+.hc-avatar{grid-area:1/1/3/2;display:grid;place-items:center;height:42px;width:42px;border-radius:13px;background:linear-gradient(145deg,var(--accent-soft),var(--surface-solid));border:1px solid var(--border-soft);overflow:hidden}
+.hc-avatar img{width:39px;height:39px;object-fit:contain}
+.conversation-sidebar .history-row-title{grid-area:1/2;font-size:var(--font-size-control);line-height:1.45;font-weight:600}
+.conversation-sidebar .history-row-source{grid-area:2/2/3/4;line-height:1.5;font-size:var(--font-size-meta);color:var(--text-secondary)}
+.hc-time{grid-area:1/3;font-size:var(--font-size-caption);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.conversation-sidebar .history-row-tools{position:absolute;bottom:6px;right:7px;opacity:0;pointer-events:none}
+.conversation-row:is(:hover,:focus-within) .history-row-tools{opacity:1;pointer-events:auto}
+.conversation-row:is(:hover,:focus-within) .history-row-source{padding-inline-end:65px}
+.conversation-sidebar .conversation-row-active{background:var(--accent-soft)}
+.conversation-sidebar .conversation-create-button{justify-content:center}
+@media(hover:none){.conversation-sidebar .history-row-tools{opacity:1;pointer-events:auto}.conversation-row .history-row-source{padding-inline-end:65px}}

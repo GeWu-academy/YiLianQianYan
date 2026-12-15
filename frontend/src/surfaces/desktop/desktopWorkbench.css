@@ -199,8 +199,8 @@ body:has(.dw-workbench[data-desktop-private-page="false"]) .shared-dialog {
 .dw-workbench[data-editing="true"] .dw-card[data-short="true"] .dw-card-kind { display:none; }
 .dw-card[data-narrow="true"][data-short="true"] .dw-card-kind { display:none; }
 .dw-card[data-narrow="true"][data-short="true"] time { font-size:15px; }
-.dw-workbench[data-editing="true"] .dw-card[data-narrow="true"][data-short="true"] { flex-direction:column; gap:0; justify-content:center; padding:0; }
-.dw-workbench[data-editing="true"] .dw-card[data-narrow="true"][data-short="true"] .dw-card-title { display:none; }
+.dw-workbench[data-editing="true"] .dw-card[data-narrow="true"][data-short="true"]:not([data-icon-tile]) { flex-direction:column; gap:0; justify-content:center; padding:0; }
+.dw-workbench[data-editing="true"] .dw-card[data-narrow="true"][data-short="true"]:not([data-icon-tile]) .dw-card-title { display:none; }
 .dw-workbench[data-editing="true"] .dw-card[data-narrow="true"][data-short="true"] .dw-icon { height:18px; }
 .dw-workbench[data-editing="true"] .dw-card[data-narrow="true"] .dw-card-kind { font-size:0; gap:0; }
 .dw-placement {

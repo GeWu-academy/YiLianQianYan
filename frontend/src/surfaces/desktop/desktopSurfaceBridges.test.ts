@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationActivity } from "../../features/execution/conversationRuntime";
-import { useDesktopPetChatActivity, useDesktopPetChatBridge } from "./desktopPetChat";
+import { relayProactiveNotice, useDesktopPetChatActivity, useDesktopPetChatBridge } from "./desktopPetChat";
 import { useDesktopWorkbenchBridge } from "./desktopWorkbenchBridge";
 
 type Listener = (event: { payload: unknown }) => unknown;
@@ -98,6 +98,40 @@ describe("desktop card navigation and pet activity bridges", () => {
     expect(bridge.open).not.toHaveBeenCalled();
     expect(bridge.navigate).not.toHaveBeenCalled();
     expect(bridge.toast).toHaveBeenCalledOnce();
+  });
+
+  it("only hands anonymous progress to an attached pet and opens the matching thread once on click", async () => {
+    const thread="proactive-"+"a".repeat(64);
+    const pending="proactive-"+"b".repeat(64);
+    const observed=vi.fn();
+    const spy=new BroadcastChannel("yilian-desktop-pet-chat");
+    const packets: unknown[]=[];
+    spy.onmessage=({data})=>packets.push(data);
+    try {
+      bridge.subscribeEvents.mockReturnValue(new AbortController());
+      useDesktopPetChatBridge(true);
+      expect(relayProactiveNotice(thread)).toBe(false);
+      useDesktopPetChatActivity(vi.fn(), observed);
+      await vi.waitFor(()=>expect(bridge.subscribeEvents).toHaveBeenCalledOnce());
+      expect(relayProactiveNotice("../settings")).toBe(false);
+      expect(relayProactiveNotice(thread)).toBe(true);
+      await vi.waitFor(()=>expect(observed).toHaveBeenCalledTimes(1));
+      expect(observed.mock.calls[0][0].label).toBe("有新进展");
+      expect(relayProactiveNotice(pending)).toBe(true);
+      await vi.waitFor(()=>expect(observed).toHaveBeenCalledTimes(2));
+      observed.mock.calls[0][0].open();
+      observed.mock.calls[1][0].open();
+      observed.mock.calls[1][0].open();
+      await vi.waitFor(()=>expect(bridge.open).toHaveBeenCalledExactlyOnceWith("/chat/"+pending));
+      expect(JSON.stringify(packets)).not.toContain("proactive-");
+      const progress=packets.filter(item=>(item as {kind:string}).kind==="progress");
+      expect(progress).toEqual([1,2].map(()=>({kind:"progress",ticket:expect.any(String)})));
+      window.dispatchEvent(new Event("pagehide"));
+      await vi.waitFor(()=>expect(packets.some(item=>(item as {kind:string}).kind==="detach")).toBe(true));
+      expect(relayProactiveNotice(thread)).toBe(false);
+    } finally {
+      spy.close();
+    }
   });
 
   it("relays current chat activity to the pet and opens chat only on an explicit pet action", async () => {

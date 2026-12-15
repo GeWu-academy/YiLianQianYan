@@ -1,3 +1,6 @@
+import {PlanNotifications} from "../../features/notifications/SystemNotifications";
+import DayGreeting from "../../features/today/DayGreeting";
+import ProactiveNotices from "../../features/proactive/ProactiveNotices";
 import { lazy } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import DesktopVoiceHost from "../desktop/DesktopVoiceHost";
@@ -13,6 +16,8 @@ import { taskWorkflowDestination } from "../../features/workflows/taskGraphRoute
 const BrowserPage = lazy(() => import("../../features/browser/BrowserPage"));
 const SoftwarePage = lazy(() => import("../../features/software/SoftwarePage"));
 const DesktopHome = lazy(() => import("../desktop/DesktopHome"));
+const TodayPage = lazy(()=>import("../../features/today/TodayPage"));
+const ProactivePage = lazy(()=>import("../../features/proactive/ProactivePage"));
 const ConnectorsPage = lazy(() => import("../../features/connectors/ConnectorsPage"));
 const TaskWorldPage = lazy(() => import("../../features/task-world/TaskWorldPage"));
 const MorePage = lazy(() => import("../../pages/MorePage"));
@@ -38,7 +43,7 @@ export default function WorkspaceSurface() {
   const { pathname, search, hash } = useLocation();
   return (
     <DesktopVoiceHost contextPatch={resolveVoiceContextForRoute(pathname, "standalone")}>
-    {!currentDesktopWindowModule() && <><GoalReminderHost /><PersonalAssistantNoticeHost /><SoftwareMonitorNotices /></>}
+    {!currentDesktopWindowModule() && <><GoalReminderHost /><PersonalAssistantNoticeHost /><SoftwareMonitorNotices /><ProactiveNotices/><DayGreeting/><PlanNotifications/></>}
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Navigate to="/desktop" replace />} />
@@ -54,6 +59,8 @@ export default function WorkspaceSurface() {
         <Route path="task-world/:graphId" element={<TaskWorldPage />} />
         <Route path="more" element={<MorePage />} />
         <Route path="more/manual" element={<UserManualPage />} />
+        <Route path="today" element={<TodayPage/>}/>
+        <Route path="proactive" element={<ProactivePage/>}/>
         <Route path="automations" element={<AutomationsPage />} />
         <Route path="channels" element={<Navigate to={{ pathname: "/software/channels", search, hash }} replace />} />
         <Route path="more/plugins/:pluginId/:featureId" element={<PluginFeaturePage />} />

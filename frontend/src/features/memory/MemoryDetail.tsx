@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Pencil, Trash2 } from "lucide-react";
 import type { MemoryRecord, MemoryVersion } from "../../api/memory";
 import { Badge, Button } from "../../components/ui";
+import {MemoryConnections,promotionLabel} from "./MemoryTimeline";
 import { MemoryGovernancePanel } from "./MemoryGovernancePanel";
 import { knowledgeDocumentForMemory } from "./knowledgeMemory";
 import { isReviewedAiRelationship, readMemoryRelationship, relationshipKinds } from "./relationship";
@@ -31,7 +32,7 @@ export default function MemoryDetail({
 }) {
   const relationship = readMemoryRelationship(memory);
   const categoryLabel = relationship ? relationshipKinds[relationship.kind] : getMemoryCategoryPresentation(memory.category).label;
-  const sourceLabel = relationship && isReviewedAiRelationship(memory) ? "AI 提议 · 用户审阅" : getMemorySourceLabel(memory.source);
+  const sourceLabel = relationship && isReviewedAiRelationship(memory) ? "AI 提议 · 用户审阅" : promotionLabel(memory) || getMemorySourceLabel(memory.source);
   const documentId = knowledgeDocumentForMemory(memory);
   const taskSource = proofloopSource(memory);
   return (
@@ -78,6 +79,7 @@ export default function MemoryDetail({
         <div><dt>更新时间</dt><dd>{formatMemoryTime(memory.updated_at)}</dd></div>
       </dl>
 
+      {!documentId && !withdrawn && <MemoryConnections key={memory.id} id={memory.id}/>}
       {!documentId && <MemoryGovernancePanel memory={memory} onChanged={onChanged} readOnly={readOnly} graphHistory={graphHistory} />}
 
       <details className="memory-technical-details">

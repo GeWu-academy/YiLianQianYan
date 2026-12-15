@@ -6,7 +6,10 @@ describe("Cyrene appearance modes", () => {
   it("uses system mode for a new installation", () => {
     expect(DEFAULT_THEME.presetId).toBe("cyrene-ripple");
     expect(DEFAULT_THEME.mode).toBe("system");
-    expect(DEFAULT_THEME.fontSize).toBe(14);
+    expect(DEFAULT_THEME.fontSize).toBe(18);
+    expect(normalizeStoredTheme({presetId:"cyrene-ripple",fontSize:14}).fontSize).toBe(18);
+    expect(normalizeStoredTheme({presetId:"custom",fontSize:14}).fontSize).toBe(14);
+    expect(normalizeStoredTheme({presetId:"cyrene-ripple",fontSize:14,typeScaleVersion:2}).fontSize).toBe(14);
     expect(normalizeStoredTheme({ fontSize: 18 }).fontSize).toBe(18);
   });
 

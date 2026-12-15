@@ -27,7 +27,7 @@ const failureReasons: Record<string, string> = {
   wechat_ambiguous_recipient: "找到了同名会话。请先在微信中为收件人设置唯一备注。",
   wechat_recipient_not_found: "微信会话列表中没有找到完全匹配的收件人。",
   wechat_recipient_unverified: "收件人与当前微信聊天未能核对一致。",
-  wechat_group_unsupported: "当前仅支持向指定的微信单聊发送消息。",
+  wechat_group_unsupported: "群聊请先打开目标群，再明确指定发送到当前会话。",
   wechat_draft_conflict: "输入框中已有不同的草稿，已保留原文。",
   wechat_draft_changed: "微信草稿已变化，请先检查输入框。",
   wechat_send_obscured: "微信发送按钮被其他窗口遮挡，未点击。",

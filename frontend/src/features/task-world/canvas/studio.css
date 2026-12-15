@@ -112,3 +112,10 @@
 .studio-goal-view .goal-view-tool-detail { margin-top: 5px; color: var(--text-secondary); font-size: var(--font-size-caption); }
 .studio-goal-view .goal-view-tool-detail summary { cursor: pointer; width: fit-content; }
 .studio-goal-view :is(.goal-view-blocker-list a, .goal-view-tool-detail summary):focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
+
+.canvas-studio .studio-start{top:clamp(24px,28%,240px);padding:18px 20px;text-align:center;max-width:calc(100% - 36px);background:var(--surface-solid);box-shadow:0 8px 24px #2717330a;border:1px solid var(--border-soft);border-radius:18px;pointer-events:auto}
+.studio-start p{font-size:13px;margin:4px 0 12px;color:var(--text-secondary)}
+.studio-start button{padding:7px 10px;border-radius:10px;font-size:13px;margin:3px}
+.studio-start button:first-of-type{background:var(--accent-soft);color:var(--accent-soft-fg)}
+.studio-start button:hover{box-shadow:inset 0 0 0 1px var(--accent-primary)}
+.studio-lock{padding:7px 12px;background:var(--surface-solid);border-radius:12px;font-size:12px}

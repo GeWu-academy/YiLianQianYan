@@ -1,3 +1,5 @@
+import {updatePreview} from "./sessionPreview";
+import BrowserActivity from "./BrowserActivity";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listConversationOutputs } from "../../api/conversationOutputs";
 import type { Message, ToolCallRecord } from "../../types";
@@ -99,6 +101,12 @@ export default function MessageList({
   actionsDisabled,
   persistedMessageIds,
 }: MessageListProps) {
+  useEffect(()=>{
+    if(!conversationId)return;
+    const last=[...messages].reverse().find(m=>m.role==="assistant"||m.role==="user");
+    if(last?.content)updatePreview(conversationId,last.content);
+    else if(!messages.length)updatePreview(conversationId,"");
+  },[conversationId,messages]);
   const [loadedImages, setLoadedImages] = useState<{
     conversationId: string;
     byCall: Map<string, ReplyImage>;
@@ -117,7 +125,7 @@ export default function MessageList({
     for (const message of messages) {
       if (message.role !== "assistant") continue;
       for (const tool of message.process?.tools ?? []) {
-        if (tool.name === "image_generation") {
+        if (tool.name === "image_generation" || tool.name === "visible_browser_capture") {
           owners.set(tool.toolCallId, message.id);
           calls.push(`${tool.toolCallId}:${tool.execution?.status ?? ""}`);
         }
@@ -126,7 +134,7 @@ export default function MessageList({
     return { messageByCall: owners, savedImageCalls: calls.join("\n") };
   }, [messages]);
   const completedImageCalls = streaming?.toolCalls.filter(tool =>
-    tool.name === "image_generation" && (tool.status === "success" || tool.status === "error")
+    (tool.name === "image_generation" || tool.name === "visible_browser_capture") && (tool.status === "success" || tool.status === "error")
   ) ?? [];
   const liveImageCalls = completedImageCalls.map(tool => tool.toolCallId).join("\n");
 
@@ -138,7 +146,7 @@ export default function MessageList({
       const byCall = new Map<string, ReplyImage>();
       for (const output of outputs) {
         if (output.kind === "image" && output.status === "ready" && output.tool_call_id && output.resource_id) {
-          byCall.set(output.tool_call_id, { id: output.id, resourceId: output.resource_id, title: output.title });
+          byCall.set(output.tool_call_id, { id: output.id, resourceId: output.resource_id, title: output.title, browser:output.source_tool==="visible_browser_capture" });
         }
       }
       setLoadedImages({ conversationId, byCall });
@@ -197,7 +205,8 @@ export default function MessageList({
                 <StreamingText text={streamingRichMarkdown(streaming.content)} />
               </div>
             )}
-            <ReplyImagePreviews images={streamingImages} onOpen={openImage} />
+            <BrowserActivity calls={streaming.toolCalls.map(execution=>({...execution,execution}))} images={streamingImages} onOpen={openImage}/>
+            <ReplyImagePreviews images={streamingImages.filter(image=>!image.browser)} onOpen={openImage} />
 
             {!streaming.content && !streaming.reasoning && streaming.toolCalls.length === 0 && (
               <div className="conversation-streaming-wait flex items-center gap-3 px-1 py-3" aria-label="正在生成">

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { AppWindow, Bell, Check, Clock3, FolderOpen, Gamepad2, MessageSquare, SlidersHorizontal } from "lucide-react";
+import { IconTheme, iconLook } from "./iconStyle";
 import ShortcutArtwork from "./ShortcutArtwork";
 import { LaunchGrid } from "./WorkbenchLaunchGrid";
 import type { BeginMove } from "./useGridIconMove";
@@ -67,7 +68,7 @@ interface Props {
   avoidance?: IconOccupancy;
   onMove: (page: DesktopPage) => void;
   onBeginMove: BeginMove;
-  onConfigure: (card: Card) => void;
+  onConfigure: (card: Card, slot?: string, click?: React.MouseEvent) => void;
   onOpen: (card: Card) => void;
   onNotice: (notice: string) => void;
 }
@@ -92,6 +93,7 @@ export default function WorkbenchGridView({
   onOpen,
   onNotice,
 }: Props) {
+  const theme = useContext(IconTheme);
   const grid = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const pointer = useRef<DragPointer | null>(null);
@@ -274,7 +276,9 @@ export default function WorkbenchGridView({
       {cards.map((card, index) => {
         if (!editing && idleDefaultInbox(card, snapshot)) return null;
         const storedCard = groupCards[index];
-        const { title, status, target } = describeCard(card, snapshot);
+        const { title: original, status, target } = describeCard(card, snapshot);
+        const icon = isShortcut(card.kind) ? iconLook(theme,card,original) : undefined;
+        const title=icon?.title ?? original;
         const Icon = icons[card.kind];
         const inbox = card.kind === "approval" && !card.resource_id && card.h > 1 && card.w > 1;
         const canOpen = !!target || (card.kind === "approval" && !card.resource_id);
@@ -291,6 +295,8 @@ export default function WorkbenchGridView({
             data-icon-name={card.kind === "grid" || card.kind === "clock" ? undefined : title}
             data-desktop-region=""
             data-kind={card.kind}
+            data-icon-tile={icon?.tile}
+            data-icon-caption={icon?.visible}
             data-inbox={inbox || undefined}
             data-compact-card={card.display?.compact || undefined}
             data-no-border={card.display?.no_border || undefined}
@@ -305,7 +311,7 @@ export default function WorkbenchGridView({
           >
             {(isShortcut(card.kind) || (card.kind === "folder" && card.cover_id)) && <ShortcutArtwork card={card} snapshot={snapshot} />}
             {card.kind === "grid" && <LaunchGrid card={card} capacity={storedCard.w * storedCard.h} page={page} onBeginMove={onBeginMove}
-              snapshot={snapshot} editing={editing} busy={busy} onOpen={onOpen} onMove={onMove} onAdd={()=>onConfigure(storedCard)}/>}
+              snapshot={snapshot} editing={editing} busy={busy} onOpen={onOpen} onMove={onMove} onAdd={()=>onConfigure(storedCard)} onEdit={(id,event)=>onConfigure(storedCard,id,event)}/>}
             {!isShortcut(card.kind) && card.kind !== "clock" && card.kind !== "grid" && !inbox && <div className="dw-card-top">
               <span className="dw-card-kind">
                 <Icon size={17} aria-hidden="true" />
@@ -316,7 +322,9 @@ export default function WorkbenchGridView({
                 <button
                   type="button"
                   className="dw-drag-surface"
-                  aria-label={`移动${title}`}
+                  aria-label={icon ? `编辑${title}` : `移动${title}`}
+                  aria-description={icon ? "单击编辑，拖动或使用方向键移动" : undefined}
+                  onClick={icon ? event=>onConfigure(storedCard,undefined,event) : undefined}
                   disabled={busy}
                   onKeyDown={(event) => keyboardArrange(event, storedCard, card, "move")}
                   onPointerDown={event => onBeginMove(event, storedCard, card)}
@@ -330,7 +338,7 @@ export default function WorkbenchGridView({
             </div> : card.kind !== "grid" && <strong className="dw-card-title">
               {card.kind === "clock" ? <MinuteClock visible={visible} /> : title}
             </strong>}
-            {editing && <div className="dw-card-bottom">
+            {editing && !icon && <div className="dw-card-bottom">
               {!inbox && !isShortcut(card.kind) && card.kind !== "grid" && !target && status && <span>{status}</span>}
                 <button
                   type="button"
@@ -343,7 +351,7 @@ export default function WorkbenchGridView({
                   <SlidersHorizontal size={14} />
                 </button>
             </div>}
-            {editing && <button type="button" className="dw-resize-corner" disabled={busy}
+            {editing && !icon && <button type="button" className="dw-resize-corner" disabled={busy}
               aria-label={`调整${title}的大小`} title="拖动调整大小，或用方向键"
               onKeyDown={event => keyboardArrange(event, storedCard, card, "resize")}
               {...resizeEvents(storedCard, card)}/>}

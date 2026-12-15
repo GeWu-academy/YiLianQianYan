@@ -173,7 +173,7 @@ export function useWorkbenchGestures(callbacks: Callbacks) {
     onClickCapture(event: React.MouseEvent<HTMLElement>) {
       // A cancelled drag may end over its starting shortcut. Keyboard activation
       // has detail zero and is independent of the previous pointer gesture.
-      if (event.detail && event.currentTarget.dataset.suppressLaunch && (event.target as Element).closest(".dw-open-card, [data-slot-id]")) {
+      if (event.detail && event.currentTarget.dataset.suppressLaunch && (event.target as Element).closest(".dw-open-card, .dw-drag-surface, [data-slot-id]")) {
         event.preventDefault();
         event.stopPropagation();
       }

@@ -1,0 +1,16 @@
+.chat-web-activity{width:min(100%,410px);box-sizing:border-box;background:var(--surface-muted);border:1px solid var(--border-soft);padding:10px;border-radius:18px;margin:10px 0;line-height:1.45;color:var(--text-primary);overflow-wrap:anywhere}
+.chat-web-activity header,.chat-web-activity nav{display:flex;align-items:center;gap:9px}
+.chat-web-activity header>div{display:grid;flex:1;min-width:0;font-size:13px}
+.chat-web-activity header>div>span,.chat-web-activity nav,.chat-web-activity small,.chat-web-activity figcaption{font-size:12px;color:var(--text-secondary)}
+.chat-web-activity nav{gap:3px}
+.chat-web-activity nav button{display:grid;place-items:center;width:25px;height:30px;border-radius:8px}
+.chat-web-activity nav button:disabled{opacity:.35}
+.chat-web-activity nav button:enabled:hover{background:var(--accent-soft)}
+.chat-web-mark{width:40px;height:40px;border-radius:12px;background:#dff6ee;color:#147755;display:grid;place-items:center;flex:none}
+.chat-web-activity .chat-web-document,.chat-web-activity figure{margin:9px 0 0;padding:10px;background:var(--surface-solid);border-radius:11px;font-size:13px}
+.chat-web-activity .chat-web-document b,.chat-web-activity p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px}
+.chat-web-activity .chat-web-document p{-webkit-line-clamp:5;font-size:12px;color:var(--text-secondary)}
+.chat-web-activity figure button{width:100%;margin-top:5px}
+.chat-web-activity figure img{width:100%;object-fit:contain}
+.chat-web-activity .web-follow{color:var(--accent-soft-fg);font-size:12px;padding:6px 4px 0}
+@media(prefers-reduced-motion:no-preference){.web-running{animation:web-step-spin 1s linear infinite}@keyframes web-step-spin{to{transform:rotate(360deg)}}}

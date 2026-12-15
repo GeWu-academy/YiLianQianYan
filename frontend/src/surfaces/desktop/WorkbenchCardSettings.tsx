@@ -39,7 +39,7 @@ function Dimension({ label, value, max, update }: {label:string; value:number; m
   </label>;
 }
 
-function useCardPopup(point: Point, onClose: () => void) {
+export function useCardPopup(point: Point, onClose: () => void) {
   const popup = useRef<HTMLDivElement>(null);
   const callbacks = useRef(onClose);
   callbacks.current = onClose;
@@ -52,7 +52,7 @@ function useCardPopup(point: Point, onClose: () => void) {
     };
     place();
     const previous = document.activeElement;
-    (el.querySelector<HTMLElement>('[role="menuitem"]') ?? el).focus({preventScroll:true});
+    (el.querySelector<HTMLElement>('[role="menuitem"]:enabled') ?? el).focus({preventScroll:true});
     const observer = new ResizeObserver(place);
     observer.observe(el);
     window.addEventListener("resize",place);
@@ -74,29 +74,6 @@ function useCardPopup(point: Point, onClose: () => void) {
     return ()=>{document.removeEventListener("pointerdown",outside);window.removeEventListener("keydown",key,true);window.removeEventListener("blur",blur);};
   },[]);
   return popup;
-}
-
-export function WorkbenchIconMenu({point, onClose, onEdit, onRemove}: {
-  point: Point; onClose: () => void; onEdit: () => void; onRemove: () => void;
-}) {
-  const popup = useCardPopup(point, onClose);
-  return <div ref={popup} role="menu" aria-label="图标操作" className="dw-context dw-icon-menu"
-    data-desktop-region="" data-icon-menu="" onContextMenu={event => event.preventDefault()}
-    onKeyDown={event => {
-      const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-      const index = items.indexOf(document.activeElement as HTMLButtonElement);
-      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-      if (step || event.key === "Home" || event.key === "End") {
-        event.preventDefault();
-        items[step ? (index + step + items.length) % items.length : event.key === "Home" ? 0 : items.length - 1]?.focus();
-      } else if (event.key === "Tab") onClose();
-    }}>
-    <button type="button" role="menuitem" className="dw-menu-item" onClick={onEdit}><Settings2 size={15}/>编辑图标</button>
-    <button type="button" role="menuitem" className="dw-menu-item" onClick={onRemove} aria-describedby="dw-icon-delete-note">
-      <Trash2 size={15}/>删除图标
-    </button>
-    <small id="dw-icon-delete-note">仅从布局移除，保留原文件</small>
-  </div>;
 }
 
 export default function WorkbenchCardSettings({ card, page, columns, point, onUpdate, onRemove, onContents, onClose }: {

@@ -6,6 +6,7 @@ export default function WechatSendReview({ args }: { args: Record<string, unknow
   const message = wechatMessage(args);
   if (!message) return <p role="alert" className="wechat-review-missing">缺少明确的收件人或消息正文，无法确认发送。请拒绝本次请求后重新说明。</p>;
   return <section className="wechat-send-review" aria-label="微信发送内容">
+    {args.current_only === true && <p>仅限当前打开的微信会话，可能是群聊。切换聊天后本次确认失效。</p>}
     <dl>
       <dt><UserRound size={14} aria-hidden="true"/>收件人</dt>
       <dd className="wechat-recipient" dir="auto">{message.recipient}</dd>

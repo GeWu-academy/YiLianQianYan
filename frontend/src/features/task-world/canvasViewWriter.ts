@@ -37,7 +37,10 @@ export function createCanvasViewWriteQueue({
   async function flush() {
     while (pending.length && !blocked) {
       const current = readCurrent();
-      if (!current) return;
+      if (!current) {
+        await fail({status:0,code:"canvas_view_unavailable",message:"画布暂时未载入，请重新读取后再试"});
+        return;
+      }
       const update = pending[0];
       const next = update(current);
       if (next === current) { pending.shift(); continue; }
@@ -68,6 +71,7 @@ export function createCanvasViewWriteQueue({
   return {
     enqueue(update) {
       pending.push(update);
+      if(blocked) return Promise.resolve();
       return schedule();
     },
     retry() {

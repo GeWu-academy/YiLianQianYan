@@ -1,3 +1,4 @@
+import {DesktopDayTab} from "../../features/today/DayGreeting";
 import { useRef } from "react";
 import { Clock3 } from "lucide-react";
 import { Button } from "../../components/ui";
@@ -14,6 +15,7 @@ export default function DesktopWidget() {
   useDesktopRegions(surface, !!windowState?.visible);
   return (
     <div className="dw-desktop-surface" ref={surface}>
+      {windowState?.visible && <DesktopDayTab/>}
       {snapshot && windowState && <SoftwareDesktopPreview key={`preview:${snapshot.scope}`} scope={snapshot.scope} visible={windowState.visible}/>}
       {snapshot && windowState ? (
         <DesktopWorkbench

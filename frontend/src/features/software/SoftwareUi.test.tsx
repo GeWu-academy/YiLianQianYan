@@ -9,8 +9,14 @@ const registration: SoftwareRegistration = {id: "wechat", revision: 1, name: "�
 const session: SoftwareSession = {id: "session", registration_id: "wechat", generation: 1, state: "active", launched_by_host: false, last_error: null, window: {identity: {hwnd: "12", pid: 100, process_started_at: "133577982328123456", executable: registration.executable, class_name: "WeChatFixture"}, mode: "independent", visible: true, focused: false, minimized: false, embedding_supported: false, reason: "此版本尚未验证嵌入，请保留独立窗口"}};
 const noop = () => {};
 const button = (html: string, label: string) => html.match(/<button\b[\s\S]*?<\/button>/g)?.find(markup => markup.includes(label)) ?? "";
-const panel = (value: SoftwareSession, currentRegistration = registration) => renderToStaticMarkup(<SoftwareSessionPanel onReadChat={noop} registration={currentRegistration} session={value} sessions={[value]} available busy={false} onSession={noop} onDiscover={noop} onLaunch={noop} onEdit={noop} onHistory={noop} onDelete={noop} onDetails={noop} onMode={noop} onStop={noop} onResume={noop} onRelease={noop} onReview={noop} />);
+const panel = (value: SoftwareSession, currentRegistration = registration, fullAccess=false) => renderToStaticMarkup(<SoftwareSessionPanel onGrantAccess={noop} fullAccess={fullAccess} onReadChat={noop} registration={currentRegistration} session={value} sessions={[value]} available busy={false} onSession={noop} onDiscover={noop} onLaunch={noop} onEdit={noop} onHistory={noop} onDelete={noop} onDetails={noop} onMode={noop} onStop={noop} onResume={noop} onRelease={noop} onReview={noop} />);
 describe("software workbench truthful states", () => {
+ it("offers the narrow WeChat grant separately from full access", () => {
+  expect(panel(session)).toContain("允许 AI 读取微信正文");
+  expect(panel(session)).not.toContain("允许 AI 读取和操作");
+  expect(panel(session,registration,true)).toContain("允许 AI 读取和操作");
+  expect(panel(session,{...registration,adapter:"generic"})).not.toContain("允许 AI 读取微信正文");
+ });
  it("separates an isolated desktop from an embedded or directly focusable HWND", () => {
   const isolated={...session,window:{...session.window,mode:"isolated",reason:null}};
   const view=panel(isolated);
@@ -95,7 +101,16 @@ describe("software workbench truthful states", () => {
   expect(html).not.toContain('checked=""');
   expect(html).toContain('<option value="generic"');
   expect(html).toContain("观察可能包含当前界面的私密名称");
-  expect(html).toContain("这项许可不替代 Gateway 审批");
+  expect(html).toContain("操作沿用当前审批模式");
+  expect(html).toContain("禁止规则仍然生效");
+ });
+ it("exposes the full access preset on connected WeChat without changing its saved choices",()=>{
+  const html=renderToStaticMarkup(<SoftwareRegistrationDialog active fullAccess registration={registration}
+   draft={softwareRegistrationDraft(registration)} workspaces={[]} busy={false} error="" onDraft={noop} onSave={noop} onClose={noop}/>);
+  expect(html).toContain("应用完全权限");
+  expect(html).toContain("逐条核对");
+  expect(html).not.toContain('checked=""');
+  expect(html.match(/<input[^>]*type="checkbox"[^>]*disabled/g)).toBeNull();
  });
  it("never preselects one of multiple windows", () => {
   const candidates = [session.window, {...session.window, identity: {...session.window.identity, hwnd: "99", pid: 200}}];

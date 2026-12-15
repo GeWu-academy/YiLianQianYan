@@ -75,7 +75,7 @@ export function AppearanceControls({ value, onChange, backgroundPage, presetGap 
         </button>
       )}
     </fieldset>}
-    <button type="button" className="dw-style-reset" onClick={() => onChange({...defaultAppearance, backgrounds:value.backgrounds})}>
+    <button type="button" className="dw-style-reset" onClick={() => onChange({...defaultAppearance, icons:value.icons, backgrounds:value.backgrounds})}>
       <RotateCcw size={13} aria-hidden="true"/>恢复默认样式
     </button>
   </>;

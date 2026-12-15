@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1030 200" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"><defs>
+<radialGradient id="halo"><stop stop-color="#fffbc5"/><stop offset="1" stop-color="#ffdac4" stop-opacity="0"/></radialGradient>
+<linearGradient id="water" x2="0" y2="1"><stop stop-color="#ffdfd0"/><stop offset="1" stop-color="#c6bce0"/></linearGradient></defs>
+<circle cx="790" cy="101" r="184" fill="url(#halo)"/><circle cx="790" cy="100" r="43" fill="#fffce2"/>
+<path fill="#e5bad2" d="M305 150 562 86 670 94 722 118 778 125 846 103 898 114 971 81 1030 75V200H305Z"/>
+<path fill="#bfa9ce" d="M417 115 532 108 609 96 703 131 801 148 920 111 1030 115V200H417Z"/>
+<path fill="#a39ec9" d="M716 159 840 130 913 113 973 87 1030 79V200H716Z"/>
+<path fill="url(#water)" d="M292 141H1030V200H292Z"/>
+<path fill="#8d87b5" d="M817 149 921 127 985 105 1030 103V168L955 154Z"/>
+<path fill="#776f9c" d="M896 169 940 155 987 148 1030 125V200H979Z"/>
+<g fill="none" stroke="#fff8e7" stroke-linecap="round"><path stroke-width="3" d="M762 146h64m-45 6h24m-55 5h55m-20 6h47m-85 7h50m-21 8h44m-78 10h70"/><path d="M675 152h48m131 13h40m-66 17h69m-235-10h60m138 21h76"/></g>
+<path d="M873 49q7 -3 13 2q3 -7 10 -8m12 21q4 -3 9 0q3 -6 8 -5m-226 6q6 -2 10 3q3 -5 9 -6" fill="none" stroke="#927993" stroke-width="1.7" stroke-linecap="round"/>
+</svg>

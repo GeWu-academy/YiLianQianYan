@@ -79,6 +79,18 @@ body:has(.desktop-pet) {
 }
 .desktop-pet-bubble { inset-inline: auto; max-width: calc(100vw - 6px); padding-inline: 5px; color: var(--text-primary); }
 
+.desktop-pet .pet-progress {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 1px 8px;
+  min-height: 22px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.desktop-pet .pet-progress:hover { color: var(--accent-soft-fg); }
+
 @keyframes desktop-pet-idle {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-3px); }

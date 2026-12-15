@@ -1,4 +1,4 @@
-import typography from "./typography.json";
+const defaultFontSize = 18;
 
 import type { ColorScheme, PresetId, ThemeColors, ThemeConfig } from "./types";
 
@@ -59,7 +59,7 @@ export const PRESETS: Record<BuiltInPresetId, ThemeConfig> = {
     blur: 0,
     brightness: 1,
     panelOpacity: 0.52,
-    fontSize: 14,
+    fontSize: defaultFontSize,
     monoTitles: false,
     customVars: {},
   },
@@ -92,7 +92,7 @@ export const PRESETS: Record<BuiltInPresetId, ThemeConfig> = {
     blur: 0,
     brightness: 1,
     panelOpacity: 0.94,
-    fontSize: Number.parseFloat(typography["--font-size-body"]),
+    fontSize: defaultFontSize,
     monoTitles: false,
     customVars: {},
   },
@@ -125,7 +125,7 @@ export const PRESETS: Record<BuiltInPresetId, ThemeConfig> = {
     blur: 0,
     brightness: 1,
     panelOpacity: 0.95,
-    fontSize: Number.parseFloat(typography["--font-size-body"]),
+    fontSize: defaultFontSize,
     monoTitles: false,
     customVars: {},
   },
@@ -158,7 +158,7 @@ export const PRESETS: Record<BuiltInPresetId, ThemeConfig> = {
     blur: 0,
     brightness: 1,
     panelOpacity: 0.95,
-    fontSize: Number.parseFloat(typography["--font-size-body"]),
+    fontSize: defaultFontSize,
     monoTitles: true,
     customVars: {},
   },
@@ -191,7 +191,7 @@ export const PRESETS: Record<BuiltInPresetId, ThemeConfig> = {
     blur: 0,
     brightness: 1,
     panelOpacity: 0.98,
-    fontSize: Number.parseFloat(typography["--font-size-body"]),
+    fontSize: defaultFontSize,
     monoTitles: false,
     customVars: {},
   },

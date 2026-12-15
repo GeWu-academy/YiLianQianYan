@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  AppWindow, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ChevronUp, Clock3, FolderClosed, FolderPlus,
+  AppWindow, PanelsLeftBottom, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ChevronUp, Clock3, FolderClosed, FolderPlus,
   History, House, Layers, LayoutGrid, MessageCircle, Monitor, Pencil, Plus, Settings2, SlidersHorizontal, SquarePlus, Trash2,
 } from "lucide-react";
 import WorkbenchShellMenu, { useShellMenu } from "./WorkbenchShellMenu";
@@ -9,7 +9,7 @@ import WorkbenchWindowActions from "./WorkbenchWindowActions";
 import "./workbenchMenu.css";
 
 export type MenuAction = "dock" | "grid_small" | "grid_medium" | "grid_large" | "clock" | "approval" | "workspace" | "conversation" | "folder" | "shortcuts"
-  | "new_page" | "page" | "delete_page" | "group" | "history" | "templates" | "edit" | "home" | "organize" | "software" | "preferences";
+  | "new_page" | "page" | "delete_page" | "group" | "history" | "templates" | "edit" | "home" | "organize" | "software" | "preferences" | "stage";
 export type Point = { x: number; y: number };
 
 const branches = [
@@ -275,6 +275,7 @@ export default function WorkbenchMenu({ point, pageName, pageId, pages, pageTool
         onClick={() => onAction("edit")}>
         <ModeIcon size={16} aria-hidden="true"/>{switchLabel}<span aria-hidden="true">{editing ? "保存并返回" : "鼠标中键"}</span>
       </button>
+      {!editing && item("stage", "台前调度", PanelsLeftBottom)}
       {visibleBranches.map(({ id, label: name, Icon }) => (
         <button key={id} type="button" role="menuitem" className="dw-menu-item" data-branch={id} disabled={id === "create" && (busy || !pageName)}
           aria-haspopup="menu" aria-expanded={branch === id} aria-controls={branch === id ? childId : undefined}

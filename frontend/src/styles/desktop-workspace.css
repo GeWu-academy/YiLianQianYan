@@ -83,7 +83,6 @@
 }
 .compact-composer .composer-card:has(.composer-textarea:focus) { --frost-selection-ring: var(--field-focus-shadow); }
 .app-shell .workbench-grid .conversation-message-user { background: var(--accent-soft) !important; }
-.app-shell .workbench-grid .conversation-message-assistant { background: transparent !important; border: 0; }
 
 .chat-model-notice {
   display: flex;

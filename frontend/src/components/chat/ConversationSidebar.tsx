@@ -1,3 +1,4 @@
+import {usePreview} from "./sessionPreview";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ChevronRight, Ellipsis, GitBranch, MessageSquare, Monitor, PanelLeftClose, Pencil, Plus, Radio, Search, Trash2, X } from "lucide-react";
 import { buildHistoryEntries, originDescription } from "./conversationHistoryModel";
@@ -174,7 +175,7 @@ export default function ConversationSidebar({
         <button type="button" className="history-row-primary" aria-current={active ? "true" : undefined}
           title={looksLikeCommand(row.title ?? "") ? `命令：${row.title}` : row.title || "新任务"}
           onClick={() => selectConversation(active && activeId ? activeId : row.id)}>
-          <span className="history-row-title" key={displayTitle}>{displayTitle}</span>
+          <HistoryRow row={row} title={displayTitle} id={active&&activeId?activeId:row.id}/>
           {row.origin?.kind === "channel" && <span className="history-row-source" title={row.origin.channel_name}>
             {originDescription(row.origin)}
           </span>}
@@ -204,18 +205,18 @@ export default function ConversationSidebar({
   const deleteTarget = operation?.type === "delete" ? operation.row : undefined;
   const hasRows = (source === "desktop" ? desktop : channel).length > 0;
   return (
-    <aside aria-label="任务列表" className="glass-rail conversation-sidebar flex h-full min-h-0 min-w-0 flex-col bg-[var(--panel)]">
+    <aside aria-label="会话列表" className="glass-rail conversation-sidebar flex h-full min-h-0 min-w-0 flex-col bg-[var(--panel)]">
       <div className="conversation-sidebar-header flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
         <MessageSquare className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-        <h2 className="text-sm font-semibold">任务</h2>
+        <h2 className="text-sm font-semibold">会话</h2>
         <span className="conversation-sidebar-motif" aria-hidden="true" />
-        <button type="button" className="history-close-button" onClick={onClose} aria-label="关闭任务列表" title="收起任务列表">
+        <button type="button" className="history-close-button" onClick={onClose} aria-label="关闭会话列表" title="收起会话列表">
           <PanelLeftClose size={16} aria-hidden="true" />
         </button>
       </div>
       <div className="conversation-sidebar-actions space-y-2 border-b border-[var(--border)] p-3">
         <Button type="button" onClick={createNew} variant="secondary" className="conversation-create-button h-9 w-full" size="md">
-          <Plus className="h-4 w-4" aria-hidden="true" />新建任务
+          <Plus className="h-4 w-4" aria-hidden="true" />新建对话
         </Button>
         <div className="history-sources">
           <Tabs className="history-source-tabs" variant="segment" size="sm" aria-label="会话来源"
@@ -228,7 +229,7 @@ export default function ConversationSidebar({
         </div>
         <div className="history-search">
           <Search size={15} className="history-search-icon" aria-hidden="true" />
-          <input ref={searchRef} type="search" aria-label="搜索任务" value={query}
+          <input ref={searchRef} type="search" aria-label="搜索会话" value={query}
             onChange={event => updateQuery(event.target.value)}
             onKeyDown={event => {
               if (event.key === "Escape" && query) {
@@ -237,7 +238,7 @@ export default function ConversationSidebar({
                 updateQuery("");
               }
             }}
-            placeholder="搜索任务" />
+            placeholder="搜索会话" />
           <button type="button" className="history-search-clear" aria-label="清除搜索" hidden={!query}
             onClick={() => { updateQuery(""); searchRef.current?.focus(); }}>
             <X size={14} aria-hidden="true" />
@@ -253,7 +254,7 @@ export default function ConversationSidebar({
           {historyLoading ? <p className="history-status" role="status">正在读取对话历史…</p>
             : !hasRows && !historyError ? <EmptyState
               title={query ? "没有匹配的对话" : source === "channel" ? "暂无渠道对话" : "暂无桌面对话"}
-              description={query ? "尝试更换搜索词或来源" : source === "channel" ? "QQ、微信和飞书消息会记录在这里" : "从上方新建一个任务"}
+              description={query ? "尝试更换搜索词或来源" : source === "channel" ? "QQ、微信和飞书消息会记录在这里" : "从上方新建一个对话"}
               className="py-8" />
             : groups.map(({ key, label, rows }) => {
               if (!rows.length) return null;
@@ -314,4 +315,16 @@ export default function ConversationSidebar({
       </ConfirmDialog>
     </aside>
   );
+}
+
+function HistoryRow({row,title,id}:{row:ConversationSummary;title:string;id:string}){
+ const snippet=usePreview(id);
+ const date=new Date(row.updated_at);
+ const stamp=Number.isFinite(date.getTime())?(date.toDateString()===new Date().toDateString()?date.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false}):date.toLocaleDateString("zh-CN",{month:"2-digit",day:"2-digit"})):"";
+ return <>
+  <span aria-hidden="true" className="hc-avatar">{row.origin?.kind==="channel"?<Radio size={20}/>:<img src="/favicon.png" alt=""/>}</span>
+  <span className="history-row-title">{title}</span>
+  <time className="hc-time" aria-hidden="true">{stamp}</time>
+  {row.origin?.kind!=="channel"&&<span className="history-row-source" aria-hidden="true">{row.run_status==="running"?"小涟正在回复…":snippet||"与小涟的对话"}</span>}
+ </>;
 }

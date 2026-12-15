@@ -74,7 +74,7 @@ interface PageViewProps {
   onPageDrop: (card: Card, pageId: string, sourceId: string, gridId?: string) => void;
   onCollect: DropIntoGrid;
   onPageHover: (pageId: string | null) => void;
-  onConfigure: (card: Card) => void;
+  onConfigure: (card: Card, slot?: string, click?: React.MouseEvent) => void;
   onGroup: (group: Group) => void;
   onOpen: (card: Card) => void;
   onNotice: (message: string) => void;

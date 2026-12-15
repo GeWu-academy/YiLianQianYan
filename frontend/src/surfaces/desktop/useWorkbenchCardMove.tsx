@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import WorkbenchPageEdge, { edgeDepth, PAGE_DWELL } from "./WorkbenchPageEdge";
 import { endOfVisibleRows } from "./useWorkbenchGestures";
 import type { Card, DesktopPage, Snapshot } from "./desktopWorkbenchApi";
@@ -23,6 +23,8 @@ type Props = {
   onHover: (id: string | null) => void; onNotice: (message: string) => void;
 };
 
+const ghostTransform=(x:number,y:number)=>`translate3d(${x}px,${y}px,0)`;
+
 function scrollNearEdge(pane: HTMLElement, y: number, edge: number) {
   const bounds = pane.getBoundingClientRect();
   const up = y - bounds.top - edge, down = y - bounds.bottom + edge;
@@ -45,7 +47,8 @@ export function useWorkbenchCardMove(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const stop = useRef<(restore: boolean) => void>();
-  const [preview, show] = useState<Preview>();
+  const layer = useRef<MoveLayerHandle>(null);
+  const show = (preview?: Preview) => layer.current?.show(preview);
   useEffect(() => () => stop.current?.(false), []);
   useEffect(() => { if (props.busy) stop.current?.(true); }, [props.busy]);
   useEffect(() => () => stop.current?.(true), [props.editing, props.snapshot.revision]);
@@ -54,7 +57,9 @@ export function useWorkbenchCardMove(props: Props) {
     const article = event.currentTarget.closest("article");
     const board = article?.closest<HTMLElement>(".dw-workbench");
     const source = latest.current.page;
-    if (!source || !board || !article || !event.isPrimary || event.button !== 0 || stop.current || props.busy) return;
+    if (!source || !board || !article || !event.isPrimary || event.button !== 0 || props.busy) return;
+    // A WebView may never receive the old pointerup when Explorer takes capture.
+    stop.current?.(true);
     const button: HTMLElement = event.currentTarget;
     const sourceGrid = gridId ? source.cards.find(card => card.id === gridId) : undefined;
     const origin = (gridId ? button : article).getBoundingClientRect();
@@ -68,8 +73,11 @@ export function useWorkbenchCardMove(props: Props) {
     let landing: Landing | undefined;
     let collection: ReturnType<typeof gridAt>;
     let collectionIssue = "";
-    button.focus({preventScroll:true});
+    let projected: {page: DesktopPage; columns:number; cards:Card[]} | undefined;
+    let previewKey="";
+    if (event.pointerType==="mouse") event.preventDefault();
     // Leave the native click targeted at the button until the drag threshold.
+    if(!button.isConnected) return;
     button.setPointerCapture(pointerId);
 
     function finish(restore: boolean) {
@@ -79,6 +87,8 @@ export function useWorkbenchCardMove(props: Props) {
       cancelAnimationFrame(frame);
       if (restore || dragging) board!.dataset.suppressLaunch = "true";
       if (board!.hasPointerCapture(pointerId)) board!.releasePointerCapture(pointerId);
+      if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
+      if (dragging && document.activeElement===button) button.blur();
       delete board!.dataset.cardMoving;
       delete article!.dataset.moveSource;
       delete button.dataset.slotDragging;
@@ -168,27 +178,36 @@ export function useWorkbenchCardMove(props: Props) {
           box.left += dx;
           box.top += dy;
         }
-        const occupied = local && placementError({ ...state.page, cards: projectCards(state.page.cards.filter(
-          item => (item.group_id ?? "") === group), state.columns) }, candidate, candidate, state.columns);
+        if(!projected || projected.page!==state.page || projected.columns!==state.columns) {
+          projected={page:state.page,columns:state.columns,cards:projectCards(state.page.cards.filter(
+            item=>(item.group_id??"")===group),state.columns)};
+        }
+        const occupied = local && placementError({ ...state.page, cards:projected.cards }, candidate, candidate, state.columns);
         const swap = occupied && !state.editing && !sourceGrid
-          ? swapShortcutCells(state.page, stored, candidate, state.columns) : undefined;
+          ? swapShortcutCells(state.page, stored, candidate, state.columns,projected.cards) : undefined;
         const issue = !placed ? "这一页没有足够的空位" : occupied && !swap ? occupied :
           hitsDesktopIcon(box, state.avoidance) ? "该位置已有 Windows 桌面图标" : "";
         landing = { card:candidate, box, issue, swap };
       }
-      show({ card: stored, ghost, landing, edge: next });
+      const key=[viewing,landing?.box.left,landing?.box.top,landing?.issue,next?.direction,collection?.slot].join("|");
+      if (key!==previewKey) {
+        previewKey=key;
+        show({ card: stored, ghost, landing, edge: next });
+      }
     }
     function move(e: PointerEvent) {
       if (e.pointerId !== pointerId) return;
+      if (e.pointerType==="mouse" && !(e.buttons & 1)) {finish(true);return;}
       point.x = e.clientX; point.y = e.clientY;
       if (!dragging) {
         if (Math.hypot(point.x - start.x, point.y - start.y) < 5) return;
         dragging = true;
-        board!.setPointerCapture(pointerId);
+        try { board!.setPointerCapture(pointerId); } catch {finish(true);return;}
         board!.dataset.cardMoving = "true";
         if (sourceGrid) button.dataset.slotDragging = "true";
         else article!.dataset.moveSource = "true";
       }
+      layer.current?.move(point.x-grab.x,point.y-grab.y);
       schedule();
     }
     function up(e: PointerEvent) {
@@ -244,14 +263,40 @@ export function useWorkbenchCardMove(props: Props) {
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); finish(true); }
     }, options);
   }
+  return { begin, overlay: <MoveLayer ref={layer} snapshot={props.snapshot}/> };
+}
+
+type MoveLayerHandle = { show: (preview?: Preview) => void; move: (x:number, y:number) => void };
+
+// Updating the landing outline must not reconcile every card on the page.
+// The pointer owns the transform, including moves between a render and its commit.
+const MoveLayer = forwardRef<MoveLayerHandle, {snapshot: Snapshot}>(function MoveLayer(props, ref) {
+  const [preview, show] = useState<Preview>();
+  const ghostNode = useRef<HTMLDivElement>(null);
+  const position = useRef({x:0,y:0});
+  function paint() {
+    const node = ghostNode.current;
+    if (!node) return;
+    const {x,y} = position.current;
+    node.style.transform = ghostTransform(x,y);
+    const tile = Math.floor(x/64) + ":" + Math.floor(y/64);
+    if (node.dataset.dragTile !== tile) node.dataset.dragTile = tile;
+  }
+  useImperativeHandle(ref, () => ({
+    show,
+    move(x,y) {
+      position.current = {x,y};
+      paint();
+    },
+  }), []);
+  useLayoutEffect(paint, [!!preview]);
   const edge = preview?.edge;
-  const overlay = preview && <>
+  return preview ? <>
     {preview.landing && <div className="dw-move-cell" style={preview.landing.box} data-desktop-region="" aria-hidden="true" data-invalid={!!preview.landing.issue}/>}
-    <div className="dw-move-ghost" style={preview.ghost} data-desktop-region="" data-icon={isShortcut(preview.card.kind)} aria-hidden="true">
+    <div className="dw-move-ghost" ref={ghostNode} style={{width:preview.ghost.width,height:preview.ghost.height}} data-icon={isShortcut(preview.card.kind)} aria-hidden="true">
       {isShortcut(preview.card.kind) && <ShortcutArtwork card={preview.card} snapshot={props.snapshot}/>}
       {!isShortcut(preview.card.kind) && <span>{describeCard(preview.card, props.snapshot).title}</span>}
     </div>
     {edge && <WorkbenchPageEdge key={edge.page.id} direction={edge.direction} name={edge.page.name} x={edge.x} armed />}
-  </>;
-  return { begin, overlay };
-}
+  </> : null;
+});

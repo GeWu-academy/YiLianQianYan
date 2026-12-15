@@ -5,11 +5,12 @@ export interface ReplyImage {
   id: string;
   resourceId: string;
   title: string;
+  browser?: boolean;
 }
 
 export type OpenReplyImage = (title: string, blob: Blob) => void;
 
-function ReplyImagePreview({ image, onOpen }: { image: ReplyImage; onOpen: OpenReplyImage }) {
+export function ReplyImagePreview({ image, onOpen }: { image: ReplyImage; onOpen: OpenReplyImage }) {
   const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -29,13 +30,13 @@ function ReplyImagePreview({ image, onOpen }: { image: ReplyImage; onOpen: OpenR
     };
   }, [image.resourceId]);
 
-  if (failed) return <p className="text-xs text-[var(--text-muted)]">生成的图片暂时无法预览</p>;
-  if (!preview) return <p role="status" className="text-xs text-[var(--text-muted)]">正在加载生成的图片…</p>;
+  if (failed) return <p className="text-xs text-[var(--text-muted)]">{image.browser?"网页截图暂时无法预览":"生成的图片暂时无法预览"}</p>;
+  if (!preview) return <p role="status" className="text-xs text-[var(--text-muted)]">{image.browser?"正在加载网页截图…":"正在加载生成的图片…"}</p>;
 
   return (
     <button
       type="button"
-      aria-label={`放大生成的图片 ${image.title}`}
+      aria-label={image.browser ? "放大网页截图" : `放大生成的图片 ${image.title}`}
       className="max-w-full cursor-zoom-in rounded-lg border border-[var(--border-soft)] bg-[var(--surface-muted)]"
       onClick={() => onOpen(image.title, preview.blob)}
     >

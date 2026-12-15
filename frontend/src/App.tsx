@@ -6,6 +6,7 @@ import RouteErrorBoundary from "./components/layout/RouteErrorBoundary";
 import "./styles/desktopFloatingGlass.css";
 
 const MainSurface = lazy(() => import("./surfaces/AppRoot"));
+const WindowsStage = lazy(()=>import("./surfaces/desktop/WindowsStage"));
 const DesktopWorkbench = lazy(() => import("./surfaces/desktop/DesktopWidget"));
 
 function Surface() {
@@ -18,7 +19,7 @@ function Surface() {
         </p>
       }
     >
-      {pathname === "/floating/desktop-widget" ? <DesktopWorkbench /> : <MainSurface />}
+      {pathname === "/floating/desktop-stage" ? <WindowsStage/> : pathname === "/floating/desktop-widget" ? <DesktopWorkbench /> : <MainSurface />}
     </Suspense>
   );
 }
