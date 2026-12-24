@@ -27,18 +27,40 @@ struct Trace {
 
 #[tokio::test]
 async fn truncated_vision_retries_before_memory() {
-    run_case(true).await;
+    run_case(true, false).await;
 }
 
 #[tokio::test]
 async fn repeated_truncation_cannot_reach_memory() {
-    run_case(false).await;
+    run_case(false, false).await;
 }
 
-fn respond(req: Value, trace: &mut Trace, recover: bool) -> axum::response::Response {
+#[tokio::test]
+async fn normal_stop_with_a_missing_goal_requires_reinspection() {
+    run_case(true, true).await;
+}
+
+fn respond(
+    req: Value,
+    trace: &mut Trace,
+    recover: bool,
+    semantic: bool,
+) -> axum::response::Response {
     if req["model"] == "fixture-vision" {
         trace.vision.push(req);
-        let result = if !recover || trace.vision.len() == 1 {
+        let result = if semantic {
+            let first = trace.vision.len() == 1;
+            let prompt = trace.vision.last().unwrap()["messages"][0]["content"][0]["text"]
+                .as_str()
+                .unwrap();
+            assert!(prompt.contains("仓储标识") && prompt.contains("goal-check"));
+            if !first {
+                assert!(prompt.contains("遗漏") && !prompt.contains(PARTIAL))
+            }
+            let report = json!({"items":[{"target":"仓储标识","state":if first{"missing"}else{"covered"},"evidence":if first{""}else{"QX-74"}}]});
+            let text = if first { PARTIAL } else { VERIFIED };
+            json!({"finish_reason":"stop","message":{"content":format!("{text}\n<!--goal-check {report}-->")}})
+        } else if !recover || trace.vision.len() == 1 {
             json!({"finish_reason":"length","message":{"role":"assistant",
                 "reasoning_content":PRIVATE,"content":format!("仓储标识 {PARTIAL}")}})
         } else {
@@ -87,7 +109,7 @@ fn respond(req: Value, trace: &mut Trace, recover: bool) -> axum::response::Resp
         .into_response()
 }
 
-async fn run_case(recover: bool) {
+async fn run_case(recover: bool, semantic: bool) {
     let dir = std::env::temp_dir().join(format!("yilian-vision-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).unwrap();
     let seen = Arc::new(Mutex::new(Trace::default()));
@@ -96,7 +118,7 @@ async fn run_case(recover: bool) {
         "/chat/completions",
         post(move |Json(req): Json<Value>| {
             let log = log.clone();
-            async move { respond(req, &mut log.lock().unwrap(), recover) }
+            async move { respond(req, &mut log.lock().unwrap(), recover, semantic) }
         }),
     );
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -179,7 +201,7 @@ async fn run_case(recover: bool) {
         .post(chat)
         .header(CONTROL_SESSION_HEADER, token)
         .json(
-            &json!({"conversation_id":conv,"message":"你把这些东西记下来","resource_ids":[img.id]}),
+            &json!({"conversation_id":conv,"message":if semantic{"记住图片里的仓储标识"}else{"你把这些东西记下来"},"resource_ids":[img.id]}),
         )
         .send()
         .await

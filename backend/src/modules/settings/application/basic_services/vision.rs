@@ -1,3 +1,5 @@
+mod goal;
+pub(super) const GOAL_CHECK: &str = goal::INSTRUCTION;
 use super::{integrity, BasicServiceError, BasicServiceProfile};
 use crate::{config::types::ModelConfig, integrations::llm::thinking::ThinkingMode};
 use serde_json::{json, Value};
@@ -33,12 +35,14 @@ fn problem(code: &'static str, message: impl Into<String>, retry: bool) -> Probl
 }
 
 pub(super) fn parse(p: &BasicServiceProfile, v: &Value) -> Result<Value, Problem> {
-    parse_with_totals(p, v, &mut None)
+    parse_with_totals(p, v, &mut None, &mut goal::Coverage::default(), false)
 }
 fn parse_with_totals(
     p: &BasicServiceProfile,
     v: &Value,
     expected: &mut Option<integrity::Totals>,
+    coverage: &mut goal::Coverage,
+    regional: bool,
 ) -> Result<Value, Problem> {
     let choice = &v["choices"][0];
     let msg = &choice["message"];
@@ -136,8 +140,9 @@ fn parse_with_totals(
         }
         return Err(problem("VISION_EMPTY", "识图返回空白正文", true));
     }
+    let answer = coverage.inspect(&text, regional)?;
     let (text, totals) =
-        integrity::evidence(&text).map_err(|e| problem("VISION_STRUCTURE", e, true))?;
+        integrity::evidence(answer).map_err(|e| problem("VISION_STRUCTURE", e, true))?;
     if let Some(original) = expected.as_ref() {
         integrity::verify(text, Some(original))
             .map_err(|e| problem("VISION_STRUCTURE", e, true))?;
@@ -162,9 +167,14 @@ pub(super) struct Recovery {
     second: Option<String>,
     parts: Vec<String>,
     totals: Option<integrity::Totals>,
+    coverage: goal::Coverage,
 }
 impl Recovery {
-    pub(super) fn new(p: &BasicServiceProfile, provider: &str) -> Result<Self, String> {
+    pub(super) fn new(
+        p: &BasicServiceProfile,
+        provider: &str,
+        prompt: &str,
+    ) -> Result<Self, String> {
         let config = ModelConfig {
             provider: provider.into(),
             name: p.model.clone(),
@@ -189,6 +199,7 @@ impl Recovery {
             second: None,
             parts: vec![],
             totals: None,
+            coverage: goal::Coverage::new(prompt),
         })
     }
 
@@ -231,9 +242,9 @@ impl Recovery {
             }
         }
         let parsed = if self.second.is_some() || !self.parts.is_empty() {
-            parse(p, v)
+            parse_with_totals(p, v, &mut None, &mut self.coverage, true)
         } else {
-            parse_with_totals(p, v, &mut self.totals)
+            parse_with_totals(p, v, &mut self.totals, &mut self.coverage, false)
         };
         let mut result = match parsed {
             Ok(value) => {
@@ -258,6 +269,9 @@ impl Recovery {
                     let next = (body[key].as_u64().unwrap_or(4096) * 2).min(limit(p));
                     body[key] = json!(next);
                     let guidance = match error.code {
+                        "VISION_GOAL_MISSING" => "检查先前遗漏的要求，对照原图逐项给出有依据的答案，重做 goal-check。",
+                        "VISION_GOAL_CONFLICT" => "重新对照不同区域，检查是否混淆指代、位置和对应关系。证据仍矛盾时如实报告 conflict。",
+                        "VISION_GOAL_UNCERTAIN" => "逐区复核与原请求相关的模糊位置，仍无法确认时保留 uncertain。",
                         "VISION_STRUCTURE" => {
                             "对照原图复核各行、列和序号，保留原始缺项并明确标注，禁止补造。"
                         }
@@ -268,14 +282,23 @@ impl Recovery {
                     };
                     let prompt = &mut body["messages"][0]["content"][0]["text"];
                     *prompt = json!(format!(
-                        "{}\n{}",
+                        "{}\n{}{}",
                         prompt.as_str().unwrap_or_default(),
-                        guidance
+                        guidance,
+                        self.coverage.feedback()
                     ));
                     self.configure(body, true)?;
                     return Ok(None);
                 }
-                if !matches!(error.code, "VISION_LENGTH" | "VISION_STRUCTURE") || self.allowed < 4 {
+                if !matches!(
+                    error.code,
+                    "VISION_LENGTH"
+                        | "VISION_STRUCTURE"
+                        | "VISION_GOAL_MISSING"
+                        | "VISION_GOAL_UNCERTAIN"
+                        | "VISION_GOAL_CONFLICT"
+                ) || self.allowed < 4
+                {
                     return Err(self.failure(error));
                 }
                 let url = &mut body["messages"][0]["content"][1]["image_url"]["url"];
@@ -290,7 +313,7 @@ impl Recovery {
                 self.second = crops.pop();
                 *url = json!(crops.pop());
                 let prompt = &mut body["messages"][0]["content"][0]["text"];
-                *prompt=json!(format!("{}\n这是相邻重叠分区。仅按原顺序逐行提供与任务有关的可见原始资料，保留重叠区完整行，忽略切断的残行。表格使用原列名和 Markdown 格式。不要额外说明或猜测。",prompt.as_str().unwrap_or_default()));
+                *prompt=json!(format!("{}\n这是相邻重叠分区。按原顺序逐行提供任务所需的可见资料，保留重叠区完整行，忽略切断的残行。表格使用原列名和 Markdown 格式，不填写整图合计。仍附 goal-check，其他区域的要求标 outside，不猜测。{}",prompt.as_str().unwrap_or_default(),self.coverage.feedback()));
                 return Ok(None);
             }
         };
@@ -305,12 +328,15 @@ impl Recovery {
                 .map_err(|e| self.failure(problem("VISION_MERGE", e, false)))?;
             integrity::verify(&merged, self.totals.as_ref())
                 .map_err(|e| self.failure(problem("VISION_MERGE", e, false)))?;
+            self.coverage
+                .merge(&merged)
+                .map_err(|err| self.failure(err))?;
             result["text"] = json!(merged);
         }
         if self.history.len() > 1 {
             result["usage"] = self.usage.clone();
         }
-        result["vision_checks"] = json!({"attempts":self.history,"regions":self.parts.len(),"structure_checked":true,"source_totals_checked":self.totals.is_some()});
+        result["vision_checks"] = json!({"coverage":self.coverage.summary(),"attempts":self.history,"regions":self.parts.len(),"structure_checked":true,"source_totals_checked":self.totals.is_some()});
         Ok(Some(result))
     }
 }
@@ -373,7 +399,7 @@ mod tests {
     async fn respects_authorized_attempts_and_limits() {
         for (attempts, reason) in [(1, "length"), (4, "content_filter"), (4, "aborted")] {
             let p = profile(attempts);
-            let mut flow = Recovery::new(&p, "custom").unwrap();
+            let mut flow = Recovery::new(&p, "custom", "提取可见内容").unwrap();
             let mut body = request(&p, "data:image/png;base64,x");
             assert!(flow
                 .observe(&p, &reply(reason, "partial"), &mut body)
@@ -382,7 +408,7 @@ mod tests {
         }
         let mut p = profile(2);
         p.parameters["max_tokens"] = json!(6000);
-        let mut flow = Recovery::new(&p, "custom").unwrap();
+        let mut flow = Recovery::new(&p, "custom", "提取可见内容").unwrap();
         let mut body = request(&p, "data:image/png;base64,x");
         assert_eq!(body["max_tokens"], 4096);
         assert!(flow
@@ -399,10 +425,46 @@ mod tests {
         assert_eq!(final_result["usage"]["total_tokens"], 62);
     }
     #[tokio::test]
+    async fn partial_semantic_retry_cannot_drop_a_previously_missing_target() {
+        let p = profile(2);
+        let partial = reply(
+            "stop",
+            r#"错误片段
+<!--goal-check {"items":[{"target":"可见内容","state":"missing"}]}-->"#,
+        );
+        for success in [false, true] {
+            let mut flow = Recovery::new(&p, "custom", "提取可见内容").unwrap();
+            let mut body = request(&p, "https://example.invalid/a");
+            assert!(flow
+                .observe(&p, &partial, &mut body)
+                .await
+                .unwrap()
+                .is_none());
+            assert!(!body.to_string().contains("错误片段"));
+            let second = if success {
+                r#"已读内容
+<!--goal-check {"items":[{"target":"可见内容","state":"covered","evidence":"已读内容"}]}-->"#
+            } else {
+                "普通回复"
+            };
+            let result = flow.observe(&p, &reply("stop", second), &mut body).await;
+            if success {
+                let result = result.unwrap().unwrap();
+                assert_eq!(result["text"], "已读内容");
+                assert_eq!(result["vision_checks"]["coverage"]["grounded_targets"], 1);
+            } else {
+                assert_eq!(
+                    result.unwrap_err().diagnostic_code(),
+                    Some("VISION_GOAL_MISSING")
+                );
+            }
+        }
+    }
+    #[tokio::test]
     async fn reasoning_is_controlled_by_protocol_and_never_used_as_body() {
         let mut p = profile(2);
         p.parameters["vision_thinking"] = json!("thinking");
-        let mut flow = Recovery::new(&p, "deepseek").unwrap();
+        let mut flow = Recovery::new(&p, "deepseek", "提取可见内容").unwrap();
         let mut body = request(&p, "https://example.invalid/a");
         flow.configure(&mut body, false).unwrap();
         assert_eq!(body["thinking"]["type"], "enabled");
@@ -426,7 +488,7 @@ mod tests {
         );
         for agree in [false, true] {
             let mut body = request(&p, &url);
-            let mut flow = Recovery::new(&p, "custom").unwrap();
+            let mut flow = Recovery::new(&p, "custom", "提取可见内容").unwrap();
             for _ in 0..2 {
                 assert!(flow
                     .observe(&p, &reply("length", "partial"), &mut body)

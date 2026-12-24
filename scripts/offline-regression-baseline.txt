@@ -305,3 +305,14 @@ modules::settings::application::basic_services::integrity::tests::stated_totals_
 agent::engine::public_answer::tests::current_results_require_matching_subject_and_source
 api::chat::tool_scope_tests::automatic_catalog_followup_exposes_search_without_writes
 interaction::chat_understanding::tests::current_catalog_questions_inherit_only_the_public_topic
+agent::engine::inquiry::tests::cross_check_replaces_a_single_source_with_independent_evidence
+agent::engine::inquiry::tests::stale_or_unknown_links_never_support_the_final_answer
+agent::engine::loop_policy_tests::evidence::unverified_draft_is_withheld_until_a_second_lookup
+agent::engine::source_review::tests::citations_must_match_complete_observed_urls
+agent::engine::source_review::tests::disagreement_requires_a_new_check_even_with_two_publishers
+agent::engine::source_review::tests::mirrors_and_repeated_urls_do_not_add_independent_evidence
+api::chat::tool_scope_tests::evidence_choice_survives_restore_without_a_catalog_or_freshness_word
+modules::settings::application::basic_services::vision::goal::tests::claims_need_request_and_answer_anchors
+modules::settings::application::basic_services::vision::goal::tests::region_coverage_is_checked_against_merged_answer
+modules::settings::application::basic_services::vision::tests::partial_semantic_retry_cannot_drop_a_previously_missing_target
+agent::engine::source_review::tests::claim_anchors_cannot_be_swapped_between_publishers

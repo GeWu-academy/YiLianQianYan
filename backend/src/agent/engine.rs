@@ -11,8 +11,10 @@ use tokio_util::sync::CancellationToken;
 mod capabilities;
 mod delivery;
 pub(crate) use delivery::inherited_report_order;
+mod inquiry;
 mod learning;
 mod public_answer;
+mod source_review;
 mod turn_evidence;
 use super::completion_guard::{evaluate_turn_completion, CompletionCheck};
 use super::state::AgentState;
@@ -807,7 +809,7 @@ async fn dispatch_tool_call(
                 ),
             );
             loop_guard.observe(&tool_call.function.name, args, failure)?;
-            if interpreted.is_verified() && state.public_lookup.is_some() {
+            if interpreted.is_verified() {
                 if tool_call.function.name == "ai_search" {
                     if let Some(results) = tool_result
                         .structured
@@ -1122,6 +1124,7 @@ async fn run_react_loop_inner(
         return Err("本次识图未成功，无法用未核验的图片内容继续执行。".into());
     }
     let mut tools_openai = tool_registry.to_openai_tools();
+    let mut inquiry = inquiry::Inquiry::new(tool_registry.turn_intent, &tools_openai);
     let steering = CURRENT_STEERING
         .try_with(std::sync::Arc::clone)
         .ok()
@@ -1403,6 +1406,7 @@ async fn run_react_loop_inner(
                     index_allowed = index;
                 }
                 ToolDispatchOutcome::SearchResults(results) => {
+                    inquiry.search(&args, &results);
                     if let Some(plan) = &state.public_lookup {
                         if let crate::interaction::chat_understanding::public_lookup::Lookup::Current{subject,..}=plan{
                             let links=public_answer::current_sources(subject,&results);
@@ -1441,6 +1445,7 @@ async fn run_react_loop_inner(
                     }
                 }
                 ToolDispatchOutcome::PublicPage(page) => {
+                    inquiry.page(&args, &page);
                     if let Some(plan) = &state.public_lookup {
                         let link = args["url"].as_str().unwrap_or_default();
                         if let Some(found) = &mut evidence {
@@ -2030,7 +2035,17 @@ async fn run_react_loop_inner(
         }
         state.compaction_checkpoint = compacted_context.clone();
         let pending_action = turn_evidence::pending(state, tool_registry, tools);
-        let stream_response_tokens = contract.is_none()
+        // Synthetic continuation requests carry no tools. Keep the unfinished
+        // assistant reply immediately beside its continuation marker.
+        if let Some(instruction) = inquiry.instruction().filter(|_| !continuing_reply) {
+            let pos = model_messages
+                .iter()
+                .rposition(|m| m.role == "user")
+                .unwrap_or(0);
+            model_messages.insert(pos, ChatMessage::system(instruction));
+        }
+        let stream_response_tokens = !inquiry.started()
+            && contract.is_none()
             && pending_action.is_none()
             && missing_group.is_none()
             && !dynamic.pending()
@@ -2198,6 +2213,20 @@ async fn run_react_loop_inner(
             return Err("本次输出额度未能容纳完整互动页，未保存不完整的代码。可改用自动思考，或把内容拆成几个实验。".into());
         }
         if !accumulator.has_tool_calls() {
+            if inquiry.started() && !continuing_reply {
+                let decision = inquiry.check(&accumulator.content, iteration < round_limit);
+                accumulator.content = inquiry::Inquiry::split(&accumulator.content).0.to_owned();
+                match decision {
+                    inquiry::Decision::Retry => continue,
+                    inquiry::Decision::Stop(reason) => {
+                        return Ok(finish_reply(state, conversation_id, tx, reason, None).await)
+                    }
+                    inquiry::Decision::Limited => accumulator
+                        .content
+                        .push_str("\n\n核对范围有限，未能逐项确认独立来源的一致性。"),
+                    inquiry::Decision::Ready => {}
+                }
+            }
             if dynamic.pending()
                 && !steering
                     .as_ref()
@@ -2666,6 +2695,15 @@ async fn run_react_loop_inner(
                         continue 'agent_loop;
                     }
 
+                    if let Some(reason) = inquiry.before(&tc.function.name, &args) {
+                        state.add_tool_result(
+                            tc.id.clone(),
+                            tc.function.name.clone(),
+                            serde_json::json!({"status":"not_executed","reason":reason})
+                                .to_string(),
+                        );
+                        continue;
+                    }
                     let dispatch = dispatch_tool_call(
                         state,
                         &mut loop_guard,
@@ -2737,10 +2775,12 @@ async fn run_react_loop_inner(
                                             .is_ok_and(|v| v["verified"] == true)
                                 });
                         }
+                        ToolDispatchOutcome::SearchResults(results) => {
+                            inquiry.search(&args, &results)
+                        }
+                        ToolDispatchOutcome::PublicPage(page) => inquiry.page(&args, &page),
                         ToolDispatchOutcome::Continue
                         | ToolDispatchOutcome::SearchUnavailable { .. }
-                        | ToolDispatchOutcome::PublicPage(_)
-                        | ToolDispatchOutcome::SearchResults(_)
                         | ToolDispatchOutcome::MemoryConfirmed { .. } => {}
                         ToolDispatchOutcome::Replan => {
                             for later in tool_calls.iter().skip(i + 1) {

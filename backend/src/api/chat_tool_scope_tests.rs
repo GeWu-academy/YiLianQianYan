@@ -34,6 +34,45 @@ fn offered(runtime: &runtime::ChatRuntime) -> BTreeSet<String> {
 }
 
 #[tokio::test]
+async fn evidence_choice_survives_restore_without_a_catalog_or_freshness_word() {
+    let server = Arc::new(AppServer::new(std::path::Path::new(":memory:"), ".").unwrap());
+    let id = server.db.create_conversation("公开依据").unwrap().id;
+    let mode = WorkspaceMode::Auto;
+    let text = "Does the exemption extend to a dependent?";
+    let prior = "We were discussing the Indigo convention.";
+    let mut route = understand(text, Some(prior), false, false, mode);
+    assert!(route.tool_set().is_none());
+    understanding::enable_fact_check(&mut route, text, Some(prior));
+    let role = route.role(mode).agent_id();
+    let mut rt =
+        runtime::prepare_for_turn(&server, Some(&id), None, None, Some(&role), Some(&route))
+            .await
+            .unwrap();
+    understanding::apply(&mut rt, &route, text, Some(prior), &[]);
+    let names = offered(&rt);
+    assert!(
+        names.contains("ai_search") && names.contains("web_fetch"),
+        "{names:?} {route:?}"
+    );
+    assert!(!names.contains("write_file") && !names.contains("save_memory"));
+    let entry = understanding::route_entry(&rt.context_manifest).unwrap();
+    let mut restored =
+        runtime::prepare_for_turn(&server, Some(&id), None, None, Some(&role), Some(&route))
+            .await
+            .unwrap();
+    understanding::restore(&mut restored, entry).unwrap();
+    assert_eq!(names, offered(&restored));
+    for (current, history) in [
+        (text, "不要联网，只看提供的内容"),
+        ("只根据附件回答", prior),
+    ] {
+        let mut route = understand(current, Some(history), false, false, mode);
+        understanding::enable_fact_check(&mut route, current, Some(history));
+        assert!(!route.reasons.contains(&"evidence_choice"));
+    }
+}
+
+#[tokio::test]
 async fn automatic_catalog_followup_exposes_search_without_writes() {
     let server = Arc::new(AppServer::new(std::path::Path::new(":memory:"), ".").unwrap());
     let id = server.db.create_conversation("检索回归").unwrap().id;

@@ -84,7 +84,14 @@ async fn model(
         serde_json::from_value(body["messages"].clone()).unwrap();
     super::super::state::tool_protocol::validate(&messages).unwrap();
     let index = model.requests.fetch_add(1, Ordering::SeqCst);
-    let (delta, finish) = if let Some(round) = model.rounds.get(index) {
+    let (delta, finish) = if let Some(answer) = model
+        .rounds
+        .get(index)
+        .and_then(|r| r.first())
+        .and_then(|a| a.get("fixture_answer"))
+    {
+        (json!({"content":answer}), "stop")
+    } else if let Some(round) = model.rounds.get(index) {
         let calls: Vec<Value> = round
             .iter()
             .enumerate()
@@ -179,7 +186,10 @@ async fn run_in_conversation(
     let count = Arc::new(AtomicUsize::new(0));
     let mut registry = ToolRegistry::new();
     let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-    if ask_only {
+    if conversation == "evidence-fixture" {
+        registry.turn_intent = Some("evidence_choice");
+        registry.register(Arc::new(evidence::Search(Arc::clone(&count))));
+    } else if ask_only {
         registry.register(Arc::new(super::super::user_input::AskUserTool));
     } else {
         if state.input == "下载一张图" {
@@ -257,3 +267,5 @@ async fn run_in_conversation(
 
 #[path = "loop_policy_tests/dispatch.rs"]
 mod dispatch;
+#[path = "loop_policy_tests/evidence.rs"]
+mod evidence;

@@ -111,7 +111,10 @@ pub(super) fn apply_scope(
                 name,
                 "software_wechat_send" | "ask_user" | "software_sessions"
             ),
-            Scope::Conversation => name == "ask_user",
+            Scope::Conversation => {
+                name == "ask_user"
+                    || (version == Some("evidence/v1") && matches!(name, "ai_search" | "web_fetch"))
+            }
             Scope::Read => chat_understanding::allows_read_tool(name),
             Scope::WechatDraft => {
                 matches!(name, "software_wechat_draft" | "ask_user")
@@ -136,6 +139,8 @@ pub(super) fn apply_scope(
             }
             _ => "cooperate",
         })
+    } else if version == Some("evidence/v1") {
+        Some("evidence_choice")
     } else if scope == Scope::SoftwareControl {
         Some("software_control")
     } else if version == Some("agenda-answer/v1") {
@@ -182,4 +187,46 @@ pub(super) fn apply_scope(
                 .push_str("查找指定控件时可用 software_observe 的 query 按名称或自动化标识搜索。");
         }
     }
+}
+
+// This flag offers a decision to the answering model. It does not classify a
+// topic, prescribe a search query or start a network request.
+pub(in super::super) fn enable_fact_check(
+    route: &mut Understanding,
+    text: &str,
+    previous: Option<&str>,
+) {
+    let private = |s: &str| {
+        crate::safety::contains_sensitive_content(s)
+            || chat_understanding::public_lookup::offline(s)
+    };
+    if route.tool_set().is_none() && (private(text) || previous.is_some_and(private)) {
+        if !route.reasons.contains(&"offline") {
+            route.reasons.push("offline");
+        }
+        return;
+    }
+    if !matches!(route.scope, Scope::Conversation | Scope::Read)
+        || route.memory_change
+        || route.composition.is_some()
+        || route.tool_set().is_some()
+        || !route.constraints.is_empty()
+        || route.reasons.iter().any(|r| {
+            matches!(
+                *r,
+                "offline"
+                    | "provided_attachment"
+                    | "question_first"
+                    | "annotation_question"
+                    | "page_question"
+                    | "skill_requested"
+                    | "skill_only"
+                    | "skill_trigger_change"
+                    | "resolved_history_value"
+            )
+        })
+    {
+        return;
+    }
+    route.reasons.push("evidence_choice");
 }

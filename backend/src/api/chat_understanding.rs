@@ -315,6 +315,8 @@ fn direct_answer(
         .any(|term| text.contains(term))
 }
 
+pub(super) use scope::enable_fact_check;
+
 pub(super) fn apply(
     runtime: &mut ChatRuntime,
     understanding: &Understanding,
@@ -343,6 +345,8 @@ pub(super) fn apply(
         v
     } else if direct || understanding.reasons.contains(&"page_question") {
         DIRECT_REPLY
+    } else if understanding.reasons.contains(&"evidence_choice") {
+        "evidence/v1"
     } else if understanding.reasons.contains(&"resolved_history_value")
         && understanding
             .tool_set()

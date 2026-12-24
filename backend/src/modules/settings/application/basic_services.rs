@@ -107,17 +107,21 @@ async fn invoke_profile_inner(
         ));
     }
     let base = account.base_url.trim_end_matches('/');
+    let mut policy = if p.service_kind == "vision" {
+        Some(vision::Recovery::new(
+            p,
+            &account.provider_id,
+            &request.prompt,
+        )?)
+    } else {
+        None
+    };
     let (url, body) = service_request(p, base, request)?;
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .redirect(crate::integrations::llm::client::model_redirect_policy())
         .build()
         .map_err(|_| "请求客户端不可用")?;
-    let mut policy = if p.service_kind == "vision" {
-        Some(vision::Recovery::new(p, &account.provider_id)?)
-    } else {
-        None
-    };
     let mut body = body;
     if let Some(policy) = &policy {
         policy.configure(&mut body, false)?;
@@ -175,7 +179,7 @@ pub fn service_request(
 ) -> Result<(String, Value), String> {
     if p.service_kind == "vision" {
         let image = request.image_url.ok_or("识图需要上传图像或提供图像 URL")?;
-        let prompt=format!("{}\n核对要求：按任务需要核对图中字段和覆盖范围，不猜测。仅在完整转录单张表且原图明确标出数据行数或列合计时，用 Markdown 表格逐行列出数据（合计另置于表外），末行附 <!--source-check {{\"rows\":数据行数,\"sums\":{{\"列名\":\"十进制合计\"}}}}-->，用有效 JSON，省略原图没有的项。不要自行推算校验值。",request.prompt);
+        let prompt=format!("{}\n核对要求：按任务需要核对图中字段和覆盖范围，不猜测。仅在完整转录单张表且原图明确标出数据行数或列合计时，用 Markdown 表格逐行列出数据（合计另置于表外），正文后附 <!--source-check {{\"rows\":数据行数,\"sums\":{{\"列名\":\"十进制合计\"}}}}-->，用有效 JSON，省略原图没有的项。不要自行推算校验值。\n{}",request.prompt, vision::GOAL_CHECK);
         return Ok((
             format!("{base}/chat/completions"),
             json!({"model":p.model,"messages":[{"role":"user","content":[{"type":"text","text":prompt},{"type":"image_url","image_url":{"url":image}}]}],"max_tokens":vision::budget(p,&image)}),

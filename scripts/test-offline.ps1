@@ -151,12 +151,12 @@ function Invoke-OfflineSuite([string]$Name) {
     $expected = switch ($Name) {
         'architecture_boundaries' { 'domain_layers_do_not_import_transport'; 'v1_does_not_reach_into_v2'; 'no_new_files_above_the_line_budget'; 'no_removed_facade_paths'; 'cross_module_globs_are_allowlisted' }
         'yilian_backend' {
-            if (@($requiredNames | Sort-Object -Unique).Count -lt 307) { throw 'Incomplete offline regression baseline.' }
+            if (@($requiredNames | Sort-Object -Unique).Count -lt 318) { throw 'Incomplete offline regression baseline.' }
             $requiredNames
         }
         'chat_composition_offline' { 'image_then_memory_offline'; 'failed_vision_cannot_create_a_memory' }
         'chat_dynamic_offline' { 'late_read_and_new_delivery_can_be_planned_without_replaying_the_first_read' }
-        'chat_vision_offline' { 'truncated_vision_retries_before_memory'; 'repeated_truncation_cannot_reach_memory' }
+        'chat_vision_offline' { 'truncated_vision_retries_before_memory'; 'repeated_truncation_cannot_reach_memory'; 'normal_stop_with_a_missing_goal_requires_reinspection' }
     }
     foreach ($required in $expected) {
         if ($suite.selected -cnotcontains $required) {

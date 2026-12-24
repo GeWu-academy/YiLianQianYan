@@ -1469,6 +1469,24 @@ pub async fn chat_handler(
                 id: reference.goal_id.clone(),
             });
         }
+        if composable
+            && mode == crate::db::conversation_modes::WorkspaceMode::Auto
+            && !invite
+            && !note_question
+            && !composite
+            && initial_tool.is_none()
+            && lesson.is_none()
+            && runtime.execution_scope.is_none()
+            && req.resource_ids.is_empty()
+            && context_goal.is_none()
+            && req.options.agent_id.is_none()
+        {
+            understanding::enable_fact_check(
+                route,
+                effective_input,
+                previous_user.as_ref().map(|(_, s)| s.as_str()),
+            );
+        }
         understanding::apply(
             &mut runtime,
             route,
