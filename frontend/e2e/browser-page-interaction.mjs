@@ -90,7 +90,9 @@ try {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {unregisterListener: (event,id) => {assertRegistered(event,id);window.fixtureListenerRemovals.push({event,id});delete window.fixtureListeners[id];}};
     function assertRegistered(event,id) {if(window.fixtureListeners[id]?.event!==event)throw new Error(`Unregistered listener ${event}:${id}`);}
     window.fixtureTabs = [{ session_id: "old-session", tab_id: "old-tab", navigation_id: 1, url: "http://localhost:3000/old", title: "Existing page", mode: new URLSearchParams(location.search).has("detached") ? "detached" : "embedded", can_go_back: false, can_go_forward: false }];
-    window.__TAURI_INTERNALS__ = { transformCallback: callback => {const id=Object.keys(window.fixtureCallbacks).length+1;window.fixtureCallbacks[id]=callback;return id;}, invoke: async (command, args) => {
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+      transformCallback: callback => {const id=Object.keys(window.fixtureCallbacks).length+1;window.fixtureCallbacks[id]=callback;return id;}, invoke: async (command, args) => {
       if (command === "plugin:event|listen") {window.fixtureListenerRegistrations.push(args);window.fixturePendingListeners++;if(listenerGate)await listenerGate;else if(window.fixtureListenerDelay)await new Promise(resolve=>setTimeout(resolve,window.fixtureListenerDelay));window.fixtureListeners[args.handler]=args;window.fixturePendingListeners--;return args.handler;}
       if (command === "plugin:event|unlisten") return;
       if (command === "native_browser_ui_state") return structuredClone(window.fixtureUi);

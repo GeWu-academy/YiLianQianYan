@@ -7,7 +7,7 @@ export async function runDesktopShellBrowser({ page, frontendPort, backendPort, 
   const bar = page.getByRole("navigation", { name: "桌面任务栏" });
   const apps = bar.getByRole("button", { name: "应用", exact: true });
   const desktop = bar.getByRole("button", { name: "显示管理台" });
-  const windowList = bar.getByRole("button", { name: "窗口列表" });
+  const windowList = bar.getByRole("button", { name: "更多", exact:true });
   const launcher = page.getByRole("dialog", { name: "应用启动器" });
   const search = launcher.getByRole("searchbox", { name: "搜索应用" });
   const shot = name => page.screenshot({ path: join(evidenceDir, name + ".png"), animations: "disabled" });
@@ -25,6 +25,13 @@ export async function runDesktopShellBrowser({ page, frontendPort, backendPort, 
   assert.equal(await page.locator("vite-error-overlay").count(), 0);
   assert.ok(await page.title());
   await apps.waitFor();
+  const barSize = () => bar.evaluate(node=>({
+    height:node.getBoundingClientRect().height,
+    controls:node.querySelectorAll(":scope > button").length,
+    overflow:node.scrollWidth-node.clientWidth,
+  }));
+  const initialBar = await barSize();
+  assert.ok(initialBar.height<=44 && initialBar.controls<=8 && initialBar.overflow<=1,JSON.stringify(initialBar));
   await shot("desktop-1440");
   check("干净资料从根路径进入桌面管理台，无需跳过向导");
   await keyboardFocus(apps);
@@ -65,11 +72,27 @@ export async function runDesktopShellBrowser({ page, frontendPort, backendPort, 
   await page.keyboard.press("Escape");
   await manager.waitFor({state:"hidden"});
   check("Alt+3 与 Ctrl+, 打开对应页面；窗口列表可切换、关闭当前工作并返回管理台");
-  await bar.getByRole("button", {name:"切换到用户手册"}).click();
+  await windowList.click();
+  await manager.getByRole("button", {name:"用户手册",exact:true}).click();
   await page.getByRole("heading", {name:"打开与切换工作窗口", level:2}).waitFor();
   check("浏览器任务栏恢复手册最后阅读的章节");
   await desktop.click();
   await home.waitFor();
+  assert.deepEqual(await barSize(),initialBar);
+  await windowList.click();
+  await manager.getByRole("button",{name:"台前调度",exact:true}).click();
+  const stage = page.getByRole("complementary",{name:"台前调度窗口"});
+  await stage.waitFor();
+  await page.keyboard.press("Escape");
+  await stage.waitFor({state:"hidden"});
+  assert.ok(await focusOn(windowList));
+  await windowList.click();
+  await manager.getByRole("button",{name:"状态栏移到底部"}).click();
+  assert.equal(await bar.getAttribute("data-placement"),"bottom");
+  await windowList.click();
+  await manager.getByRole("button",{name:"状态栏置顶"}).click();
+  assert.equal(await bar.getAttribute("data-placement"),"top");
+  check("打开窗口后保持精简高度，更多面板可打开台前调度、恢复焦点和切换栏位置");
   const routes = [
     ["Alt+1", "/chat", page.getByRole("textbox", {name:"聊天输入", exact:true})],
     ["Alt+2", "/connectors", page.getByRole("button", {name:"新建画布", exact:true})],
@@ -95,6 +118,15 @@ export async function runDesktopShellBrowser({ page, frontendPort, backendPort, 
   check("Alt+1、Alt+2、Alt+4 和 Ctrl+K 搜索可打开对话、画布、能力、记忆");
   for (const width of [800, 390]) {
     await page.setViewportSize({width, height: width === 800 ? 600 : 844});
+    const size = await barSize();
+    assert.ok(size.height<=44 && size.overflow<=1, JSON.stringify(size));
+    await windowList.click();
+    await manager.waitFor();
+    const bounds = await manager.boundingBox();
+    assert.ok(bounds.x>=0 && bounds.x+bounds.width<=width+1);
+    await shot("window-list-"+width);
+    await page.keyboard.press("Escape");
+    await manager.waitFor({state:"hidden"});
     await apps.click();
     await launcher.waitFor();
     const rect = await launcher.boundingBox();
@@ -115,6 +147,43 @@ export async function runDesktopShellBrowser({ page, frontendPort, backendPort, 
   await desktop.click();
   await home.waitFor();
   await page.setViewportSize({width:1366,height:768});
+  const paletteButton = bar.getByRole("button",{name:"搜索应用和命令"});
+  await paletteButton.click();
+  await commandSearch.fill("定时任务");
+  await commands.getByRole("option",{name:/定时任务/}).first().waitFor();
+  await commandSearch.press("Escape");
+  await commands.waitFor({state:"hidden"});
+  await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="搜索应用和命令");
+  check("点击打开命令中心，搜索应用后 Esc 还原焦点");
+
+  const lake = page.getByRole("group",{name:"桌面风景"});
+  await lake.getByRole("button",{name:"星夜"}).click();
+  const favorites = page.getByRole("region",{name:"常用",exact:true});
+  const links = favorites.getByRole("link");
+  const order = await links.allTextContents();
+  await links.first().dragTo(links.nth(2));
+  await page.reload({waitUntil:"domcontentloaded"});
+  await home.waitFor();
+  assert.equal(await lake.getByRole("button",{name:"星夜"}).getAttribute("aria-pressed"), "true");
+  assert.deepEqual(await links.allTextContents(),[order[1],order[2],order[0],...order.slice(3)]);
+  await links.nth(2).press("Alt+ArrowLeft");
+  assert.equal(await links.nth(1).textContent(),order[0]);
+  check("切换风景、跨位置拖动常用应用后刷新，键盘继续排序");
+
+  const boat = page.getByRole("button",{name:/纸船/});
+  const x = (await boat.boundingBox()).x;
+  await boat.press("ArrowLeft");
+  assert.ok((await boat.boundingBox()).x < x);
+  const message = page.getByRole("textbox",{name:"对话草稿"});
+  await message.fill("我的想法");
+  await boat.click();
+  const inspired = await message.inputValue();
+  assert.ok(inspired.startsWith("我的想法\n"));
+  await page.getByRole("button",{name:"换个灵感"}).click();
+  const changed = await message.inputValue();
+  assert.notEqual(inspired,changed);
+  assert.equal(changed.split("\n").length,2);
+  await shot("desktop-moon");
   const name = "桌面文件草稿.txt";
   const text = "桌面送到聊天的原文，等待确认。";
   const transfer = await page.evaluateHandle(({name, text}) => {
@@ -129,6 +198,15 @@ export async function runDesktopShellBrowser({ page, frontendPort, backendPort, 
   };
   page.on("request", onRequest);
   try {
+    await message.press("Enter");
+    const composer = page.getByRole("textbox", {name:"聊天输入",exact:true});
+    await page.waitForFunction(value=>document.querySelector('[aria-label="聊天输入"]')?.value === value,changed);
+    assert.equal(await composer.inputValue(),changed);
+    assert.deepEqual(sent,[]);
+    await desktop.click();
+    await home.waitFor();
+    check("纸船能移动和换灵感，保留已写文字，进入聊天只填草稿");
+    await message.fill("请用三句话概括这份文件。");
     const surface = page.getByRole("main", {name:"桌面管理台"});
     await surface.dispatchEvent("dragenter", {dataTransfer:transfer});
     await page.getByText("松开文件，带入对话", {exact:true}).waitFor();
@@ -141,6 +219,7 @@ export async function runDesktopShellBrowser({ page, frontendPort, backendPort, 
     await page.waitForURL(/\/chat\/[^/]+$/);
     const draft = page.getByRole("region", {name:"待发送附件"});
     await draft.getByRole("button", {name:"预览附件 " + name, exact:true}).waitFor();
+    assert.equal(await composer.inputValue(),"请用三句话概括这份文件。");
     await shot("desktop-file-draft");
     const api = "http://127.0.0.1:" + backendPort;
     const headers = {"X-Yilian-Control-Session":controlToken};

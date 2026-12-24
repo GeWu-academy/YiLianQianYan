@@ -191,7 +191,7 @@ def inspect(hwnd, points):
     }
 
 
-def shell(register_private_shell=False):
+def shell(register_private_shell=False, direct=False):
     callback_type = ctypes.WINFUNCTYPE(wt.LPARAM, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
     default_proc = bind(user, "DefWindowProcW", wt.LPARAM, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 
@@ -242,7 +242,7 @@ def shell(register_private_shell=False):
         return hwnd
 
     progman = window("Progman", WS_POPUP | WS_VISIBLE, virtual_area)
-    worker = window("WorkerW", WS_POPUP | WS_VISIBLE, virtual_area)
+    worker = progman if direct else window("WorkerW", WS_POPUP | WS_VISIBLE, virtual_area)
     icons = window("SHELLDLL_DefView", WS_CHILD | WS_VISIBLE, (0, 0, *virtual_area[2:]), worker)
     controls = ctypes.WinDLL("comctl32")
     controls.InitCommonControls()
@@ -341,6 +341,48 @@ def activation_events():
     dispatch=bind(user,"DispatchMessageW",wt.LPARAM,ctypes.POINTER(wt.MSG))
     while get_message(ctypes.byref(message),None,0,0)>0:
         dispatch(ctypes.byref(message))
+
+
+def stage_fullscreen(pid):
+    rail = owned_window(pid, find_window(None, "台前调度"))
+    assert window_desktop(rail)["desktop"] == name.value and rail != owned_window(pid)
+    screen = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
+    info = bind(user, "GetMonitorInfoW", wt.BOOL, wt.HMONITOR, ctypes.POINTER(MonitorInfo))
+    assert info(get_monitor(rail, 2), ctypes.byref(screen))
+    x, y, right, bottom = rect_values(screen.monitor)
+    make = bind(user, "CreateWindowExW", wt.HWND, wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID)
+    resize = bind(user, "SetWindowPos", wt.BOOL, wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT)
+    front = bind(user, "SetForegroundWindow", wt.BOOL, wt.HWND)
+    peek = bind(user, "PeekMessageW", wt.BOOL, ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT)
+    dispatch = bind(user, "DispatchMessageW", wt.LPARAM, ctypes.POINTER(wt.MSG))
+    destroy = bind(user, "DestroyWindow", wt.BOOL, wt.HWND)
+    results = []
+    for cls in ("STATIC", "BUTTON"):
+        app = make(0, cls, "Private fullscreen probe", WS_POPUP, x, y, 460, 300, None, None, None, None)
+        assert app and window_desktop(app)["desktop"] == name.value
+        try:
+            for full in (False, True, False):
+                width, height = (right-x, bottom-y) if full else (460, 300)
+                assert resize(app, -1, x, y, width, height, 0x40)
+                front(app)
+                msg = wt.MSG()
+                start = time.monotonic()
+                delay = None
+                while time.monotonic() - start < 0.85:
+                    while peek(ctypes.byref(msg), None, 0, 0, 1):
+                        dispatch(ctypes.byref(msg))
+                    if bool(is_visible(rail)) != full and delay is None:
+                        delay = round(1000 * (time.monotonic()-start))
+                    time.sleep(0.012)
+                area = wt.RECT()
+                get_rect(rail, ctypes.byref(area))
+                results.append(dict(kind=cls, fullscreen=full, visible=bool(is_visible(rail)),
+                                    foreground=app == get_foreground(), stageFocused=rail == get_foreground(),
+                                    panelWidth=area.right-area.left, transitionMs=delay))
+        finally:
+            destroy(app)
+    print(json.dumps(results))
 
 
 def app_switches(board):
@@ -455,8 +497,8 @@ if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "fullscreen"
     if mode == "shell":
         shell()
-    elif mode == "registered-shell":
-        shell(register_private_shell=True)
+    elif mode in ("registered-shell", "registered-progman"):
+        shell(register_private_shell=True, direct=mode == "registered-progman")
     elif mode == "activation-events":
         activation_events()
     elif mode == "fullscreen":
@@ -478,6 +520,19 @@ if __name__ == "__main__":
         print(json.dumps({"visible": bool(target and is_visible(target)), "foreground":bool(target and get_foreground() == target),
                           "aboveShell":bool(target and shell and order.index(target)<order.index(shell)) ,
                           "minimized":bool(target and bind(user,"IsIconic",wt.BOOL,wt.HWND)(target))}))
+    elif mode == "check-board":
+        pid, old = int(sys.argv[2]), int(sys.argv[3])
+        valid = bind(user, "IsWindow", wt.BOOL, wt.HWND)
+        old_valid = bool(valid(old) and window_desktop(old)["pid"] == pid)
+        try:
+            board = owned_window(pid)
+        except SystemExit:
+            board = None
+        print(json.dumps({"board":board,"oldValid":old_valid,
+            "parent":get_parent(board or (old if old_valid else None),1),
+            "visible":bool(board and is_visible(board))}))
+    elif mode == "stage-fullscreen":
+        stage_fullscreen(int(sys.argv[2]))
     elif mode == "app-switches":
         app_switches(owned_window(int(sys.argv[2]), int(sys.argv[3])))
     elif mode == "work-window":
@@ -500,7 +555,7 @@ if __name__ == "__main__":
         known_hwnd = int(sys.argv[4]) if len(sys.argv) > 4 else None
         hwnd = owned_window(int(sys.argv[2]), known_hwnd)
         print(json.dumps(inspect(hwnd, json.loads(sys.argv[3]))))
-    elif mode in ("fixture-icon-pixels", "fixture-show-desktop"):
+    elif mode in ("fixture-icon-pixels", "fixture-show-desktop", "fixture-icon-region", "fixture-orphan-icons"):
         worker = int(sys.argv[2])
         send = bind(user, "SendMessageW", wt.LPARAM, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
         get = bind(user, "GetPropW", wt.HANDLE, wt.HWND, wt.LPCWSTR)
@@ -510,6 +565,31 @@ if __name__ == "__main__":
         if (not icon_list or not window_desktop(worker)["desktop"].startswith("YiLianWorkbenchQA-")
                 or get(worker, "YiLianQaIconList") != icon_list):
             raise SystemExit("Private Shell fixture does not own this ListView")
+        if mode == "fixture-orphan-icons":
+            # This short-lived test process owns the marker and exits without a watcher.
+            owner = bind(kernel, "GetCurrentProcessId", wt.DWORD)()
+            marker = bind(user, "SetPropW", wt.BOOL, wt.HWND, wt.LPCWSTR, wt.HANDLE)
+            clip = bind(user, "SetWindowRgn", ctypes.c_int, wt.HWND, wt.HANDLE, wt.BOOL)
+            if not marker(icon_list, "YiLianQianYan.DesktopIconRegion", (owner << 16) | 1):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not clip(icon_list, create_region(0, 0, 0, 0), True):
+                raise ctypes.WinError(ctypes.get_last_error())
+            print(json.dumps(dict(orphan=True)))
+            raise SystemExit(0)
+        if mode == "fixture-icon-region":
+            area = create_region(0, 0, 0, 0)
+            try:
+                region_type = get_region(icon_list, area)
+                screen_to_client = bind(user, "ScreenToClient", wt.BOOL, wt.HWND, ctypes.POINTER(wt.POINT))
+                pt = wt.POINT(int(sys.argv[3]), int(sys.argv[4]))
+                if not screen_to_client(icon_list, ctypes.byref(pt)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                print(json.dumps(dict(region=region_type, clipped=bool(region_type and not point_in_region(area, pt.x, pt.y)),
+                    owner=bool(get(icon_list,"YiLianQianYan.DesktopIconRegion")),
+                    count=send(icon_list,0x1004,0,0))))
+            finally:
+                delete_object(area)
+            raise SystemExit(0)
         if mode == "fixture-show-desktop":
             place = bind(user, "SetWindowPos", wt.BOOL, wt.HWND, wt.HWND, wt.INT, wt.INT, wt.INT, wt.INT, wt.UINT)
             if not place(worker,None,0,0,0,0,0x53):  # SHOW without activation on this private desktop

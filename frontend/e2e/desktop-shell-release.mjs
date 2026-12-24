@@ -148,7 +148,10 @@ try {
     const value = native();
     return value.windows.some(row => row.hwnd === spacesHandle && row.minimized) && value;
   });
-  const switchSpaces = named(dock, "button", "切换到空间");
+  const windowList = named(dock, "button", "更多");
+  const list = named(main, "dialog", "窗口管理");
+  const switchSpaces = list.getByRole("button", { name: /^空间(\s*已最小化)?$/ });
+  await windowList.click();
   await switchSpaces.click();
   report.native.restored = await until("taskbar restores the same spaces HWND", () => {
     const value = native();
@@ -157,15 +160,15 @@ try {
   assert.equal(await field.inputValue(), draft);
   checked("Two distinct native work windows coexist. Windows minimize and taskbar restore retain the original HWND and unsaved form.");
 
-  await named(dock, "button", "切换到设置").click();
+  await windowList.click();
+  await named(list, "button", "设置").click();
   report.native.taskbarActivatedSettings = await activated("settings active in its Win32 GUI thread", settingsHandle);
   assert.equal(await query.inputValue(), "夜间");
+  await windowList.click();
   await switchSpaces.click();
   report.native.taskbarActivatedSpaces = await activated("spaces active in its Win32 GUI thread", spacesHandle);
   assert.equal(await field.inputValue(), draft);
-  const windowList = named(dock, "button", "窗口列表");
   await windowList.click();
-  const list = named(main, "dialog", "窗口管理");
   await list.waitFor();
   await snap(main, "05-window-list.png");
   await named(list, "button", "最小化空间").click();

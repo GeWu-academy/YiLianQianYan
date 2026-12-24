@@ -69,13 +69,27 @@ try {
     });
   }
   const debug = await freePort();
-  const port = await freePort();
+  const scopedPreview=process.argv.includes("--chat-preview")&&process.argv.includes("--qa-api");
+  const port = await freePort(scopedPreview?19645:0);
   frontendProxy = await openWidgetProxy(port,report);
   const webviewArgs = frontendProxy.args;
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!(/KEY|TOKEN|SECRET|PASSWORD|^YILIAN_|^WEBVIEW2_|^VITE_/i.test(k))));
   Object.assign(env,{YILIAN_HOST:"127.0.0.1:"+port, YILIAN_WORKSPACE:join(profile,"workspace"),
     YILIAN_DATA_DIR:join(profile,"data"), APPDATA:join(profile,"roaming"),LOCALAPPDATA:join(profile,"local"),
     WEBVIEW2_USER_DATA_FOLDER:join(profile,"webview"),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:webviewArgs+debug});
+  if(["--team-local","--deliverables","--plan-intent","--workflow-audit","--workflow-local","--lesson-audit","--annotations","--annotation-context","--multi-annotations","--annotation-batches","--scale-notes","--follow-context"].some(arg=>process.argv.includes(arg)))env.YILIAN_PREVIEW_FIXTURE_KEY="local-test-only";
+  if(process.argv.includes("--collections"))env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS+=" --mute-audio --disable-audio-output";
+  if(process.argv.includes("--chat-preview")){
+    // One shared WebView2 override prevents isolated browser children from
+    // applying their own private profile and proxy. Use a dedicated QA build.
+    const {readFile}=await import("node:fs/promises");
+    assert((await readFile(exe)).includes("com.yilianqianyan.webpreviewqa1219"));
+    delete env.WEBVIEW2_USER_DATA_FOLDER;
+    // This build embeds a dedicated loopback API origin. Let the child
+    // WebView exercise the production network boundary without a second proxy.
+    if(scopedPreview)env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port="+debug;
+    env.YILIAN_PREVIEW_FIXTURE_KEY="local-test-only";
+  }
   await mkdir(env.YILIAN_WORKSPACE);
   const launchedAt=performance.now();
   app=spawn(exe,[],{cwd:profile,env,windowsHide:true,stdio:["ignore",log.fd,log.fd]});
@@ -87,26 +101,205 @@ try {
   const main=await until("main window",()=>context.pages().find(p=>p.url().includes("tauri.localhost")&&!p.url().includes("/floating/")));
   const health=await until("local service",async()=>{const res=await fetch("http://127.0.0.1:"+port+"/api/health");return res.ok && await res.json();});
   assert.equal(health.database,"healthy");
-  if (noShell) {
+  if(process.argv.includes("--chat-preview")&&!process.argv.includes("--pet")){
+    const options={main,invoke,port,report,output,until,frontendProxy};
+    if(process.argv.includes("--team-local")){
+      const {exerciseCompanion}=await import("./companion-loopback.mjs");
+      await exerciseCompanion(options);
+    }else if(process.argv.includes("--browser-resources")){
+      const {exerciseBrowserResources}=await import("./public-browser-resources.mjs");
+      await exerciseBrowserResources(options);
+    }else if(process.argv.includes("--public-lookup")){
+      const {exercisePublicLookup}=await import("./chat-public-lookup.mjs");
+      await exercisePublicLookup(options);
+    }else if(process.argv.includes("--workflow-local")){
+      const {exerciseLocalWorkflow}=await import("./chat-workflow-local.mjs");
+      await exerciseLocalWorkflow({...options,workspace:env.YILIAN_WORKSPACE});
+    }else if(process.argv.includes("--plan-intent")){
+      const {exercisePlanIntent}=await import("./chat-plan-intent.mjs");
+      await exercisePlanIntent(options);
+    }else if(process.argv.includes("--live-tool-audit")){
+      const {exerciseLiveTools}=await import("./chat-tool-audit.mjs");
+      await exerciseLiveTools({...options,workspace:env.YILIAN_WORKSPACE});
+    }else if(process.argv.includes("--today-edit")){
+      const {exerciseTodayEdit}=await import("./today-edit-flow.mjs");
+      await exerciseTodayEdit(options);
+    }else if(process.argv.includes("--app-routing")){
+      const {exerciseAppRouting}=await import("./chat-app-routing.mjs");
+      await exerciseAppRouting(options);
+    }else if(process.argv.includes("--inline-page")){
+      const {exerciseInlinePage}=await import("./chat-inline-page.mjs");
+      await exerciseInlinePage(options);
+    }else{
+      const {exerciseChatPreview}=await import("./chat-web-preview.mjs");
+      await exerciseChatPreview(options);
+    }
+  } else if (process.argv.includes("--restart-shell")) {
+    const currentBoard=()=>context.pages().find(p=>p.url().includes("/floating/desktop-widget"));
+    const board=await until("loaded desktop",currentBoard);
+    const clock=board.locator('.dw-card[data-kind="clock"]');
+    await clock.waitFor();
+    const point=await clock.evaluate(el=>{const rect=el.getBoundingClientRect();return [rect.x+rect.width/2,rect.y+rect.height/2];});
+    const state=()=>run(helper,"state",app.pid,JSON.stringify({clock:point}));
+    const initial=await until("first desktop",()=>{const s=state();return s.hits.clock&&s.parent===handles.worker&&s;});
+    const initialLayout=await invoke(board,"desktop_workbench_request",{operation:"snapshot"});
+    report.shellRestart={initialParent:initial.parent,initialBoard:initial.hwnd,samples:[]};
+    const withStage=process.argv.includes("--with-stage");
+    if(withStage){
+      await board.evaluate(()=>{
+        localStorage.setItem("yilian.windows.stage","on");
+        localStorage.setItem("yilian.windows.stage.pinned","false");
+      });
+      await invoke(board,"stage_surface",{action:"resume"});
+      const initialStage=await until("stage started",()=>context.pages().find(p=>p.url().includes("/floating/desktop-stage")));
+      await initialStage.getByRole("button",{name:"展开 Windows 台前调度"}).waitFor();
+    }
+    // Only the private test fixture process is replaced, never Windows Explorer.
+    const exited=once(shell,"exit");
+    shell.kill();await exited;
+    await sleep(2700);
+    shell=spawn("python",["-X","utf8",helper,process.argv.includes("--progman")?"registered-progman":"registered-shell"],{windowsHide:true,stdio:["ignore","pipe","inherit"]});
+    const [line]=await Promise.race([once(shell.stdout,"data"),once(shell,"exit").then(([code])=>{throw new Error("Replacement shell exited "+code)})]);
+    const second=JSON.parse(String(line));
+    report.shellRestart.newParent=second.worker;
+    const start=Date.now();
+    const probe=async(cmd,args)=>Promise.race([
+      invoke(main,cmd,args).catch(e=>String(e)),
+      sleep(3000).then(()=>"timeout")
+    ]);
+    const restored=await until("workbench must recover after its parent process exits",()=>{
+      const details=run(helper,"check-board",app.pid,initial.hwnd);
+      report.shellRestart.samples.push({...details,afterMs:Date.now()-start,webview:!!currentBoard()});
+      if(!details.board || details.parent!==second.worker || !details.visible || !currentBoard())return false;
+      const s=state();
+      return s.hits.clock && s.visible && s.child && s.iconBelow && s;
+    }).catch(async error=>{
+      report.shellRestart.api=await probe("desktop_workbench_monitors");
+      report.shellRestart.reopen=await probe("desktop_widget_set",{open:true});
+      await sleep(1300);
+      report.shellRestart.manual=run(helper,"check-board",app.pid,initial.hwnd);
+      throw error;
+    });
+    const recovered=await until("restored desktop WebView",currentBoard);
+    await recovered.locator('.dw-card[data-kind="clock"]').waitFor();
+    const next=await invoke(recovered,"desktop_workbench_request",{operation:"snapshot"});
+    assert.deepEqual(next.layout,initialLayout.layout);
+    assert.equal(next.revision,initialLayout.revision);
+    report.shellRestart.newBoard=restored.hwnd;
+    report.shellRestart.parentClass=restored.parentClass;
+    assert.equal(restored.parentClass,process.argv.includes("--progman")?"Progman":"WorkerW");
+    if(withStage){
+      const stage=await until("stage restored",()=>context.pages().find(p=>p.url().includes("/floating/desktop-stage")));
+      await stage.getByRole("button",{name:"展开 Windows 台前调度"}).waitFor();
+      report.shellRestart.stageRestored=true;
+    }
+    const mounted=await probe("desktop_workbench_monitors");
+    assert(mounted.open && mounted.visible);
+    await invoke(main,"desktop_widget_set",{open:false});
+    await sleep(3400);
+    assert.equal((await probe("desktop_workbench_monitors")).open,false);
+    assert(!currentBoard());
+    report.shellRestart.keptClosed=true;
+    await invoke(main,"desktop_widget_set",{open:true});
+    const reopened=await until("manual reopen",currentBoard);
+    await reopened.locator('.dw-card[data-kind="clock"]').waitFor();
+    assert.deepEqual((await invoke(reopened,"desktop_workbench_request",{operation:"snapshot"})).layout,initialLayout.layout);
+    report.shellRestart.reopened=true;
+    report.steps.push("独立桌面外壳退出并重新启动后自动重新挂载，组件可见可点，布局版本保持不变");
+  } else if (process.argv.includes("--pet")) {
+    const {exercisePet}=await import("./native-pet.mjs");
+    await exercisePet({main,context,app,invoke,run,helper,until,report});
+  } else if(process.argv.includes("--follow-context")){
+    const {exerciseFollowContext}=await import("./follow-context.mjs");
+    await exerciseFollowContext({main,invoke,port,report,output,fixtureData:env.YILIAN_DATA_DIR});
+  } else if(process.argv.includes("--scale-notes")){
+    const {exerciseNoteScale}=await import("./note-scale.mjs");
+    await exerciseNoteScale({main,invoke,port,report,output,workspace:env.YILIAN_WORKSPACE,fixtureData:env.YILIAN_DATA_DIR});
+  } else if(process.argv.includes("--annotation-batches")){
+    const {exerciseAnnotationBatches}=await import("./annotation-batches.mjs");
+    await exerciseAnnotationBatches({main,invoke,port,report,output,workspace:env.YILIAN_WORKSPACE});
+  } else if(process.argv.includes("--multi-annotations")){
+    const {exerciseMultiAnnotations}=await import("./multi-annotations.mjs");
+    await exerciseMultiAnnotations({main,invoke,port,report,output,workspace:env.YILIAN_WORKSPACE});
+  } else if(process.argv.includes("--annotation-context")){
+    const {exerciseAnnotationContext}=await import("./annotation-context.mjs");
+    await exerciseAnnotationContext({main,invoke,port,report,output,until,workspace:env.YILIAN_WORKSPACE});
+  } else if(process.argv.includes("--annotations")){
+    const {exerciseAnnotations}=await import("./annotations.mjs");
+    const saved=await exerciseAnnotations({main,invoke,port,report,output,until,workspace:env.YILIAN_WORKSPACE,fixtureData:env.YILIAN_DATA_DIR});
+    // Restart only this fixture's private client. Do not reuse the previous control session.
+    const stopped=once(app,"exit"); app.kill(); await stopped;
+    const nextDebug=await freePort();
+    env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=webviewArgs+nextDebug;
+    app=spawn(exe,[],{cwd:profile,env,windowsHide:true,stdio:["ignore",log.fd,log.fd]});
+    const target="http://127.0.0.1:"+nextDebug;
+    await until("new WebView2 session",async()=>(await fetch(target+"/json/version")).ok);
+    browser=await chromium.connectOverCDP(target);
+    const restarted=await until("new client",()=>browser.contexts()[0].pages().find(p=>p.url().includes("tauri.localhost")&&!p.url().includes("/floating/")));
+    await until("profile reopened",async()=>(await (await fetch("http://127.0.0.1:"+port+"/api/health")).json()).database==="healthy");
+    await restarted.evaluate(()=>sessionStorage.setItem("yilian.setup.deferred","true"));
+    await invoke(restarted,"desktop_window_open",{route:"/chat/"+saved.id});
+    await restarted.waitForURL("**/chat/"+saved.id);
+    await restarted.reload({waitUntil:"domcontentloaded"});
+    await restarted.locator(".message-annotations").getByText(saved.body,{exact:true}).first().waitFor({timeout:11000});
+    report.steps.push("隔离客户端退出并在同一临时档案重启后，能从原消息读取已保存的注释。");
+  } else if(process.argv.includes("--lesson-audit")){
+    const {exerciseLessons}=await import("./lesson-workflow.mjs");
+    await exerciseLessons({main,invoke,port,report,output,until,workspace:env.YILIAN_WORKSPACE});
+  } else if(process.argv.includes("--workflow-audit")||process.argv.includes("--workflow-local")){
+    const options={main,invoke,port,report,output,workspace:env.YILIAN_WORKSPACE,until};
+    if(process.argv.includes("--workflow-audit")){
+      const {exerciseWorkflowAudit}=await import("./workflow-audit.mjs");
+      await exerciseWorkflowAudit(options);
+    }else{
+      const {exerciseLocalWorkflow}=await import("./chat-workflow-local.mjs");
+      await exerciseLocalWorkflow(options);
+    }
+  } else if(process.argv.includes("--plan-intent")){
+    const {exercisePlanIntent}=await import("./chat-plan-intent.mjs");
+    await exercisePlanIntent({main,invoke,port,report,until,fixtureData:env.YILIAN_DATA_DIR});
+  } else if(process.argv.includes("--deliverables")){
+    const {exerciseDeliverables}=await import("./chat-deliverables.mjs");
+    await exerciseDeliverables({main,invoke,port,report,until,output});
+  } else if(process.argv.includes("--team-local")){
+    const {exerciseCompanion}=await import("./companion-loopback.mjs");
+    await exerciseCompanion({main,invoke,port,report,until});
+  } else if (process.argv.includes("--icon-layer")) {
+    const {exerciseIconLayer}=await import("./native-icon-layer.mjs");
+    await exerciseIconLayer({main,context,app,invoke,handles,run,helper,until,report});
+  } else if (process.argv.includes("--agenda")) {
+    const {exerciseAgenda} = await import("./desktop-agenda.mjs");
+    const token=await invoke(main,"get_control_session_token");
+    const api=async (method,path,body)=>{
+      const response=await fetch("http://127.0.0.1:"+port+"/api/"+path,{method,
+        headers:{"Content-Type":"application/json","X-Yilian-Control-Session":token},
+        body:body===undefined?undefined:JSON.stringify(body)});
+      if(!response.ok)throw new Error(path+" "+response.status+" "+await response.text());
+      return response.json();
+    };
+    await exerciseAgenda({main,context,api,invoke,run,helper,pid:app.pid,report,output,until});
+  } else if (noShell) {
     await main.getByRole("heading",{name:"桌面管理台",exact:true}).waitFor();
     await until("visible management HWND without Shell",()=>run(desktop,app.pid).windows.some(w=>w.visible&&!w.minimized&&!w.child&&!w.toolWindow));
     report.managementVisibleWithinMs=Math.round(performance.now()-launchedAt);
     await main.getByRole("button",{name:"本机通知",exact:true}).click();
     const notifications=main.getByRole("dialog",{name:"本机通知"});
-    await notifications.getByRole("switch",{name:"小涟有新进展"}).check();
-    await notifications.getByRole("switch",{name:"小涟有新进展"}).uncheck();
-    assert.equal(await notifications.getByRole("switch").count(),4);
+    await notifications.getByRole("button",{name:"通知设置"}).click();
+    const preferences=main.getByRole("dialog",{name:"通知设置"});
+    await preferences.getByRole("switch",{name:"小涟跟进"}).check();
+    await preferences.getByRole("switch",{name:"小涟跟进"}).uncheck();
+    assert.equal(await preferences.getByRole("switch").count(),4);
     if(process.env.YILIAN_TEST_LOCAL_TOAST==="1"){
-      await notifications.getByRole("button",{name:"发送测试通知"}).click();
-      await notifications.getByRole("button",{name:"发送测试通知"}).waitFor();
+      await preferences.getByRole("button",{name:"发送测试通知"}).click();
+      await preferences.getByRole("status").waitFor();
       const toastResult=await until("notification result",async()=>{
-        const value=await notifications.getByRole("status").innerText();
+        const value=await preferences.getByRole("status").innerText();
         return !value.includes("只发到这台") && value;
       });
       assert.match(toastResult,/已提交给 Windows/);
       report.localToastAccepted=true;
     }
-    await notifications.screenshot({path:join(output,"本机通知.png"),animations:"disabled"});
+    await preferences.screenshot({path:join(output,"本机通知.png"),animations:"disabled"});
     await main.keyboard.press("Escape");
     await notifications.waitFor({state:"hidden"});
     report.notificationSwitches=true;
@@ -186,12 +379,14 @@ try {
       await main.reload({waitUntil:"domcontentloaded"});
       await main.locator(".inbox-badge").filter({hasText:"3"}).waitFor();
       await main.getByRole("button",{name:"本机通知"}).click();
-      await main.getByText("已连接软件未读数增加").waitFor();
+      await main.getByText("未读增加",{exact:true}).waitFor();
       assert.equal(await main.locator(".inbox-list button").count(),3);
       await main.screenshot({path:join(output,"消息中心-模拟事件.png"),animations:"disabled"});
       await main.getByRole("button",{name:"全部已读"}).click();
       await main.locator(".inbox-badge").waitFor({state:"hidden"});
+      await main.getByRole("button",{name:"通知设置"}).click();
       await main.getByRole("button",{name:"清空提醒"}).click();
+      await main.getByRole("button",{name:"确认清空"}).click();
       await main.locator(".inbox-list").waitFor({state:"hidden"});
       report.inboxFixture=true;
     }
@@ -504,22 +699,29 @@ try {
     await permission.waitFor({state:"hidden"});
     const taskbar = main.getByRole("navigation",{name:"桌面任务栏"});
     assert.equal(await taskbar.getAttribute("data-placement"),"top");
-    const stageToggle=taskbar.getByRole("button",{name:"台前调度",exact:true});
+    const moreTools=taskbar.getByRole("button",{name:"更多",exact:true});
+    const openStage=async()=>{
+      await moreTools.click();
+      await taskbar.getByRole("button",{name:"台前调度",exact:true}).click();
+    };
     const initialArea=await main.locator(".desktop-page-area").boundingBox();
-    await stageToggle.click();
+    await openStage();
     const stage=main.getByRole("complementary",{name:"台前调度窗口"});
     await stage.waitFor();
     assert.deepEqual(await main.locator(".desktop-page-area").boundingBox(),initialArea);
     await main.screenshot({path:join(output,"台前调度.png"),animations:"disabled"});
-    await stageToggle.click();
+    await stage.getByRole("button",{name:"收起台前调度"}).click();
     await stage.waitFor({state:"hidden"});
+    await moreTools.click();
     await taskbar.getByRole("button",{name:"状态栏移到底部"}).click();
     assert.equal(await taskbar.getAttribute("data-placement"),"bottom");
+    await moreTools.click();
     await taskbar.getByRole("button",{name:"状态栏置顶"}).click();
     assert.equal(await taskbar.getAttribute("data-placement"),"top");
     report.stage={toggle:true,top:true,bottom:true};
-    const taskbarMaterial = await taskbar.evaluate(node=>getComputedStyle(node,"::before").backdropFilter);
-    assert.ok(taskbarMaterial.includes("blur("));
+    const taskbarMaterial = await taskbar.evaluate(node=>getComputedStyle(node).backgroundColor);
+    assert.notEqual(taskbarMaterial,"rgba(0, 0, 0, 0)");
+    assert.ok((await taskbar.boundingBox()).height<=44);
     await taskbar.getByRole("button",{name:"应用",exact:true}).click();
     const appLauncher = main.getByRole("dialog",{name:"应用启动器"});
     await appLauncher.waitFor();
@@ -570,7 +772,7 @@ try {
       report.offlineSTT=result;
     }
     const pageBefore=await main.locator(".desktop-page-area").boundingBox();
-    await stageToggle.click();await stage.waitFor();
+    await openStage();await stage.waitFor();
     await stage.getByRole("button",{name:"带到台前 对话"}).waitFor();
     assert.deepEqual(await main.locator(".desktop-page-area").boundingBox(),pageBefore);
     await main.screenshot({path:join(output,"台前调度.png"),animations:"disabled"});

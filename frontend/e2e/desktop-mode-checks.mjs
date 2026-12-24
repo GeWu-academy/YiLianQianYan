@@ -148,8 +148,8 @@ export async function exerciseSoftwareEntry({widget,main,app,run,desktop,owner,u
 export async function selectSimplePage(widget, name) {
   await checkMode(widget,false);
   const root = await openDesktopMenu(widget);
-  await item(root,"切换页面").click();
-  const panel = menu(widget,"切换页面");
+  await item(root,"切换布局").click();
+  const panel = menu(widget,"切换布局");
   const target = panel.getByRole("menuitemradio",{name,exact:true});
   await target.waitFor();
   assert.equal(await panel.getByRole("menuitemradio",{checked:true}).count(),1);

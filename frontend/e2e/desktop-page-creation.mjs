@@ -81,9 +81,9 @@ export async function exercisePageCreation({ widget, main, app, helper, run, unt
   await menu.waitFor();
   report.modes.simplePages = await menu.getByRole("menuitem").evaluateAll(nodes =>
     nodes.map(el=>el.getAttribute("aria-label") || el.innerText.trim()));
-  assert.deepEqual(report.modes.simplePages, ["编辑模式","台前调度","切换页面","Windows 桌面","桌面管理"]);
-  await rootItem("切换页面").click();
-  const switcher = widget.getByRole("menu",{name:"切换页面",exact:true});
+  assert.deepEqual(report.modes.simplePages, ["编辑模式","台前调度","切换布局","添加组件","Windows 桌面","桌面管理"]);
+  await rootItem("切换布局").click();
+  const switcher = widget.getByRole("menu",{name:"切换布局",exact:true});
   await switcher.waitFor();
   assert.equal(await switcher.getByRole("menuitemradio",{name:"资料",exact:true}).getAttribute("aria-checked"),"true");
   assert.equal(await switcher.getByRole("menuitemradio",{name:firstPage.name,exact:true}).getAttribute("aria-checked"),"false");
