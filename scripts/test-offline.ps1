@@ -1,6 +1,7 @@
 # Run only the backend's local regression suites. Cargo resolves from its cache.
 # Every fixture must use local inputs, temporary storage and loopback providers.
 param(
+    [switch]$ArchitectureOnly,
     [switch]$LibraryOnly,
     [switch]$IntegrationOnly,
     [string]$LibraryBinary,
@@ -8,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($LibraryOnly -and $IntegrationOnly) { throw 'Choose at most one test subset.' }
+if (($LibraryOnly -and $IntegrationOnly) -or ($ArchitectureOnly -and ($LibraryOnly -or $IntegrationOnly))) { throw 'Choose at most one test subset.' }
 $root = Split-Path -Parent $PSScriptRoot
 $backend = Join-Path $root 'backend'
 $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
@@ -19,8 +20,8 @@ $requiredNames = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'offline-re
 $report = [ordered]@{
     started_utc = [DateTime]::UtcNow.ToString('o')
     status = 'running'
-    library = !$IntegrationOnly
-    integrations = !$LibraryOnly
+    library = !$IntegrationOnly -and !$ArchitectureOnly
+    integrations = !$LibraryOnly -and !$ArchitectureOnly
     passed = 0
     failed = 0
     missing = 0
@@ -71,6 +72,7 @@ function Invoke-OfflineProcess([string]$Program, [string[]]$Arguments, [string]$
         }
     }
     $envs['CARGO_BUILD_JOBS'] = '1'
+    if ($LogName -eq 'architecture_boundaries-build') { $envs['CARGO_MANIFEST_DIR'] = $backend }
     $envs['CARGO_INCREMENTAL'] = '0'
     $envs['CARGO_NET_OFFLINE'] = 'true'
     $envs['RUST_TEST_THREADS'] = '1'
@@ -99,6 +101,13 @@ function Invoke-OfflineProcess([string]$Program, [string[]]$Arguments, [string]$
 }
 
 function Get-OfflineTestBinary([string]$Name) {
+    if ($Name -eq 'architecture_boundaries') {
+        # This source-only suite uses std and CARGO_MANIFEST_DIR. Run it
+        # before compiling the large workspace, even with cached fixtures.
+        $exe = "..\target\offline-regression\$runId\$Name.exe"
+        $null = Invoke-OfflineProcess (Get-Command rustc.exe).Source @('--edition=2021','--test','tests/architecture_boundaries.rs','-o',$exe) "$Name-build" -Compile
+        return (Join-Path $reportDir "$Name.exe")
+    }
     if ($Name -eq 'yilian_backend') {
         if ($LibraryBinary) { return (Resolve-Path -LiteralPath $LibraryBinary).Path }
         $target = @('--lib')
@@ -140,6 +149,7 @@ function Invoke-OfflineSuite([string]$Name) {
     }
     if (!$suite.selected.Count) { throw "No offline tests discovered in $Name." }
     $expected = switch ($Name) {
+        'architecture_boundaries' { 'domain_layers_do_not_import_transport'; 'v1_does_not_reach_into_v2'; 'no_new_files_above_the_line_budget'; 'no_removed_facade_paths'; 'cross_module_globs_are_allowlisted' }
         'yilian_backend' {
             if (@($requiredNames | Sort-Object -Unique).Count -lt 307) { throw 'Incomplete offline regression baseline.' }
             $requiredNames
@@ -193,8 +203,9 @@ function Invoke-OfflineSuite([string]$Name) {
 }
 
 try {
-    if (!$IntegrationOnly) { Invoke-OfflineSuite 'yilian_backend' }
-    if (!$LibraryOnly) {
+    Invoke-OfflineSuite 'architecture_boundaries'
+    if ($report.library) { Invoke-OfflineSuite 'yilian_backend' }
+    if ($report.integrations) {
         $fixtures = @(Get-ChildItem -LiteralPath (Join-Path $backend 'tests') -Filter 'chat_*_offline.rs' -File | Sort-Object Name | ForEach-Object { $_.BaseName })
         foreach ($required in 'chat_composition_offline','chat_dynamic_offline','chat_vision_offline') {
             if ($fixtures -notcontains $required) { throw "Missing required fixture $required" }
