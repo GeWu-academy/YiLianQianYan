@@ -28,7 +28,13 @@ Choose a model that accepts images under **Models and services → Image underst
 
 Each service profile defaults to one request per image. In advanced settings, allow up to two requests to retry an empty or truncated answer, or up to four to try two overlapping crops of a local image if the second answer still has gaps. Retries may send the image again and incur extra charges. Model pools have their own routing rules. The assistant checks table structure and can compare returned rows and sums with totals reported from the image. Review important values yourself.
 
-With web search configured, try asking which models a manufacturer sells, then ask “Which ones are the newest?” Auto mode can carry a public topic into a short follow-up. Check the tool history for a search and open the sources to verify dates. If you want to limit the answer to your attachments, say so explicitly.
+An image response can end normally and still omit a requested detail. If the service flags a missing, unclear, or conflicting item, the assistant can recheck it within your request limit. Some services omit these checks, so compare critical fields against the original.
+
+### Check whether an answer still applies
+
+Ask whether a museum requires reservations for its permanent and temporary exhibitions. Then ask “Can I walk into both with a child on Saturday?” With search configured, Auto mode can use the earlier context to decide which rules need checking. To limit the answer to your materials, say “Use only the attachment. Do not search the web.”
+
+Open the tool history to see whether a search ran. The assistant can look for another source when reports conflict or a quote does not match. Several copies of one announcement still represent a single source. Check the effective dates, exceptions, and whether each cited passage supports the claim.
 
 ## Find the right tool
 
