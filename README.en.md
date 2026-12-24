@@ -22,6 +22,14 @@ YiLianQianYan is a local-first desktop AI assistant. Turn meeting notes into a t
 
 Check whether the assistant left the missing deadline and chair open. Then choose **Save to page** (保存到页面) and select a project space. You can return to the original conversation from the saved page.
 
+## Try a task across tools
+
+Choose a model that accepts images under **Models and services → Image understanding**. Upload a public event schedule and ask the assistant to turn it into a downloadable document. Ask it to flag unclear entries. Compare the first and last entries with the original before adding an event to your tasks.
+
+Each service profile defaults to one request per image. In advanced settings, allow up to two requests to retry an empty or truncated answer, or up to four to try two overlapping crops of a local image if the second answer still has gaps. Retries may send the image again and incur extra charges. Model pools have their own routing rules. The assistant checks table structure and can compare returned rows and sums with totals reported from the image. Review important values yourself.
+
+With web search configured, try asking which models a manufacturer sells, then ask “Which ones are the newest?” Auto mode can carry a public topic into a short follow-up. Check the tool history for a search and open the sources to verify dates. If you want to limit the answer to your attachments, say so explicitly.
+
 ## Find the right tool
 
 | Goal | Where to start |
@@ -80,6 +88,8 @@ The desktop dev command starts Vite on port `1420` and the embedded backend on p
 | Frontend tests and production build | `npm --prefix frontend test` and `npm --prefix frontend run build` |
 | Rust formatting, checks, and tests | `cargo fmt --all -- --check`, `cargo check --workspace --locked`, `cargo test --workspace --locked` |
 | Package on the target platform | `npm run build:windows` or `npm run build:macos` |
+
+On Windows, cache dependencies first. Run `npm run test:offline` for the [offline regression suite](scripts/offline-regression.md) or `npm run release:offline` to run it before a low-memory build. Local model fixtures test tool behavior. They cannot measure live model accuracy or search quality. The standalone `npm run build:windows:low-memory` command skips tests.
 
 ## Further reading
 
