@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用与开发指南
+    url: https://github.com/GeWu-academy/YiLianQianYan/blob/develop/docs/guide.zh-CN.md
+    about: 安装、配置、功能说明和常见问题先看这里。
+  - name: 下载安装包
+    url: https://github.com/GeWu-academy/YiLianQianYan/releases
+    about: Windows x64 与 Apple Silicon Mac 安装包及校验和。
+  - name: 安全漏洞
+    url: https://github.com/GeWu-academy/YiLianQianYan/security/policy
+    about: 请不要公开提交漏洞细节，按安全策略私下报告。
