@@ -602,6 +602,7 @@ npm | @types/earcut | 2.1.4 | MIT
 npm | @types/estree | 1.0.9 | MIT
 npm | @types/estree-jsx | 1.0.5 | MIT
 npm | @types/hast | 3.0.5 | MIT
+npm | @types/katex | 0.16.8 | MIT
 npm | @types/mdast | 4.0.4 | MIT
 npm | @types/ms | 2.1.0 | MIT
 npm | @types/prop-types | 15.7.15 | MIT
@@ -645,6 +646,7 @@ npm | classcat | 5.0.5 | MIT
 npm | clsx | 2.1.1 | MIT
 npm | comma-separated-tokens | 2.0.3 | MIT
 npm | commander | 4.1.1 | MIT
+npm | commander | 8.3.0 | MIT
 npm | convert-source-map | 2.0.0 | MIT
 npm | cssesc | 3.0.0 | MIT
 npm | csstype | 3.2.3 | MIT
@@ -712,6 +714,7 @@ npm | jiti | 1.21.7 | MIT
 npm | js-tokens | 4.0.0 | MIT
 npm | jsesc | 3.1.0 | MIT
 npm | json5 | 2.2.3 | MIT
+npm | katex | 0.16.47 | MIT
 npm | lilconfig | 3.1.3 | MIT
 npm | lines-and-columns | 1.2.4 | MIT
 npm | longest-streak | 3.1.0 | MIT
@@ -729,6 +732,7 @@ npm | mdast-util-gfm-footnote | 2.1.0 | MIT
 npm | mdast-util-gfm-strikethrough | 2.0.0 | MIT
 npm | mdast-util-gfm-table | 2.0.0 | MIT
 npm | mdast-util-gfm-task-list-item | 2.0.0 | MIT
+npm | mdast-util-math | 3.0.0 | MIT
 npm | mdast-util-mdx-expression | 2.0.1 | MIT
 npm | mdast-util-mdx-jsx | 3.2.0 | MIT
 npm | mdast-util-mdxjs-esm | 2.0.1 | MIT
@@ -746,6 +750,7 @@ npm | micromark-extension-gfm-strikethrough | 2.1.0 | MIT
 npm | micromark-extension-gfm-table | 2.1.1 | MIT
 npm | micromark-extension-gfm-tagfilter | 2.0.0 | MIT
 npm | micromark-extension-gfm-task-list-item | 2.1.0 | MIT
+npm | micromark-extension-math | 3.1.0 | MIT
 npm | micromark-factory-destination | 2.0.1 | MIT
 npm | micromark-factory-label | 2.0.1 | MIT
 npm | micromark-factory-space | 2.0.1 | MIT
@@ -807,6 +812,7 @@ npm | react-router-dom | 6.30.6 | MIT
 npm | read-cache | 1.0.0 | MIT
 npm | readdirp | 3.6.0 | MIT
 npm | remark-gfm | 4.0.1 | MIT
+npm | remark-math | 6.0.0 | MIT
 npm | remark-parse | 11.0.0 | MIT
 npm | remark-rehype | 11.1.2 | MIT
 npm | remark-stringify | 11.0.0 | MIT
@@ -845,6 +851,7 @@ npm | typescript | 5.9.3 | Apache-2.0
 npm | unified | 11.0.5 | MIT
 npm | unist-util-is | 6.0.1 | MIT
 npm | unist-util-position | 5.0.0 | MIT
+npm | unist-util-remove-position | 5.0.0 | MIT
 npm | unist-util-stringify-position | 4.0.0 | MIT
 npm | unist-util-visit | 5.1.0 | MIT
 npm | unist-util-visit-parents | 6.0.2 | MIT

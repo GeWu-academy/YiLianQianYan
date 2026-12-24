@@ -10,7 +10,7 @@ import { Button, EmptyState, ErrorState } from "../../components/ui";
 import { markdownLineTailPlugins } from "../../utils/markdownLineTail";
 import { ResourcePreviewPane } from "../resources/ResourcePreviewDialog";
 
-export const isBinaryPreviewFile = (path: string) => /\.(docx?|xlsx?|pptx?|pdf|rtf|zip|png|jpe?g|gif|webp|mp3|wav|ogg|mp4|webm)$/i.test(path);
+export const isBinaryPreviewFile = (path: string) => /\.(html|docx?|xlsx?|pptx?|pdf|rtf|zip|png|jpe?g|gif|webp|mp3|wav|ogg|mp4|webm)$/i.test(path);
 
 interface Props {
   workspaceId: string;

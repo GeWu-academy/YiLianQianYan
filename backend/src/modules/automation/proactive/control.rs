@@ -13,6 +13,35 @@ pub(crate) struct Command {
     note: Option<String>,
     workspace_id: Option<String>,
     settings: Option<Settings>,
+    source: Option<ChatSource>,
+}
+
+#[derive(Deserialize)]
+struct ChatSource {
+    conversation_id: String,
+    message_id: String,
+}
+
+fn source_route(
+    server: &AppServer,
+    source: &ChatSource,
+    workspace: Option<&str>,
+) -> Result<String, String> {
+    let chat = &source.conversation_id;
+    let message = &source.message_id;
+    let path = discovery::route("chat", chat).ok_or("无效的会话标识")?;
+    discovery::route("message", message).ok_or("无效的消息标识")?;
+    if server.db.conversation_workspace(chat)?.as_deref() != workspace {
+        return Err("这段对话所属的空间已变化，请重新打开跟进窗口。".into());
+    }
+    let exists: bool = server.db.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=?1 AND id=?2 AND role IN ('user','assistant') AND length(trim(content))>0)",
+        rusqlite::params![chat,message], |row| row.get(0)
+    ).map_err(err)?;
+    if !exists {
+        return Err("原消息已不可用，请选择其他消息。".into());
+    }
+    Ok(format!("{path}?message={message}"))
 }
 fn text(input: Option<String>) -> Result<String, String> {
     let s = input.unwrap_or_default().trim().to_string();
@@ -118,6 +147,66 @@ pub(crate) async fn change(server: &Arc<AppServer>, cmd: Command) -> Result<Stat
     let action = cmd.action.as_str();
     let mut wake = false;
     match action {
+        "check_in" | "join" => {
+            if initiative::available(&s)
+                && s.home_after <= at
+                && server.active_tasks.lock().is_empty()
+                && !server
+                    .memory_pressure
+                    .load(std::sync::atomic::Ordering::Acquire)
+            {
+                // Re-read the allowed sources. A resolved issue can remain in history
+                // without being a reason to ask about it again.
+                worker::scan(server, &mut s, at)?;
+                initiative::acknowledge_replies(server, &mut s)?;
+                let mut invitation = initiative::choose(&s, at);
+                if action == "join" {
+                    let note = invitation
+                        .as_mut()
+                        .filter(|n| n.goal_id == cmd.id && Some(&n.question) == cmd.note.as_ref())
+                        .ok_or("这个话题已变化，请刷新后再聊。")?;
+                    let thread = if let Some(id) = &note.goal_id {
+                        let index = s
+                            .goals
+                            .iter()
+                            .position(|g| &g.id == id)
+                            .ok_or("找不到原话题")?;
+                        let goal = &mut s.goals[index];
+                        let chat = dialogue::deliver(server, goal, &s.settings.tone, at)?;
+                        goal.conversation_id = Some(chat.clone());
+                        goal.joined = true;
+                        s.spoken
+                            .insert(id.clone(), goal.finding.fingerprint.clone());
+                        s.record(index, "chat", "已在对话中接着聊", at);
+                        chat
+                    } else {
+                        let chat = dialogue::greet(server, &s.day, note, at)?;
+                        s.last_personal_chat = s.day.clone();
+                        chat
+                    };
+                    note.conversation_id = Some(thread);
+                    s.home_after = at + 3_600_000;
+                    s.last_message = at;
+                }
+                s.save(server)?;
+                s.invitation = invitation;
+            } else if action == "join" {
+                return Err("主动交流已暂停或有任务正在运行，请稍后再试。".into());
+            }
+            return Ok(s.snapshot());
+        }
+        "later" => {
+            let until = at + 3_600_000;
+            if let Some(id) = cmd.id {
+                let g = s
+                    .goals
+                    .iter_mut()
+                    .find(|g| g.id == id && g.open())
+                    .ok_or("这个话题已结束")?;
+                g.later_until = until;
+            }
+            s.home_after = until;
+        }
         "configure" | "resume" | "pause" => {
             let previous = s.settings.active();
             match action {
@@ -155,6 +244,11 @@ pub(crate) async fn change(server: &Arc<AppServer>, cmd: Command) -> Result<Stat
             if let Some(w) = &ws {
                 automation::workspace(server, w)?;
             }
+            let source = cmd
+                .source
+                .as_ref()
+                .map(|anchor| source_route(server, anchor, ws.as_deref()))
+                .transpose()?;
             let key = crate::safety::sha256_hex(title.as_bytes());
             if s.goals.iter().any(|g| {
                 g.finding.kind == "manual" && g.finding.key == key && g.finding.workspace_id == ws
@@ -168,10 +262,15 @@ pub(crate) async fn change(server: &Arc<AppServer>, cmd: Command) -> Result<Stat
                     kind: "manual".into(),
                     workspace_id: ws,
                     title,
-                    evidence: "来自你的明确委托。".into(),
+                    evidence: if source.is_some() {
+                        "你在对话中明确选择了这条消息。"
+                    } else {
+                        "来自你的明确委托。"
+                    }
+                    .into(),
                     action: "已记录目标，等待复盘或在项目中安排执行。".into(),
                     next: "在目标详情补充验收条件，或关联项目后委托执行。".into(),
-                    route: None,
+                    route: source,
                     priority: 85,
                 },
                 at,
@@ -221,6 +320,8 @@ pub(crate) async fn change(server: &Arc<AppServer>, cmd: Command) -> Result<Stat
                         return Err("此目标仍在跟进。".into());
                     }
                     g.status = "tracking".into();
+                    g.later_until = 0;
+                    g.joined = false;
                     g.automation_id = None;
                     "已恢复本地跟进，旧委托不会自动执行。".into()
                 }
@@ -236,11 +337,14 @@ pub(crate) async fn change(server: &Arc<AppServer>, cmd: Command) -> Result<Stat
                     cancel(server, Some(&target));
                     g.status = "tracking".into();
                     g.review = Some(format!("你的更正：{note}"));
+                    g.joined = false;
+                    s.spoken.remove(&target);
                     s.corrections.insert(target.clone(), note.clone());
                     format!("已记录更正：{note}")
                 }
                 "chat" => {
                     g.conversation_id = Some(dialogue::deliver(server, g, &s.settings.tone, at)?);
+                    g.joined = true;
                     s.spoken.insert(target, g.finding.fingerprint.clone());
                     "已整理到小涟的跟进对话。".into()
                 }

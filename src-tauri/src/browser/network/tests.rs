@@ -7,6 +7,83 @@ use tokio::{
     time::timeout,
 };
 
+// Video, CDN, API and login requests can coexist on long-lived HTTP/2 tunnels.
+// These test peers are synthetic and both allowed origins are local.
+async fn open_tunnel(proxy: &BrowserProxy, target: &TcpListener) -> (TcpStream, TcpStream) {
+    let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy.port()))
+        .await
+        .unwrap();
+    let address = target.local_addr().unwrap();
+    client
+        .write_all(format!("CONNECT {address} HTTP/1.1\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let reply = read_head(&mut client).await.unwrap();
+    assert!(reply.starts_with(b"HTTP/1.1 200"));
+    let (server, _) = target.accept().await.unwrap();
+    (client, server)
+}
+
+#[tokio::test]
+async fn network_page_with_many_tunnels_can_still_open_another_origin() {
+    let assets = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let secondary = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let origins =
+        [&assets, &secondary].map(|server| format!("https://{}", server.local_addr().unwrap()));
+    let proxy = start(origins.to_vec(), vec![]).await.unwrap();
+    let mut live = Vec::new();
+    for _ in 0..24 {
+        live.push(open_tunnel(&proxy, &assets).await);
+    }
+    let (mut client, mut peer) = timeout(Duration::from_secs(3), open_tunnel(&proxy, &secondary))
+        .await
+        .unwrap();
+    peer.write_all(b"ready").await.unwrap();
+    let mut buf = [0; 5];
+    client.read_exact(&mut buf).await.unwrap();
+    assert_eq!(&buf, b"ready");
+    drop(live);
+}
+
+#[tokio::test]
+async fn network_busy_proxy_resumes_queued_connection_after_slot_released() {
+    let target = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let origin = format!("https://{}", target.local_addr().unwrap());
+    let proxy = BrowserProxy::start_with_limits(vec![origin], vec![], 1, REQUEST_TIMEOUT)
+        .await
+        .unwrap();
+    let first = open_tunnel(&proxy, &target).await;
+    let second = open_tunnel(&proxy, &target);
+    tokio::pin!(second);
+    assert!(timeout(Duration::from_millis(100), &mut second)
+        .await
+        .is_err());
+    drop(first);
+    timeout(Duration::from_secs(2), second).await.unwrap();
+}
+
+#[tokio::test]
+async fn network_uses_tunnel_inactivity_not_total_video_duration() {
+    let target = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let origin = format!("https://{}", target.local_addr().unwrap());
+    let proxy = BrowserProxy::start_with_limits(vec![origin], vec![], 1, Duration::from_secs(1))
+        .await
+        .unwrap();
+    let (mut client, mut peer) = open_tunnel(&proxy, &target).await;
+    // One-way streaming must keep both sides alive past the initial deadline.
+    for n in 0..5 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        peer.write_u8(n).await.unwrap();
+        assert_eq!(client.read_u8().await.unwrap(), n);
+    }
+    client.write_u8(7).await.unwrap();
+    assert_eq!(peer.read_u8().await.unwrap(), 7);
+    let end = timeout(Duration::from_secs(3), client.read_u8())
+        .await
+        .unwrap();
+    assert_eq!(end.unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
+}
+
 #[test]
 fn network_blocks_special_addresses_and_ambiguous_requests() {
     for ip in [

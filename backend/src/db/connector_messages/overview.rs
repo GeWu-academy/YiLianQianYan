@@ -83,6 +83,47 @@ fn message_only_layout(
 }
 
 impl Database {
+    /// Search the history visible in chat. A fork owns a copy of its parent's
+    /// protocol prefix, but those messages have one result, in the original chat.
+    pub(crate) fn search_chat_text(&self, phrase: &str) -> Result<Vec<serde_json::Value>, String> {
+        let conn = self.conn();
+        let mut query = conn.prepare(
+            "WITH prefixes AS (
+                SELECT conversation_id, prefix_count FROM message_canvas_branches
+                UNION ALL
+                SELECT r.conversation_id, r.prefix_count FROM connector_message_runs r
+                WHERE r.conversation_id<>r.root_conversation_id
+                  AND NOT EXISTS (SELECT 1 FROM message_canvas_branches b WHERE b.conversation_id=r.conversation_id)
+             ), hits AS (
+                SELECT m.id, m.conversation_id, m.role, m.created_at, m.content,
+                    instr(lower(m.content),lower(?1)) AS pos
+                FROM messages m LEFT JOIN prefixes p ON p.conversation_id=m.conversation_id
+                WHERE m.role IN ('user','assistant') AND pos>0
+                  AND (p.prefix_count IS NULL OR (SELECT count(*) FROM messages prev
+                       WHERE prev.conversation_id=m.conversation_id
+                         AND (prev.created_at,prev.rowid)<(m.created_at,m.rowid)) >= p.prefix_count)
+                ORDER BY m.created_at DESC,m.rowid DESC LIMIT 31
+             )
+             SELECT hits.id,hits.conversation_id,c.title,hits.role,hits.created_at,
+               substr(hits.content,max(1,pos-22),min(22,pos-1)+length(?1)+42)
+             FROM hits JOIN conversations c ON c.id=hits.conversation_id
+             ORDER BY hits.created_at DESC"
+        ).map_err(err)?;
+        let rows = query
+            .query_map([phrase], |r| {
+                Ok(serde_json::json!({
+                    "message_id": r.get::<_,String>(0)?,
+                    "conversation_id": r.get::<_,String>(1)?,
+                    "title": r.get::<_,String>(2)?,
+                    "role": r.get::<_,String>(3)?,
+                    "at": r.get::<_,i64>(4)?,
+                    "snippet": r.get::<_,String>(5)?,
+                }))
+            })
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
     pub(super) fn initialize_message_canvas_schema(&self) -> Result<(), rusqlite::Error> {
         self.apply_product_migration(&BRANCH_SCHEMA)
     }

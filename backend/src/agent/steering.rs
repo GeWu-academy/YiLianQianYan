@@ -228,7 +228,11 @@ impl Steering {
                     if route.source_id == "work" {
                         route.source_id = "read".into();
                     }
-                    route.version = Some("standard".into());
+                    // Restoring a narrowed turn must not revive unrelated read tools.
+                    // Keep its task-specific subset, dropping write-only memory access.
+                    if matches!(route.version.as_deref(), Some("memory" | "memory/v2")) {
+                        route.version = Some("standard".into());
+                    }
                 }
             }
             save_conversation_manifest(
@@ -250,7 +254,7 @@ pub(crate) fn skip_tool(state: &mut AgentState, call: &ToolCall, reason: &str) {
         serde_json::json!({
             "status": "not_executed",
             "reason": reason,
-            "message": "用户补充了当前任务的要求，此工具未执行。"
+            "message": if reason=="observation_required" {"前一步未通过当前目标核对，本次跳过。"} else {"用户补充了当前任务的要求，此工具未执行。"}
         })
         .to_string(),
     );

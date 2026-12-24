@@ -77,17 +77,26 @@ pub(in crate::software) fn find_controls(
     }
     let budget = Budget::new();
     let _apartment = Apartment::enter()?;
+    let owner = hosted::resolve(target)?;
     let automation = client(&budget)?;
     let mut controls = Vec::new();
     unsafe {
         let root = automation
-            .ElementFromHandle(identity::verify(target)?)
+            .ElementFromHandle(hosted::verify(target, &owner)?)
             .map_err(|e| error("uia_root_unavailable", e))?;
         let walker = automation
             .ControlViewWalker()
             .map_err(|e| error("uia_unavailable", e))?;
         let request = cache_request(&automation, &budget)?;
         let condition = || -> windows::core::Result<IUIAutomationCondition> {
+            if query == "@selected" {
+                let selected = automation.CreatePropertyCondition(
+                    UIA_SelectionItemIsSelectedPropertyId,
+                    &VARIANT::from(true),
+                )?;
+                let view = automation.ControlViewCondition()?;
+                return automation.CreateAndCondition(&view, &selected);
+            }
             let value = VARIANT::from(BSTR::from(query));
             let flags = PropertyConditionFlags(
                 PropertyConditionFlags_IgnoreCase.0 | PropertyConditionFlags_MatchSubstring.0,
@@ -120,12 +129,11 @@ pub(in crate::software) fn find_controls(
                     .GetElement(i)
                     .map_err(|e| error("uia_provider_failed", e))?;
                 let Some(path) =
-                    path_in_window(&automation, &walker, &root, &element, target.pid, &budget)?
+                    path_in_window(&automation, &walker, &root, &element, owner.pid, &budget)?
                 else {
                     continue;
                 };
-                let mut item = match describe(&element, &path, nonce, target.pid, &budget, &request)
-                {
+                let mut item = match describe(&element, &path, nonce, &owner, &budget, &request) {
                     Ok(item) => item,
                     Err(e)
                         if matches!(
@@ -143,13 +151,14 @@ pub(in crate::software) fn find_controls(
                     item.visible_text = read_visible_text(&element, &item)?;
                 }
                 // Do not even confirm a match on a Name hidden by content permissions.
-                if [
-                    item.name.as_str(),
-                    item.automation_id.as_str(),
-                    item.visible_text.as_deref().unwrap_or_default(),
-                ]
-                .iter()
-                .any(|s| s.to_lowercase().contains(&query))
+                if (query == "@selected" && item.selected == Some(true))
+                    || [
+                        item.name.as_str(),
+                        item.automation_id.as_str(),
+                        item.visible_text.as_deref().unwrap_or_default(),
+                    ]
+                    .iter()
+                    .any(|s| s.to_lowercase().contains(&query))
                 {
                     controls.push(item);
                 }
@@ -162,6 +171,6 @@ pub(in crate::software) fn find_controls(
             }
         }
     }
-    identity::verify(target)?;
+    hosted::verify(target, &owner)?;
     Ok(controls)
 }

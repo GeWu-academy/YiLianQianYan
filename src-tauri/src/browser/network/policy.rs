@@ -121,7 +121,7 @@ pub(super) async fn destination(url: &Url, context: &Context) -> Result<TcpStrea
     }
     let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
     let port = url.port_or_known_default().unwrap_or(0);
-    let addresses: Vec<SocketAddr> = timeout(CONNECT_TIMEOUT, lookup_host((host, port)))
+    let mut addresses: Vec<SocketAddr> = timeout(CONNECT_TIMEOUT, lookup_host((host, port)))
         .await
         .map_err(|_| "Browser DNS lookup timed out")?
         .map_err(|_| "Browser DNS lookup failed")?
@@ -143,17 +143,48 @@ pub(super) async fn destination(url: &Url, context: &Context) -> Result<TcpStrea
     }) {
         return Err("Private browser destination is not approved".into());
     }
-    timeout(CONNECT_TIMEOUT, async {
-        for address in addresses {
-            if !context
-                .policy
-                .read()
-                .map(|p| permitted(&p, url))
-                .unwrap_or(false)
-            {
-                return Err("Browser destination authorization changed".into());
-            }
-            if let Ok(stream) = TcpStream::connect(address).await {
+    // Do not spend the entire deadline on one stalled CDN address. Keep the
+    // first preference, but give the other IP family an early attempt.
+    if let Some(i) = addresses
+        .iter()
+        .position(|a| a.is_ipv4() != addresses[0].is_ipv4())
+    {
+        addresses.swap(1, i);
+    }
+    timeout(
+        CONNECT_TIMEOUT,
+        connect_candidates(&addresses, url, context),
+    )
+    .await
+    .map_err(|_| "Browser connection timed out".to_string())?
+}
+
+async fn connect_candidates(
+    addresses: &[SocketAddr],
+    url: &Url,
+    context: &Context,
+) -> Result<TcpStream, String> {
+    let lane = |start: usize| async move {
+        for &address in addresses.iter().skip(start).step_by(2) {
+            let route = {
+                let policy = context
+                    .policy
+                    .read()
+                    .map_err(|_| "Browser policy unavailable")?;
+                if !permitted(&policy, url) {
+                    return Err("Browser destination authorization changed".into());
+                }
+                context
+                    .upstream
+                    .route(url, address, &policy.forbidden_ports)?
+            };
+            let connected = match route {
+                Some(proxy) => super::upstream::tunnel(proxy, address).await,
+                None => TcpStream::connect(address)
+                    .await
+                    .map_err(|_| "Browser destination unavailable".to_string()),
+            };
+            if let Ok(stream) = connected {
                 if *context.stop.borrow()
                     || !context
                         .policy
@@ -167,7 +198,88 @@ pub(super) async fn destination(url: &Url, context: &Context) -> Result<TcpStrea
             }
         }
         Err("Browser destination unavailable".into())
-    })
-    .await
-    .map_err(|_| "Browser connection timed out".to_string())?
+    };
+    let primary = lane(0);
+    if addresses.len() == 1 {
+        return primary.await;
+    }
+    tokio::pin!(primary);
+    tokio::select! {
+        result=&mut primary => match result {
+            Ok(stream)=>return Ok(stream),
+            Err(_)=>return lane(1).await,
+        },
+        _=tokio::time::sleep(std::time::Duration::from_millis(250))=>{}
+    }
+    // No HTTP or TLS payload has been submitted. The losing future drops
+    // its socket; the caller sends the browser's bytes exactly once.
+    let alternate = lane(1);
+    tokio::pin!(alternate);
+    tokio::select! {
+        result=&mut primary=>match result{Ok(stream)=>Ok(stream),Err(_)=>alternate.await},
+        result=&mut alternate=>match result{Ok(stream)=>Ok(stream),Err(_)=>primary.await},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{http::read_head, upstream::LocalProxy};
+    use super::*;
+    use std::{
+        sync::{Arc, RwLock},
+        time::Duration,
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        sync::watch,
+    };
+
+    #[tokio::test]
+    async fn network_stalled_first_cdn_address_does_not_consume_entire_deadline() {
+        // Numeric addresses go only into CONNECT headers read by our test listener.
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream = LocalProxy::parse(&proxy.local_addr().unwrap().to_string(), "");
+        let (_stop, stop) = watch::channel(false);
+        let (_changed, changed) = watch::channel(0);
+        let context = Context {
+            upstream: Arc::new(upstream),
+            policy: Arc::new(RwLock::new(Policy::default())),
+            stop,
+            changed,
+        };
+        let responder = tokio::spawn(async move {
+            let (mut first, _) = proxy.accept().await.unwrap();
+            assert!(read_head(&mut first)
+                .await
+                .unwrap()
+                .starts_with(b"CONNECT 8.8.8.8:443 "));
+            let (mut second, _) = proxy.accept().await.unwrap();
+            assert!(read_head(&mut second)
+                .await
+                .unwrap()
+                .starts_with(b"CONNECT 1.1.1.1:443 "));
+            second
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .unwrap();
+            // The stalled socket is dropped before any browser payload is sent.
+            assert_eq!(first.read(&mut [0; 1]).await.unwrap(), 0);
+            assert_eq!(second.read_u8().await.unwrap(), 7);
+        });
+        let addresses = ["8.8.8.8:443", "1.1.1.1:443"].map(|s| s.parse().unwrap());
+        let url = Url::parse("https://example.org").unwrap();
+        let mut stream = timeout(
+            Duration::from_secs(3),
+            connect_candidates(&addresses, &url, &context),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        stream.write_u8(7).await.unwrap();
+        timeout(Duration::from_secs(2), responder)
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }

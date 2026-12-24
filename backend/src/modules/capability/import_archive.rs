@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::{Cursor, Read, Write};
 use zip::read::HasZipMetadata;
 
-fn declared_entries(bytes: &[u8]) -> Result<usize, String> {
+fn declared_entries(bytes: &[u8], maximum: usize) -> Result<usize, String> {
     let end = bytes
         .windows(4)
         .rposition(|value| value == [0x50, 0x4b, 0x05, 0x06])
@@ -17,7 +17,7 @@ fn declared_entries(bytes: &[u8]) -> Result<usize, String> {
     let central_size = u32::from_le_bytes(bytes[end + 12..end + 16].try_into().unwrap()) as usize;
     let mut cursor = u32::from_le_bytes(bytes[end + 16..end + 20].try_into().unwrap()) as usize;
     if count == 0
-        || count > MAX_ENTRIES
+        || count > maximum
         || word(end + 4) != 0
         || word(end + 6) != 0
         || word(end + 8) != count
@@ -33,7 +33,7 @@ fn declared_entries(bytes: &[u8]) -> Result<usize, String> {
         }
         cursor += 46 + word(cursor + 28) + word(cursor + 30) + word(cursor + 32);
         actual += 1;
-        if actual > MAX_ENTRIES || cursor > end {
+        if actual > maximum || cursor > end {
             return Err("zip_directory_or_entry_limit".into());
         }
     }
@@ -43,13 +43,19 @@ fn declared_entries(bytes: &[u8]) -> Result<usize, String> {
     Ok(count)
 }
 
-pub fn inspect_zip(bytes: &[u8], source: &str) -> Result<Package, String> {
-    if bytes.is_empty() || bytes.len() > MAX_PACKAGE_BYTES {
+pub(crate) fn archive_files(
+    bytes: &[u8],
+    max_entries: usize,
+    max_bytes: usize,
+    per_file: u64,
+    validate_path: fn(&str) -> Result<String, String>,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    if bytes.is_empty() || bytes.len() > max_bytes {
         return Err("zip_input_limit".into());
     }
-    let declared = declared_entries(bytes)?;
+    let declared = declared_entries(bytes, max_entries)?;
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "invalid_zip")?;
-    if zip.is_empty() || zip.len() > MAX_ENTRIES || zip.len() != declared {
+    if zip.is_empty() || zip.len() > max_entries || zip.len() != declared {
         return Err("zip_entry_limit".into());
     }
     let mut seen = HashSet::new();
@@ -59,13 +65,13 @@ pub fn inspect_zip(bytes: &[u8], source: &str) -> Result<Package, String> {
     for index in 0..zip.len() {
         let file = zip.by_index(index).map_err(|_| "invalid_zip_entry")?;
         let name = file.name().strip_suffix('/').unwrap_or(file.name());
-        let path = normalize_package_path(name)?;
+        let path = validate_path(name)?;
         let mode = file.unix_mode().unwrap_or(0) & 0o170000;
         if file.is_symlink()
             || (file.get_metadata().external_attributes & 0x400) != 0
             || !matches!(mode, 0 | 0o100000 | 0o040000)
             || file.encrypted()
-            || !seen.insert(path.to_ascii_lowercase())
+            || !seen.insert(path.to_lowercase())
         {
             return Err("zip_link_or_duplicate_entry".into());
         }
@@ -76,8 +82,8 @@ pub fn inspect_zip(bytes: &[u8], source: &str) -> Result<Package, String> {
             return Err("zip_compression_unsupported".into());
         }
         total = total.checked_add(file.size()).ok_or("zip_size_limit")?;
-        if total > MAX_PACKAGE_BYTES as u64
-            || file.size() > 512 * 1024
+        if total > max_bytes as u64
+            || file.size() > per_file
             || (file.size() > 0
                 && (file.compressed_size() == 0
                     || file.size() > file.compressed_size().saturating_mul(100)))
@@ -97,7 +103,6 @@ pub fn inspect_zip(bytes: &[u8], source: &str) -> Result<Package, String> {
         }
     }
     let mut files = BTreeMap::new();
-    let mut file_encodings = BTreeMap::new();
     for (index, path, size) in entries {
         let mut bytes = Vec::new();
         zip.by_index(index)
@@ -108,6 +113,21 @@ pub fn inspect_zip(bytes: &[u8], source: &str) -> Result<Package, String> {
         if bytes.len() as u64 != size {
             return Err("zip_size_mismatch".into());
         }
+        files.insert(path, bytes);
+    }
+    Ok(files)
+}
+
+pub fn inspect_zip(bytes: &[u8], source: &str) -> Result<Package, String> {
+    let mut files = BTreeMap::new();
+    let mut file_encodings = BTreeMap::new();
+    for (path, bytes) in archive_files(
+        bytes,
+        MAX_ENTRIES,
+        MAX_PACKAGE_BYTES,
+        512 * 1024,
+        normalize_package_path,
+    )? {
         let (content, encoding) = super::import_store::encode_resource(&bytes);
         if let Some(encoding) = encoding {
             file_encodings.insert(path.clone(), encoding);

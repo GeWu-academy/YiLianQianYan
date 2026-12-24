@@ -15,7 +15,7 @@ describe("tool display helpers", () => {
     expect(formatToolDisplayName("filesystem")).toBe("文件操作");
     expect(formatToolDisplayName("mcp_server_tool")).toBe("MCP · Tool");
     expect(formatToolDisplayName("read_file")).toBe("读取文件");
-    expect(formatToolDisplayName("open_url")).toBe("打开网站");
+    expect(formatToolDisplayName("open_url")).toBe("网页预览");
     expect(formatToolDisplayName("open_application")).toBe("打开应用");
     expect(formatToolDisplayName("unknown_tool_name")).toBe("Unknown Tool Name");
   });
@@ -47,7 +47,7 @@ describe("tool display helpers", () => {
       formatToolActionSummary("open_url", {
         url: "https://www.bilibili.com/",
       }),
-    ).toBe("打开网站：www.bilibili.com");
+    ).toBe("预览网页：www.bilibili.com");
     expect(
       formatToolActionSummary("open_application", { application: "QQ" }),
     ).toBe("打开应用：QQ");

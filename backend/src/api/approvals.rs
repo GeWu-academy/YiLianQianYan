@@ -983,7 +983,7 @@ fn resume_stream(
                         approval.tool_name
                     )
                 };
-                add_tool_message(
+                add_failed_tool_message(
                     &db,
                     &approval,
                     tool_result,
@@ -1096,7 +1096,7 @@ fn resume_stream(
 
             let Some(gateway_outcome) = gateway_outcome else {
                 let reason = "审批后的工具执行已停止，执行结果需核实；不会自动重试。".to_string();
-                add_tool_message(
+                add_failed_tool_message(
                     &db,
                     &approval,
                     reason.clone(),
@@ -1147,7 +1147,7 @@ fn resume_stream(
                     let stop_reason = approved_execution_stop_reason(&scope, &tool_result, &verification, &accounting);
                     if let Some(reason) = stop_reason {
                         let content = format!("{}\n\n{reason}", tool_result.content);
-                        add_tool_message(
+                        add_failed_tool_message(
                             &db,
                             &approval,
                             content.clone(),
@@ -1216,7 +1216,7 @@ fn resume_stream(
                         })
                         .await;
 
-                    let llm_result = engine::summarize_tool_result(&tool_result.content);
+                    let llm_result = engine::tool_content_for_model(&approval.tool_name, &tool_result.content);
                     let llm_result = if matches!(
                         accounting,
                         Ok(engine::ExternalToolAccounting::BillingUnknown)
@@ -1226,11 +1226,12 @@ fn resume_stream(
                         llm_result
                     };
                     let decision_msg = if verification.should_replan || !interpreted.is_verified() {
-                        crate::agent::verifier::replan_message(
+                        let message = crate::agent::verifier::replan_message(
                             &approval.tool_name,
                             &verification.reason,
                             &llm_result,
-                        )
+                        );
+                        engine::failed_tool_content(&approval.tool_name, message)
                     } else {
                         llm_result
                     };
@@ -1264,7 +1265,7 @@ fn resume_stream(
                             should_replan: Some(true),
                         })
                         .await;
-                    add_tool_message(
+                    add_failed_tool_message(
                         &db,
                         &approval,
                         format!(
@@ -1297,7 +1298,7 @@ fn resume_stream(
                             should_replan: Some(true),
                         })
                         .await;
-                    add_tool_message(
+                    add_failed_tool_message(
                         &db,
                         &approval,
                         reason,
@@ -1327,7 +1328,7 @@ fn resume_stream(
                             should_replan: Some(true),
                         })
                         .await;
-                    add_tool_message(
+                    add_failed_tool_message(
                         &db,
                         &approval,
                         format!("Approved tool execution failed closed: {reason}"),
@@ -1341,7 +1342,7 @@ fn resume_stream(
                 "用户拒绝了工具 {} 的执行请求。原始操作未执行。",
                 approval.tool_name
             );
-            add_tool_message(
+            add_failed_tool_message(
                 &db,
                 &approval,
                 rejected,
@@ -1400,6 +1401,15 @@ fn close_cancelled_before_dispatch(
             format!("Cancelled continuation history could not be persisted: {error}"),
         ));
     }
+}
+
+fn add_failed_tool_message(db: &Database, approval: &PendingApproval, content: String, now: i64) {
+    add_tool_message(
+        db,
+        approval,
+        engine::failed_tool_content(&approval.tool_name, content),
+        now,
+    );
 }
 
 fn add_tool_message(db: &Database, approval: &PendingApproval, content: String, now: i64) {
@@ -1608,6 +1618,7 @@ pub(crate) async fn resume_conversation(
                 &mut grounded_prompt,
                 query,
                 false,
+                None,
             )
             .await;
             context_manifest.extend(manifest);
@@ -1667,6 +1678,24 @@ pub(crate) async fn resume_conversation(
         .first()
         .is_some_and(|message| message.role == "system");
     let mut agent_state = AgentState::new(grounded_prompt);
+    if goal_run.is_none()
+        && tool_registry.turn_intent == Some("agenda_after_answer")
+        && tool_registry.get("schedule_todo").is_some()
+    {
+        if let Some(args) =
+            crate::api::chat::question_workflow::answered_agenda(db, conversation_id, &history)
+        {
+            agent_state.initial_tool = Some(("schedule_todo", args));
+        }
+    }
+    if goal_run.is_none()
+        && tool_registry.turn_intent == Some("file_write")
+        && tool_registry.get("write_file").is_some()
+    {
+        if let Some(args) = crate::api::chat::question_workflow::answer_file(&history) {
+            agent_state.initial_tool = Some(("write_file", args));
+        }
+    }
     agent_state.load_history(history);
     if let Some(index) = turn_user_start {
         agent_state.set_turn_user_start(index + usize::from(!history_starts_with_system));
@@ -1982,6 +2011,97 @@ mod tests {
         let server =
             AppServer::new_with_control_session(&temp.0, ".", ControlSession::generate()).unwrap();
         (temp, Arc::new(server))
+    }
+
+    #[tokio::test]
+    async fn answer_then_approval_keeps_the_original_turn_and_the_selected_label() {
+        use crate::api::{chat::chat_handler, conversation_inputs::answer_handler};
+        use axum::{http::header::CONTENT_TYPE, routing::post, Router};
+        use serde_json::{json, Value};
+
+        async fn document(Json(request): Json<Value>) -> impl IntoResponse {
+            let result = request["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["role"] == "tool")
+                .unwrap();
+            let reply: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+            assert_eq!(reply["selected_label"], "乙");
+            assert_eq!(reply["answer"], "乙，封面蓝色");
+            let args = json!({"title":"乙","format":"docx","content":"封面蓝色"});
+            let call = json!({"index":0,"type":"function","id":"pending-doc","function":{"name":"create_document","arguments":args.to_string()}});
+            let event = json!({"id":"test","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[call]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":15,"completion_tokens":8,"total_tokens":23}});
+            (
+                [(CONTENT_TYPE, "text/event-stream")],
+                format!("data: {event}\n\ndata: [DONE]\n\n"),
+            )
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (_temp, server) = test_server("input-approval");
+        {
+            let mut config = server.config.write();
+            config.permissions.mode = crate::config::types::PermissionMode::FullApproval;
+            config.model.base_url = format!("http://{}", listener.local_addr().unwrap());
+            config.model.api_key = "test-key".into();
+            config.model.api_key_env.clear();
+            config.model.invoke_timeout_ms = 5_000;
+        }
+        let provider = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route("/chat/completions", post(document)),
+            )
+            .await
+            .unwrap()
+        });
+        let id = server.db.create_conversation("等待后交付").unwrap().id;
+        let request = serde_json::from_value(json!({"conversation_id":id,"message":"先问我选甲还是乙，等我回答后再生成一份 Word 文档","workspace_mode":"work"})).unwrap();
+        let start = chat_handler(State(server.clone()), Json(request))
+            .await
+            .unwrap();
+        let _ = to_bytes(start.into_response().into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let q = server
+            .db
+            .pending_conversation_inputs(&id)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let answer = serde_json::from_value(
+            json!({"revision":q.revision,"option_id":"choice_2","text":"封面蓝色"}),
+        )
+        .unwrap();
+        let resumed = answer_handler(State(server.clone()), Path(q.question_id), Json(answer))
+            .await
+            .unwrap();
+        let response = to_bytes(resumed.into_response().into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        provider.abort();
+        let log = String::from_utf8_lossy(&response);
+        assert!(
+            log.contains("user_input_resolved") && log.contains("approval_required"),
+            "{log}"
+        );
+        let pending = server.approval_store.pending_for(&id).unwrap();
+        assert_eq!(pending.tool_name, "create_document");
+        let binding = pending
+            .chat_turn_model
+            .expect("resumed tool must stay in the original turn");
+        assert_eq!(binding.conversation_id, id);
+        assert_eq!(binding.turn_id, q.run_id);
+        assert!(server.db.conversation_outputs(&id).unwrap().is_empty());
+        let raw = server
+            .db
+            .load_chat_messages(&id)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.role == "tool")
+            .unwrap();
+        let stored: Value = serde_json::from_str(raw.content.as_deref().unwrap()).unwrap();
+        assert_eq!(stored, json!({"option_id":"choice_2","text":"封面蓝色"}));
     }
 
     fn test_server_with_tool(

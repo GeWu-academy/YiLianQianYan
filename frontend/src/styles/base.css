@@ -19,6 +19,9 @@
     --surface-hover: rgba(246, 241, 247, 0.96);
     --titlebar-bg: rgba(255, 255, 255, 0.96);
     --text-primary: #292536;
+    /* Keep selected text independent of button and translucent surface colors. */
+    --text-selection-fg: #151732;
+    --text-selection-bg: #adbeff;
     --text-secondary: #696276;
     --text-faint: #797184;
     --text-disabled: #BDB8C5;
@@ -214,6 +217,8 @@
 
   :root.dark {
     color-scheme: dark;
+    --text-selection-fg: #ffffff;
+    --text-selection-bg: #514c99;
     --focus-outline: var(--accent-primary);
     --dark-font-weight-step: 100;
   }
@@ -244,8 +249,16 @@
   }
 
   ::selection {
-    color: var(--accent-contrast);
-    background: var(--accent-soft);
+    color: var(--text-selection-fg);
+    background-color: var(--text-selection-bg);
+    text-shadow: none;
+  }
+
+  @media (forced-colors: active) {
+    ::selection {
+      color: HighlightText;
+      background-color: Highlight;
+    }
   }
 
   .theme-mono h1,

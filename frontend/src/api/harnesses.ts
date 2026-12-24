@@ -17,7 +17,7 @@ export interface HarnessSettings { revision: number; active_id: string; groups: 
 export interface HarnessItem { id: string; name: string }
 export interface HarnessSkill extends HarnessItem { plugin_id: string | null }
 export interface HarnessWorkflow extends HarnessItem { description: string; plugin_id: string | null; ready: boolean; tool_ids: string[] }
-export interface HarnessAgent extends HarnessItem { plugin_id: string | null; allowed_tools: string[] }
+export interface HarnessAgent extends HarnessItem { plugin_id: string | null; allowed_tools: string[]; inherits_tool_groups?: boolean }
 export interface HarnessSnapshot {
   settings: HarnessSettings;
   system_groups: HarnessToolGroup[];

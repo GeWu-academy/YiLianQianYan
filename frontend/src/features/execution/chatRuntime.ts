@@ -3,6 +3,7 @@ import { sendMessage, stopGeneration, listConversationInputs, answerConversation
 import { approveAction, rejectAction, listPendingApprovals, getApproval } from "../../api/approvals";
 import { useApprovalStore } from "../../stores/approvalStore";
 import { createConversationRuntime } from "./conversationRuntime";
+import { notifyConversationHistoryChanged } from "../../components/chat/conversationHistoryEvents";
 
 /** One owner per conversation, independent of router and ChatView mounts. */
 export const chatRuntime = createConversationRuntime({
@@ -10,6 +11,8 @@ export const chatRuntime = createConversationRuntime({
   setWorkspaceMode: setConversationWorkspaceMode,
   rollbackMessage: rollbackConversationMessage,
   deleteMessage: deleteConversationMessage,
+  onQuestionChange: notifyConversationHistoryChanged,
+  answerSession: async () => (await import("./answerSession")).currentAnswerSession(),
   onApprovals(conversationId, approvals) {
     const store = useApprovalStore.getState();
     store.setApprovals([...store.approvals.filter((approval) => approval.conversation_id !== conversationId), ...approvals]);

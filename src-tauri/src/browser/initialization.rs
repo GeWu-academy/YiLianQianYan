@@ -81,6 +81,7 @@ impl NativeBrowserHost {
                 "The isolated visible browser is currently available on Windows only",
             ));
         }
+        let preview = request.chat_preview();
         let url = request
             .payload
             .get("url")
@@ -211,6 +212,16 @@ impl NativeBrowserHost {
                 tab_id.clone(),
                 TabState {
                     entry_url: parsed.to_string(),
+                    inline_conversation: if preview {
+                        request
+                            .owner
+                            .as_ref()
+                            .and_then(|o| o.conversation_id())
+                            .map(str::to_owned)
+                    } else {
+                        None
+                    },
+                    unmute_after_expand: false,
                     tab: tab.clone(),
                     context: lease,
                     proxy: proxy.clone(),
@@ -257,6 +268,11 @@ impl NativeBrowserHost {
                 .additional_browser_args(&args)
                 .devtools(false)
                 .zoom_hotkeys_enabled(true);
+                let builder = if preview {
+                    builder.focused(false)
+                } else {
+                    builder
+                };
                 #[cfg(windows)]
                 let builder = if let Some(id) = create_popup_id {
                     builder.with_environment(interactions::popup_environment(&id)?)
@@ -303,11 +319,23 @@ impl NativeBrowserHost {
                                     });
                                 }
                             }),
-                        LogicalPosition::new(90.0, 130.0),
-                        LogicalSize::new(900.0, 600.0),
+                        if preview {
+                            LogicalPosition::new(-4096., -4096.)
+                        } else {
+                            LogicalPosition::new(90., 130.)
+                        },
+                        if preview {
+                            LogicalSize::new(1120., 700.)
+                        } else {
+                            LogicalSize::new(900., 600.)
+                        },
                     )
                     .map_err(|e| e.to_string())?;
-                view.hide().map_err(|e| e.to_string())?;
+                // A hidden WebView2 controller stops producing frames. Keep only
+                // the off-canvas preview renderable, outside the parent's clip.
+                if !preview {
+                    view.hide().map_err(|e| e.to_string())?;
+                }
                 #[cfg(all(debug_assertions, feature = "native-browser-fixture"))]
                 fixture::pause("creation_registered", &fixture_operation, &fixture_tab);
                 Ok(view)
@@ -363,7 +391,9 @@ impl NativeBrowserHost {
             .expect("owned tab is registered")
             .tab
             .target();
-        if let Err(reason) = platform::harden(&view, proxy, status, self.clone(), target).await {
+        if let Err(reason) =
+            platform::harden(&view, proxy, status, self.clone(), target, preview).await
+        {
             self.retire_and_dispose(&tab_id).await?;
             return Err(error("native_hardening_failed", reason));
         }
@@ -380,6 +410,26 @@ impl NativeBrowserHost {
                 self.retire_and_dispose(&tab_id).await?;
                 return Err(error("native_popup_failed", reason));
             }
+        }
+        if preview {
+            let play = request.chat_media() == Some("play");
+            let mut captured = self
+                .chat_thumbnail(&view, &tab_id, parsed.as_str(), play, cancel)
+                .await;
+            if let Ok(ref mut reply) = captured {
+                if !cancel.is_cancelled()
+                    && self
+                        .retain_inline_page(request, &view, &tab_id, cancel)
+                        .await
+                        .is_ok()
+                {
+                    reply.data["player_ready"] = json!(play && reply.data["has_video"] == true);
+                    reply.data["inline_ready"] = json!(true);
+                    return captured;
+                }
+            }
+            self.retire_and_dispose(&tab_id).await?;
+            return captured;
         }
         self.update(&tab_id, |state| state.ready = true);
         if popup_id.is_some()

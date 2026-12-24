@@ -83,7 +83,7 @@
 .dw-clock-faces button { padding-block: 5px; border-radius: 7px; background: var(--surface-muted); }
 .dw-clock-faces button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-soft-fg); box-shadow: inset 0 0 0 1px var(--accent-primary); }
 .dw-style-checks { border-top: 1px solid var(--border-soft); padding-top: 11px; }
-:is(.dw-style-checks, .dw-preferences) input[type="checkbox"] {
+:is(.dw-style-checks, .dw-preferences, .settings-autostart) input[type="checkbox"] {
   appearance: none;
   flex: none;
   width: 32px;
@@ -92,14 +92,14 @@
   padding: 2px;
   background: color-mix(in srgb, var(--text-secondary) 34%, transparent);
 }
-:is(.dw-style-checks, .dw-preferences) input[type="checkbox"]::before {
+:is(.dw-style-checks, .dw-preferences, .settings-autostart) input[type="checkbox"]::before {
   content: ""; display:block; height:14px; width:14px; border-radius:50%; background:white;
   box-shadow:0 1px 3px #17273d36; transition:transform 140ms ease-out;
 }
-:is(.dw-style-checks, .dw-preferences) input[type="checkbox"]:checked { background:var(--accent-primary); }
-:is(.dw-style-checks, .dw-preferences) input[type="checkbox"]:checked::before { transform:translateX(14px); }
+:is(.dw-style-checks, .dw-preferences, .settings-autostart) input[type="checkbox"]:checked { background:var(--accent-primary); }
+:is(.dw-style-checks, .dw-preferences, .settings-autostart) input[type="checkbox"]:checked::before { transform:translateX(14px); }
 @media (prefers-reduced-motion: reduce) {
-  :is(.dw-style-checks, .dw-preferences) input[type="checkbox"]::before { transition: none; }
+  :is(.dw-style-checks, .dw-preferences, .settings-autostart) input[type="checkbox"]::before { transition: none; }
 }
 .dw-style-reset { display:flex; width:fit-content; align-items:center; gap:5px; justify-self:end; color:var(--text-secondary); font-size:12px; }
 .dw-style-reset:hover { color:var(--accent-soft-fg); }
@@ -121,6 +121,6 @@
   .dw-style-sliders label { gap: 5px; }
 }
 @media (forced-colors:active) {
-  :is(.dw-style-checks, .dw-preferences) input[type="checkbox"] { appearance:auto; }
-  :is(.dw-style-checks, .dw-preferences) input[type="checkbox"]::before { display:none; }
+  :is(.dw-style-checks, .dw-preferences, .settings-autostart) input[type="checkbox"] { appearance:auto; }
+  :is(.dw-style-checks, .dw-preferences, .settings-autostart) input[type="checkbox"]::before { display:none; }
 }

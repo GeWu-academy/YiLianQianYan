@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {FileAudio,Monitor,Paperclip,PhoneCall,Plus,X} from "lucide-react";
+import {BookOpen,FileAudio,Monitor,Paperclip,PhoneCall,Plus,X} from "lucide-react";
 import {ComposerPopover} from "./ComposerPopover";
 import {useRecognitionMode} from "../../features/voice/recognitionMode";
 import {showToast} from "../ui";
@@ -7,8 +7,9 @@ import {showToast} from "../ui";
 type Props={
   attach:()=>void; capture?:()=>void; call?:()=>void; blocked:boolean;
   voiceBusy:boolean;insert:(text:string)=>void;
+  skill?:()=>void;
 };
-export default function ComposerExtras({attach,capture,call,blocked,voiceBusy,insert}:Props){
+export default function ComposerExtras({attach,capture,call,blocked,voiceBusy,insert,skill}:Props){
  const file=useRef<HTMLInputElement>(null);
  const current=useRef<AbortController>();
  const [progress,status]=useState("");
@@ -29,6 +30,7 @@ export default function ComposerExtras({attach,capture,call,blocked,voiceBusy,in
    <ComposerPopover label="添加与更多" className="composer-add" trigger={<Plus size={19}/>}>
     {close=><div className="composer-extras">
      <button type="button" disabled={blocked} onClick={()=>{close();attach()}}><Paperclip size={17}/>导入资源</button>
+     {skill&&<button type="button" onClick={()=>{close();skill()}}><BookOpen size={17}/>选择技能<kbd className="ml-auto text-xs">/</kbd></button>}
      {capture&&<button type="button" disabled={blocked} onClick={()=>{close();capture()}}><Monitor size={17}/>选取屏幕画面</button>}
      {mode==="local"&&<button type="button" disabled={voiceBusy||!!progress} onClick={()=>{close();file.current?.click()}}><FileAudio size={17}/>转写音频文件</button>}
      {call&&<button type="button" disabled={voiceBusy} onClick={()=>{close();call()}}><PhoneCall size={17}/>与小涟语音对话</button>}

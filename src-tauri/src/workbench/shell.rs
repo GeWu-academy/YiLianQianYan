@@ -6,7 +6,7 @@ use windows::{
         Foundation::{HWND, POINT, RECT},
         Graphics::Gdi::{
             ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, EqualRgn, GetWindowRgn,
-            ScreenToClient, SetWindowRgn, HRGN, RGN_OR,
+            GetWindowRgnBox, ScreenToClient, SetWindowRgn, HRGN, NULLREGION, RGN_OR,
         },
         UI::{
             HiDpi::{
@@ -28,6 +28,10 @@ unsafe fn process_id(hwnd: HWND) -> u32 {
     let mut pid = 0;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
     pid
+}
+
+pub(super) fn owns_board(raw: isize) -> bool {
+    unsafe { process_id(HWND(raw as _)) == std::process::id() }
 }
 
 unsafe fn desktop_view(owner: HWND, shell_pid: u32) -> Option<HWND> {
@@ -100,6 +104,9 @@ async fn on_window<T: Send + 'static>(
 // or its parent, and native show/hide must use the same visibility mechanism.
 pub(super) async fn set_visible(win: &WebviewWindow, visible: bool) -> Result<(), String> {
     on_window(win, move |hwnd| unsafe {
+        if !visible {
+            super::icon_layer::release(hwnd);
+        }
         // IsWindowVisible also depends on Explorer's ancestors. Only change
         // the widget's own visibility bit when it differs from the request.
         if (GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE.0 != 0) == visible {
@@ -130,6 +137,9 @@ pub(super) async fn project(
     initialize: bool,
 ) -> Result<Rect, String> {
     on_window(win, move |hwnd| unsafe {
+        if process_id(hwnd) != std::process::id() {
+            return Err("桌面宿主已退出".into());
+        }
         if initialize {
             set_regions(hwnd, &[], [1.0, 1.0])?;
         }
@@ -137,6 +147,9 @@ pub(super) async fn project(
         let (parent, icons) =
             desktop(Some(current_parent)).ok_or("找不到 Windows Explorer 的桌面窗口")?;
         let reparent = current_parent != parent;
+        if initialize || reparent {
+            super::icon_layer::recover_orphan(parent);
+        }
         if reparent {
             // Reparenting across DPI awareness modes can change the entire app's DPI mode.
             if !AreDpiAwarenessContextsEqual(
@@ -169,6 +182,9 @@ pub(super) async fn project(
                 break;
             }
             previous = GetWindow(sibling, GW_HWNDPREV);
+        }
+        if reparent || current != intended {
+            super::icon_layer::release(hwnd);
         }
         if reparent || current != intended || previous.is_err() {
             let mut point = POINT {
@@ -263,6 +279,9 @@ pub(super) async fn regions(
     regions: Vec<Region>,
     viewport: [f64; 2],
     private_page: Option<bool>,
+    managed_icons: bool,
+    input_ready: bool,
+    blank_page: bool,
     menu_open: bool,
     wheel_pages: bool,
     wheel_icons: bool,
@@ -300,7 +319,17 @@ pub(super) async fn regions(
             })
             .map_err(strerr)?;
         }
+        if !managed_icons {
+            super::icon_layer::release(hwnd);
+        }
         set_regions(hwnd, &regions, viewport)?;
+        let has_content = GetWindowRgnBox(hwnd, &mut RECT::default()).0 > NULLREGION.0;
+        super::gestures::set_empty_ready(hwnd, input_ready && !has_content);
+        if managed_icons {
+            // Only a deliberately blank, interactive page may own an empty
+            // region. Startup and failed renders must leave Explorer usable.
+            super::icon_layer::configure(hwnd, has_content || (input_ready && blank_page))?;
+        }
         let mut client = RECT::default();
         GetClientRect(hwnd, &mut client).map_err(strerr)?;
         let launch_grids = launch_grids

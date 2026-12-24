@@ -7,7 +7,7 @@ import { openInSystemBrowser } from "../../components/chat/externalLink";
 import { browserOrigin, normalizeBrowserAddress, resolveBrowserInput } from "./browserPolicy";
 import BrowserChrome from "./BrowserChrome";
 import BrowserStartPage from "./BrowserStartPage";
-import UnknownBrowserReview from "./UnknownBrowserReview";
+import UnknownBrowserReview, { reviewForTab, needsBrowserReview } from "./UnknownBrowserReview";
 import NativeBrowserNotice from "./NativeBrowserNotice";
 import SiteManager from "./SiteManager";
 import PendingNativeActions from "./PendingNativeActions";
@@ -95,6 +95,7 @@ export default function BrowserPage({ detached = false }: {detached?: boolean}) 
  function selectTab(tab: BrowserTab) {
   newSession.current = false;
   setSelected(tab.tab_id);
+  setError("");
   setAddress(tab.url);
   setFindOpen(false);setFindResult(null);
  }
@@ -183,19 +184,25 @@ export default function BrowserPage({ detached = false }: {detached?: boolean}) 
  const projectName=workspaces.find(w=>w.id===(current?.workspace_id||project))?.name;
  const requests=ui.requests.filter(request=>!detached||request.tab_id===query.get("tab"));
  const starting = available && !current && !detached;
+ const reviewRequired = needsBrowserReview(error);
+ const reviewQueue = reviewForTab(unknown, current, detached);
+ const showReview = () => { setDialog("review"); void refresh(); };
  return <section className={`browser-page ${detached?"browser-page-detached":""}`} aria-label="内置浏览器">
  <BrowserChrome detached={detached} tabs={tabs.filter(tab => !detached || tab.tab_id === query.get("tab"))}
   selected={selected} current={current} address={address} project={project} workspaces={workspaces}
-  sites={sites} busy={busy} available={available} starting={starting} unknownCount={unknown.length} projectName={projectName}
+  sites={sites} busy={busy} available={available} starting={starting} unknownCount={reviewQueue.length} projectName={projectName}
   onSelect={selectTab} onStart={startSession} onAddress={setAddress} onProject={setProject}
   onNavigate={() => void navigate()} onAction={name => void action(name)}
-  onManageSites={() => setDialog("sites")} onReview={() => setDialog("review")}
+  onManageSites={() => setDialog("sites")} onReview={showReview}
   onOpenSite={site => void open(site.url, site)} onExternal={openExternal}
   onMove={() => void action("present", {mode: detached || current?.mode === "detached" ? "embedded" : "detached"})}
   onCloseTab={requestClose} onHistory={()=>setDialog("history")} onTools={()=>setDialog("tools")} onCredentialVault={()=>setDialog("vault")} addressRef={addressRef}/>
  {findOpen&&current&&<BrowserFindBar query={findQuery} result={findResult} error={findError} busy={busy} onQuery={value=>{setFindQuery(value);setFindResult(null);}} onFind={backwards=>void find(backwards)} onClose={()=>{setFindOpen(false);void find(false,"");}}/>}
  {requests.length>0&&<div className="browser-request-banner" role="status"><span>网页有 {requests.length} 项请求等待处理</span><Button size="sm" variant="secondary" onClick={()=>setDialog("requests")}>查看网页请求（{requests.length}）</Button></div>}
- {error&&<div className="browser-error"><ErrorState title="浏览器操作未完成" description={error} action={<Button variant="secondary" size="sm" onClick={()=>{setError("");void refresh();}}>重新检查</Button>}/></div>}
+ {error&&<div className="browser-error">{reviewRequired
+  ? <ErrorState title="请先核对上一次操作" description="当前标签页有操作尚未确认结果。核对后可继续操作，也可以新建标签页浏览其他网站。"
+     action={<Button variant="secondary" size="sm" onClick={showReview}>查看待审阅操作</Button>}/>
+  : <ErrorState title="浏览器操作未完成" description={error} action={<Button variant="secondary" size="sm" onClick={()=>{setError("");void refresh();}}>重新检查</Button>}/>}</div>}
  {current?.error&&dismissedNotice!==noticeKey&&<NativeBrowserNotice message={current.error} onDismiss={()=>setDismissedNotice(noticeKey)}/>}
  <div ref={canvas} className="browser-canvas" data-testid="native-browser-viewport">
  {!available ? <EmptyState title="请在桌面应用中打开浏览器" description="桌面应用提供原生网页显示。你仍可以管理项目站点。" />
@@ -205,7 +212,7 @@ export default function BrowserPage({ detached = false }: {detached?: boolean}) 
    : current.mode === "detached" && !detached ? <EmptyState title="网页正在独立窗口显示" description="使用工具栏的“回到主窗口”可移动当前页面并保留会话。" />
    : <p className="browser-native-placeholder">原生网页区域</p>}
  </div>
- {dialog==="review"&&<UnknownBrowserReview operations={detached?unknown.filter(op=>!op.target||op.target.tab_id===current?.tab_id):unknown} tabs={tabs} onClose={()=>setDialog(null)} onReviewed={()=>void refresh()} onInspect={tabId=>{newSession.current=false;setSelected(tabId);setDialog(null);}}/>}
+ {dialog==="review"&&<UnknownBrowserReview operations={reviewQueue} tabs={tabs} onClose={()=>setDialog(null)} onReviewed={()=>{if(reviewRequired)setError("");void refresh();}} onInspect={tabId=>{newSession.current=false;setSelected(tabId);setDialog(null);}}/>}
  {sitesOpen&&<SiteManager workspaces={workspaces} workspaceId={project} initialView={dialog==="history"?"history":dialog==="editor"?"editor":"sites"} initialUrl={current?.url||address} initialTitle={current?.title} onClose={()=>setDialog(null)} onOpen={site=>void open(site.url,site)}/>}
  {dialog==="requests"&&<PendingNativeActions requests={requests} onClose={()=>setDialog(null)} onResolved={refresh}/>}
  {dialog==="vault"&&<BrowserCredentialVault origin={current?.url ?? ""} onClose={()=>setDialog(null)}/>}

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationActivity } from "../../features/execution/conversationRuntime";
-import { relayProactiveNotice, useDesktopPetChatActivity, useDesktopPetChatBridge } from "./desktopPetChat";
+import {withinQuietHours, relayProactiveNotice, useDesktopPetChatActivity, useDesktopPetChatBridge } from "./desktopPetChat";
 import { useDesktopWorkbenchBridge } from "./desktopWorkbenchBridge";
 
 type Listener = (event: { payload: unknown }) => unknown;
@@ -14,6 +14,7 @@ const bridge = vi.hoisted(() => ({
   navigate: vi.fn(),
   request: vi.fn(),
   subscribeEvents: vi.fn(),
+  proactive:vi.fn(),
   toast: vi.fn(),
 }));
 
@@ -36,6 +37,7 @@ vi.mock("./desktopWindows", () => ({
   currentDesktopWindowModule: () => bridge.module,
 }));
 vi.mock("../../api/productManagement", () => ({ managementRequest: bridge.request }));
+vi.mock("../../api/proactive",()=>({getProactive:bridge.proactive}));
 vi.mock("../../api/events", () => ({ subscribeToEvents: bridge.subscribeEvents }));
 vi.mock("../../components/ui", () => ({ showToast: bridge.toast }));
 vi.mock("../../components/ui/CyreneToast", () => ({ showToast: bridge.toast }));
@@ -98,6 +100,38 @@ describe("desktop card navigation and pet activity bridges", () => {
     expect(bridge.open).not.toHaveBeenCalled();
     expect(bridge.navigate).not.toHaveBeenCalled();
     expect(bridge.toast).toHaveBeenCalledOnce();
+  });
+
+  it("suppresses the configured night window even when fullscreen reminders are on",()=>{
+    expect(withinQuietHours(22,23,7)).toBe(false);
+    expect(withinQuietHours(23,23,7)).toBe(true);
+    expect(withinQuietHours(2,23,7)).toBe(true);
+    expect(withinQuietHours(7,23,7)).toBe(false);
+    expect(withinQuietHours(12,11,15)).toBe(true);
+    expect(withinQuietHours(0,0,0)).toBe(false);
+  });
+
+  it("delivers one actionable time-only agenda notice, never a task title", async()=>{
+    vi.stubGlobal("localStorage",{getItem:(key:string)=>key==="yilian.system.notice.agenda"?"on":null});
+    bridge.subscribeEvents.mockReturnValue(new AbortController());
+    bridge.proactive.mockResolvedValue({activity:"busy",settings:{quiet_start:0,quiet_end:0,enabled:true,paused:false}});
+    const observed=vi.fn();
+    useDesktopPetChatBridge(true);
+    useDesktopPetChatActivity(vi.fn(),observed);
+    await vi.waitFor(()=>expect(bridge.subscribeEvents).toHaveBeenCalledOnce());
+    const fire=(message:string,fullscreenOnly=false)=>window.dispatchEvent(Object.assign(new Event("yilian:pet-agenda-due"),{detail:{message,fullscreenOnly}}));
+    fire("private title");
+    fire("10:00 待办提醒",true);
+    expect(bridge.proactive).not.toHaveBeenCalled();
+    fire("10:00 待办提醒");fire("10:00 待办提醒");
+    await vi.waitFor(()=>expect(observed).toHaveBeenCalledOnce());
+    expect(observed.mock.calls[0][0]).toMatchObject({label:"10:00 待办提醒",reminder:true,fullscreenOnly:false});
+    observed.mock.calls[0][0].open();
+    await vi.waitFor(()=>expect(bridge.open).toHaveBeenCalledExactlyOnceWith("/today"));
+    bridge.proactive.mockResolvedValue({activity:"idle",settings:{enabled:true,paused:true}});
+    fire("12:00 待办提醒");
+    await vi.waitFor(()=>expect(bridge.proactive).toHaveBeenCalledTimes(2));
+    expect(observed).toHaveBeenCalledOnce();
   });
 
   it("only hands anonymous progress to an attached pet and opens the matching thread once on click", async () => {

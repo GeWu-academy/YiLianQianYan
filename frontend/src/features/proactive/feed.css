@@ -85,3 +85,28 @@
  .pa-page .pa-toolbar>div:first-child{width:auto;flex:none}
  .pa-page .pa-search{width:auto}
 }
+
+.life-post .life-moods { justify-content:flex-start; gap:5px; }
+.life-moods button, .life-head .life-mood { padding:5px 10px; border-radius:10px; }
+.life-mood { display:inline-flex; align-items:center; gap:6px; font-size:var(--font-size-meta); color:var(--text-secondary); }
+.life-mood svg { color:var(--desk-accent); }
+.life-mood[data-mood="开心"] svg { color:#de900e; fill:#ffd688; }
+.life-mood[data-mood="平静"] svg { color:#139481; }
+.life-mood[data-mood="期待"] svg { color:#e86398; }
+.life-mood[data-mood="低落"] svg { color:#447fc5; }
+.life-head .life-mood,.life-moods button:hover { background:var(--surface-muted); }
+.life-moods button { display:flex; align-items:center; border:1px solid var(--border-soft); }
+.life-moods [aria-pressed=true] { background:var(--desk-wash); border-color:var(--desk-accent); }
+.life-moods [aria-pressed=true] span { color:var(--desk-accent); font-weight:600; }
+.life-post textarea:focus-visible,.life-moods button:focus-visible { outline:2px solid var(--desk-accent); outline-offset:1px; }
+.life-actions button[aria-pressed=true] { color:var(--danger-fg); background:var(--danger-soft); }
+.life-actions button[aria-pressed=true] svg { color:#ec6998; }
+@media(prefers-reduced-motion:no-preference) {
+  .life-moods button:hover svg, .life-actions button[aria-pressed=true] svg { animation:life-pop .38s ease; }
+  .life-card { animation:fade-in .18s ease-out; }
+}
+@keyframes life-pop { 40% { transform:translateY(-2px) scale(1.27) rotate(-10deg); } }
+@media(max-width:720px) {
+  .life-moods button { padding:4px 6px; }
+  .life-mood { gap:4px; font-size:13px; }
+}

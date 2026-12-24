@@ -57,17 +57,23 @@ pub(super) fn pressure_limit() -> usize {
     }
     state.0.refresh_memory();
     state.0.refresh_cpu_usage();
-    let free = state.0.available_memory();
-    let cpu = state.0.global_cpu_usage();
-    state.2 = if cpu >= 90.0 || free < 1024 * 1024 * 1024 {
+    // CPU usage is a delta. The first Windows refresh can report 100% while
+    // establishing the baseline. Memory is already valid on this refresh.
+    let cpu = state.1.map(|_| state.0.global_cpu_usage());
+    state.2 = limit_for_load(state.0.available_memory(), cpu);
+    state.1 = Some(Instant::now());
+    state.2
+}
+
+fn limit_for_load(free_bytes: u64, cpu_percent: Option<f32>) -> usize {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    if free_bytes < GIB || cpu_percent.is_some_and(|cpu| cpu >= 90.0) {
         1
-    } else if cpu >= 75.0 || free < 2048 * 1024 * 1024 {
+    } else if free_bytes < 2 * GIB || cpu_percent.is_some_and(|cpu| cpu >= 75.0) {
         2
     } else {
         MAX_PARALLEL_NODES
-    };
-    state.1 = Some(Instant::now());
-    state.2
+    }
 }
 
 /// Latest attempt projection consumed by the pure scheduler. A succeeded
@@ -370,6 +376,24 @@ mod tests {
     use super::*;
     use crate::modules::task::{GraphRevision, TaskEdge, TaskGraphId, TaskNode, TaskNodeKind};
     use serde_json::json;
+
+    #[test]
+    fn first_sample_still_limits_parallelism_when_memory_is_low() {
+        let gib = 1_u64 << 30;
+        assert_eq!(limit_for_load(2 * gib, None), MAX_PARALLEL_NODES);
+        assert_eq!(limit_for_load(gib, None), 2);
+        assert_eq!(limit_for_load(gib - 1, None), 1);
+    }
+
+    #[test]
+    fn measured_cpu_and_memory_use_the_stricter_limit() {
+        let gib = 1_u64 << 30;
+        assert_eq!(limit_for_load(2 * gib, Some(74.9)), MAX_PARALLEL_NODES);
+        assert_eq!(limit_for_load(2 * gib, Some(75.0)), 2);
+        assert_eq!(limit_for_load(2 * gib, Some(90.0)), 1);
+        assert_eq!(limit_for_load(gib, Some(100.0)), 1);
+        assert_eq!(limit_for_load(gib - 1, Some(80.0)), 1);
+    }
 
     #[test]
     fn priority_and_conflicts_keep_unrelated_work_running() {

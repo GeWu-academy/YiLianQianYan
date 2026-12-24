@@ -77,13 +77,22 @@ impl BashTool {
         let timeout_ms = args["timeout_ms"]
             .as_u64()
             .unwrap_or(30000)
-            .max(1000)
-            .min(300000);
+            .clamp(1000, 3_600_000);
 
+        // The managed runner decodes UTF-8. Windows PowerShell otherwise writes
+        // diagnostics and paths in the active OEM code page.
+        let windows_command;
         let (program, argv): (&str, Vec<&str>) = if cfg!(target_os = "windows") {
+            windows_command =
+                format!("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n{command}");
             (
                 "powershell.exe",
-                vec!["-NoProfile", "-NonInteractive", "-Command", command],
+                vec![
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    windows_command.as_str(),
+                ],
             )
         } else {
             ("bash", vec!["-c", command])
@@ -147,7 +156,7 @@ impl Tool for BashTool {
                 },
                 "timeout_ms": {
                     "type": "number",
-                    "description": "超时毫秒，默认30000"
+                    "description": "超时毫秒，默认30000，上限3600000。有限长任务请为实际耗时预留时间"
                 }
             },
             "required": ["command"]

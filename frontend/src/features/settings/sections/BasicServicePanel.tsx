@@ -213,6 +213,22 @@ export default function BasicServicePanel({ kind, onClose }: { kind: BasicServic
                 {!draft.provider_account_id && !showAddress && <Input label="API 地址" value={base}
                   onChange={(event) => { setBase(event.target.value); setCredentialModelId(""); }} />}
                 <Input label="显示名称" value={draft.label} onChange={(event) => setDraft({ ...draft, label: event.target.value })} />
+                {vision && <>
+                  <Select label="识图失败时" value={String(draft.parameters?.vision_attempts ?? 1)}
+                    options={[
+                      { value: "1", label: "仅请求一次" },
+                      { value: "2", label: "调整输出后重试一次" },
+                      { value: "4", label: "允许重试和分区识别，最多四次" },
+                    ]}
+                    onChange={(event) => setDraft({ ...draft, parameters: { ...draft.parameters, vision_attempts: Number(event.target.value) } })} />
+                  <p className="settings-help">次数按每张图、每个服务档案计算。重试会再次发送原图或局部图片，可能产生额外费用。</p>
+                  <Select label="识图思考模式" value={String(draft.parameters?.vision_thinking ?? "standard")}
+                    options={[
+                      { value: "standard", label: "标准，优先直接作答" },
+                      { value: "thinking", label: "深入分析，需模型支持" },
+                    ]}
+                    onChange={(event) => setDraft({ ...draft, parameters: { ...draft.parameters, vision_thinking: event.target.value } })} />
+                </>}
                 {!vision && <Select label="图像协议" options={adapters} value={draft.adapter}
                   onChange={(event) => setDraft({ ...draft, adapter: event.target.value as BasicServiceProfile["adapter"] })} />}
                 {draft.id && <div className="flex flex-wrap gap-2">

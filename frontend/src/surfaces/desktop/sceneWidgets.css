@@ -1,0 +1,183 @@
+/* Scene-specific surfaces follow the active page. Preserve the user's own primary desktop. */
+/* One palette per desktop. Only the optical refraction follows local pixels. */
+.dw-workbench[data-scene][data-backdrop]:not([data-backdrop=daylight]) .dw-card{
+  --text-primary:#fcfdff;--text-secondary:#e1ecff;--text-muted:#d9e6ff;--border-soft:#cfddff26;
+  --surface-solid:#263c62;--accent-soft-fg:#9ae6ff;--dw-ink:#c4d6ff;--dw-highlight:#b5dbff22;
+  --dwa-ink:#8fe5ff;--studio-pane:rgba(27,51,94,.74);
+  --studio-highlight:rgb(200 225 255/.13);--studio-selected:#5594cf55;
+  --liquid-base:#14294b;--liquid-highlight:#cef5ff59;--liquid-reflect:#9abefe24;--liquid-tone:#6e96dc;
+  --studio-text-shadow:0 1px 3px #071427ab,0 0 8px #03123142;--liquid-hairline:#d9f2ff25;
+  --liquid-shadow:rgb(0 7 25/.32);--dw-clock-weight:340;
+  --studio-label-halo:#04102ce0;
+  color-scheme:dark;
+}
+.dw-workbench[data-scene][data-backdrop=daylight] .dw-card{
+  --text-primary:#12172e;--text-secondary:#343951;--text-muted:#3b425e;--dw-ink:#4d5576;--border-soft:#46446a21;
+  --surface-solid:#fcfcff;--accent-soft-fg:#434db1;--dwa-ink:#4146b0;
+  --studio-label-halo:#fffffff2;
+  --studio-pane:#fafdffd1;--liquid-base:#fbfcff;--liquid-reflect:#fffd;--liquid-highlight:#fff9;--liquid-tone:#bdb8ec;--studio-text-shadow:0 1px 2px #ffffff9e,0 0 7px #ffffff40;--studio-highlight:#fff5;--studio-selected:#b6bbfc57;--dw-highlight:#bccaff42;color-scheme:light;
+}
+.dw-workbench[data-scene][data-backdrop][data-editing=false] .dw-card[data-kind]:not([data-no-background=true]){
+  color:var(--text-primary);
+}
+.dw-workbench[data-scene][data-backdrop][data-editing=false] .dw-card :is(.dw-slot-label,.dw-container-row,.ds-clock,.dwa-heading,.dwa-link,.dwa-preview,.dwa-all-due,.dwa-tabs) {
+  text-shadow:var(--studio-text-shadow);
+}
+.dw-workbench[data-scene][data-backdrop][data-editing=false] .dw-card[data-kind=grid]:not([data-no-background]) .dw-slot-label{
+  text-shadow:0 0 2px var(--studio-label-halo),0 1px 4px var(--studio-label-halo),var(--studio-text-shadow);
+}
+/* Frosted cards carry their tint directly. Liquid cards already tint the
+   inside of the lens, so don't paint a second pane behind it. */
+.dw-workbench[data-scene][data-backdrop][data-editing=false][data-material=frosted] .dw-card[data-kind]:not([data-no-background=true]),
+.dw-workbench[data-scene][data-backdrop][data-editing=false] .dw-card[data-kind][data-no-glow]:not([data-no-background=true]){
+  background:linear-gradient(145deg,var(--studio-highlight),transparent 64%),color-mix(in srgb,var(--studio-pane) var(--dw-glass-strength),transparent);
+  box-shadow:inset 0 1px 0 #fff3,inset 0 -1px 0 #b7d6ff2e,0 12px 38px #01092233;
+  backdrop-filter:blur(14px) saturate(128%);
+}
+.dw-workbench[data-scene][data-backdrop][data-editing=false] .dw-card:not([data-no-border=true])::after{
+  background:linear-gradient(124deg,#fff9,#c4d6ff22 35%,#98d2fa40 69%,#77e7ffd1 84%,#ccb7ffbf 95%,#ffcb9e);padding:1px;
+}
+.dw-workbench[data-scene] .dw-agenda{background:transparent;padding:clamp(9px,4.8cqw,23px);gap:clamp(6px,3cqh,14px)}
+.dw-workbench[data-scene][data-backdrop] .dw-card[data-kind=agenda]{--dwa-ink:var(--accent-soft-fg)}
+.ds-progress{display:none}
+.dw-workbench[data-scene] .ds-progress{width:36px;height:36px;position:relative;display:grid;place-items:center;margin-left:auto;flex:none}
+.ds-progress svg{position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke-width:2.5;stroke:currentColor;stroke-linecap:round}
+.ds-progress circle:first-child{opacity:.18}.ds-progress b{font-size:11px;font-variant-numeric:tabular-nums}.ds-progress small{font-size:9px}
+.dw-workbench[data-scene] .dwa-heading{padding:0;gap:9px}.dw-workbench[data-scene] .dwa-heading strong{font-size:clamp(15px,5cqw,22px);margin:0}
+.dw-workbench[data-scene] .dwa-heading>svg:last-child{display:none}
+.dw-workbench[data-scene] .dwa-tabs{padding:3px;gap:2px;background:color-mix(in srgb,var(--text-primary) 6%,transparent)}
+.dw-workbench[data-scene] .dwa-tabs button{min-height:clamp(24px,8cqh,36px);font-size:clamp(11px,3.7cqw,15px)}
+.dw-workbench[data-scene] .dwa-tabs button[aria-pressed=true]{background:var(--studio-selected,var(--surface-solid));color:var(--text-primary);box-shadow:inset 0 1px 0 #fff2,0 2px 5px #05112a14}
+.dw-workbench[data-scene] .dwa-link b{font-size:clamp(13px,4.25cqw,18px);font-weight:550}
+.dw-workbench[data-scene] .dwa-list:has(.dwa-row){display:grid;grid-auto-rows:max(48px,20%);align-content:start}
+.dw-workbench[data-scene] .dwa-row{min-height:0;gap:clamp(2px,1.5cqw,8px)}
+.dw-workbench[data-scene] .dwa-list{scrollbar-gutter:stable;scrollbar-color:#a7c4ee66 transparent;margin-right:-6px}
+.dw-workbench[data-scene] .dwa-empty{color:var(--text-secondary)}
+.ds-filter{display:flex;align-items:center;justify-content:space-between;padding:6px 9px;color:var(--dwa-ink);background:var(--studio-selected,var(--dw-highlight));font-size:13px;gap:3px}
+.ds-filter b{font-weight:500}
+.dw-workbench[data-editing=false] .dw-card[data-kind=clock][data-calendar=true]{container:month / size;padding:0;}
+.ds-clock{height:100%;width:100%;padding:clamp(6px,5.7cqw,26px);display:flex;flex-direction:column;text-align:center;gap:3.2cqh;color:var(--text-primary)}
+.ds-clock time{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.1cqh;flex:0 0 31%;font-variant-numeric:tabular-nums;}
+.dw-workbench[data-material][data-editing=false] .dw-card[data-kind=clock][data-calendar=true][data-narrow=false] .ds-clock .dw-clock-time{
+  font-family:var(--dw-clock-font);font-size:min(26cqw,17cqh);letter-spacing:-.055em;line-height:1.05;font-weight:var(--dw-clock-weight);
+}
+.dw-workbench .ds-clock .dw-clock-date{font-size:clamp(11px,5.7cqw,18px);display:flex;justify-content:center;gap:7px;line-height:1.3;color:var(--text-secondary)}
+.ds-month{border-top:1px solid var(--border-soft);display:flex;flex:1;min-height:0;flex-direction:column;gap:.5cqh;padding-top:2cqh}
+.ds-month header{display:flex;align-items:center}
+.ds-month button{display:grid;place-items:center;min-width:0;min-height:0;position:relative;line-height:1;border-radius:9px;color:inherit;font-variant-numeric:tabular-nums}
+.ds-month header button{min-height:clamp(18px,7cqh,31px);min-width:clamp(19px,11cqw,35px)}
+.ds-month header button:first-child{font-size:clamp(11px,5.9cqw,17px);font-weight:600;margin-right:auto;padding-inline:4px}
+.ds-days{display:grid;grid-template-columns:repeat(7,1fr);flex:1;min-height:0;font-size:clamp(10px,min(5.45cqw,3.9cqh),17px)}
+.ds-days span{display:grid;place-items:center;color:var(--text-secondary);font-size:.87em}
+.ds-days button[aria-current=date]{background:var(--accent-soft-fg);color:var(--surface-solid);font-weight:700}
+.ds-days button[data-event]::after{content:"";position:absolute;width:4px;height:4px;border-radius:50%;bottom:3%;background:var(--accent-soft-fg)}
+.ds-days button[data-event=due]::after{background:#ff956a}
+.ds-days button[aria-current=date]::after{background:currentColor}
+.ds-month button:enabled:hover:not([aria-current]),.ds-days button[aria-pressed=true]:not([aria-current]){background:var(--dw-highlight)}
+.ds-days button[aria-pressed=true],.ds-month button:focus-visible,.ds-dock button:focus-visible{outline:2px solid var(--accent-soft-fg);outline-offset:-2px}
+.dw-workbench[data-editing=false] .dw-card[data-kind=grid][data-dock=true]{padding:0;container:dock / size}
+.ds-dock{display:flex;align-items:center;justify-content:space-evenly;height:100%;width:100%;gap:1.5cqw;padding-inline:2cqw}
+.ds-dock button{flex:1;min-width:0;position:relative;display:grid;place-items:center;height:100%;border-radius:12px}
+.ds-dock button span{width:min(70cqh,12cqw);max-width:55px;aspect-ratio:1;border-radius:28%;color:white;display:grid;place-items:center;background:linear-gradient(160deg,var(--top),var(--base));box-shadow:inset 0 1px 1px #fff8,0 3px 7px #0614322b}
+.ds-dock svg{width:64%;height:64%}
+.ds-dock [data-tone=blue]{--top:#51caff;--base:#1f59ce}
+.ds-dock [data-tone=coral]{--top:#ff9a93;--base:#ef375e}
+.ds-dock [data-tone=amber]{--top:#ffd769;--base:#f39222}
+.ds-dock [data-tone=mint]{--top:#54ebcb;--base:#008e88}
+.ds-dock [data-tone=lilac]{--top:#c090ff;--base:#6a45e0}
+.ds-dock [data-tone=add] span{background:var(--dw-highlight);box-shadow:inset 0 0 0 1px var(--border-soft);color:var(--text-primary)}
+.ds-dock i{position:absolute;right:12%;top:12%;height:8px;width:8px;border-radius:50%;background:#ff694f;box-shadow:0 0 0 1px white}
+@container month (width<176px) or (height<270px){.ds-clock time{flex-basis:24%;gap:0}.ds-clock{gap:2cqh;padding:5px}.ds-days button[data-event]::after{height:2px;width:3px}.ds-month{padding-top:1cqh}.ds-month header button:first-child{padding-inline:1px}.dw-workbench .ds-clock .dw-clock-date{font-size:10px}}
+@container agenda (width<256px){.dw-workbench[data-scene] .dwa-total{display:none}.ds-filter{font-size:11px}}
+@container agenda (height<200px) or (width<175px){.dw-workbench[data-scene] .ds-progress{display:none}.dw-workbench[data-scene] .dw-agenda{padding:6px;gap:4px}}
+@media(prefers-reduced-motion:no-preference){
+ .dw-workbench[data-motion=true] .ds-progress circle{transition:stroke-dasharray .32s ease-out}
+ .dw-workbench[data-motion=true] .ds-days button{transition:background-color .14s ease}
+}
+
+.dw-workbench[data-scene][data-backdrop] .dwa-row .due-badge:not([data-when=today]){
+  color:light-dark(color-mix(in srgb,var(--due-color) 60%,#0e172a),color-mix(in srgb,var(--due-color) 32%,white));
+  --due-bg:light-dark(color-mix(in srgb,var(--due-color) 12%,white),color-mix(in srgb,var(--due-color) 24%,#152a4b));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 18%,transparent)
+}
+.dw-workbench[data-scene][data-backdrop] .dwa-row .due-badge[data-when=tomorrow]{color:light-dark(#8b3d00,#ffd0a3)}
+.dw-workbench[data-scene][data-backdrop] .dw-card .dw-lens::before{box-shadow:inset 0 1px 2px var(--liquid-highlight),inset -2px -3px 15px var(--liquid-reflect)}
+.dw-workbench[data-scene][data-motion=true] .dw-card:hover>.dw-lens::after{opacity:.22}
+.dw-workbench[data-scene][data-editing=false] .dw-card[data-kind=clock][data-calendar] .dw-clock-time{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif}
+@container agenda (height < 388px){.dw-workbench[data-scene] .dwa-list:has(.dwa-row){grid-auto-rows:max(45px,25%)}}
+@container agenda (height < 296px){.dw-workbench[data-scene] .dwa-list:has(.dwa-row){grid-auto-rows:max(45px,33.333%)}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+ .dw-desktop-surface .dw-workbench[data-scene][data-appearance][data-material][data-editing=false] .dw-card[data-kind][data-card]{
+   background:var(--surface-solid);backdrop-filter:none;--studio-text-shadow:none;--studio-label-halo:transparent
+ }
+}
+
+@media(max-width:450px){
+ .dw-workbench[data-scene][data-editing=false] .dw-scroll[data-grid-page=false]>.dw-grid {
+  --dw-track:min(var(--dw-cell),max(48px,calc((100dvh - 76px - 10 * var(--dw-gap))/11)));
+  margin-inline:auto;
+ }
+}
+.dw-workbench[data-scene][data-backdrop]:not([data-backdrop=daylight]) .ds-days button[aria-pressed=true]{outline-color:#ffcc88}
+
+/* Windows owns every pixel outside these components, including while editing. */
+.dw-workbench .dw-card:has(>.dw-motion-wall,.dw-widget-image),.dw-workbench .md-desk{
+  isolation:isolate;position:relative;overflow:hidden;border-radius:var(--dw-card-radius)
+}
+.dw-workbench :is(.dw-card,.md-desk)>.dw-widget-image,
+.dw-workbench :is(.dw-card,.md-desk)>.dw-motion-wall{
+  position:absolute;inset:0;pointer-events:none;z-index:-1;border-radius:inherit;background-size:cover;background-position:center;
+}
+.dw-card>:is(.dw-widget-image,.dw-motion-wall){opacity:calc(.1 + var(--liquid-density) * .16)}
+.md-desk>.dw-widget-image{opacity:calc(.2 + var(--liquid-density) * .35)}
+.dw-workbench[data-scene] .dw-agenda{padding:clamp(10px,4.8cqw,22px);gap:clamp(9px,3cqh,15px)}
+.dw-workbench .dw-card[data-kind=agenda] .dwa-list[data-view=today]:has(.dwa-row){display:block}
+.dw-workbench .dw-card[data-kind=agenda] .dwa-list[data-view=today] .dwa-row {min-height:60px;padding-block:6px}
+.dw-workbench .dwa-list[data-view=today] .dwa-row .dwa-link b{font-size:clamp(14px,4.7cqw,18px);line-height:1.42;-webkit-line-clamp:3}
+.dw-workbench .dwa-row .dwa-link small{font-weight:450;line-height:1.35}
+.dw-workbench .dwa-row .dwa-link{padding-block:5px;min-width:0}
+.dw-workbench .dwa-row[data-due-now] .dwa-link small{color:var(--text-primary)}
+.dw-workbench .dwa-tabs{flex:none}
+.dwa-up-next{border-top:1px solid var(--border-soft);margin-top:5px;padding-top:8px}
+.dwa-up-next .dwa-all-due{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);padding:4px 3px}
+.dwa-preview{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;text-align:left;padding:6px 2px}
+.dwa-preview>span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:clamp(13px,4cqw,16px);font-weight:500}
+.dwa-preview .due-badge[data-compact=true]{background:transparent;box-shadow:none;min-height:25px;padding:2px 4px}
+.dwa-preview .due-badge[data-compact=true] strong{font-size:17px}
+.dw-workbench[data-scene] .dw-card[data-kind=agenda][data-card] .dw-agenda{
+  background:transparent;color:var(--text-primary)
+}
+.dw-workbench[data-scene] .dw-card[data-kind=agenda][data-no-background=true] .dw-agenda{background:transparent}
+.dw-workbench[data-scene][data-backdrop] .dwa-preview .due-badge{color:light-dark(#104988,#d5e9ff)}
+.dw-workbench[data-scene][data-backdrop] .dwa-preview .due-badge:is([data-when=near],[data-when=tomorrow]){color:light-dark(#8b3d00,#ffce92)}
+@container agenda (height<240px){.dwa-up-next{display:none}}
+@media(min-width:1050px){
+ .dw-workbench[data-scene=music] .dw-scroll[data-media=music]>.md-desk{width:min(47%,690px);height:clamp(300px,45dvh,455px);margin-inline:6%}
+ .dw-workbench[data-side=right] .dw-scroll[data-media=music]>.md-desk{align-self:flex-end}
+ .dw-workbench[data-side=left] .dw-scroll[data-media=music]>.md-desk{align-self:flex-start}
+}
+.dw-workbench .dw-scroll[data-media=album]>.md-desk{width:min(73%,1040px);height:clamp(340px,63dvh,710px)}
+.dw-workbench .dw-scroll[data-media=arcade]>.md-desk{width:min(77%,1210px);height:clamp(310px,56dvh,606px)}
+@media(max-width:740px){.dw-workbench .dw-scroll[data-media]>.md-desk{width:100%}}
+.dw-workbench .dw-scroll[data-media]>.dw-grid:empty{display:none}
+
+.dw-workbench[data-scene] .dwa-list[data-view=today] .dwa-row[data-due-now=true] .dwa-check{color:var(--dwa-ink)}
+.dw-workbench[data-scene] .dwa-heading .dwa-total{color:var(--text-secondary);margin-inline-start:2px}
+.dw-workbench[data-scene] .dwa-tabs button[aria-pressed=true]{font-weight:650}
+.dw-workbench[data-scene] .dw-card .dwa-list[data-view=today] .dwa-row{padding-inline-end:4px}
+.dw-workbench[data-scene] .dwa-up-next{padding-block-start:clamp(7px,3cqh,12px)}
+.dw-workbench[data-scene] .dwa-up-next button{padding-inline:5px}
+.dw-workbench .dwa-list[data-view=today] .dwa-link small{color:var(--text-secondary)}
+.dw-workbench .ds-clock{max-height:100%}
+.dw-workbench .ds-clock .dw-clock-time{font-variant-numeric:tabular-nums}
+.dw-workbench .dwa-list:not([data-view=today]) .dwa-row .dwa-link b{-webkit-line-clamp:1}
+@container agenda (height<320px){
+  .dw-workbench .dwa-list[data-view=today] .dwa-row .dwa-link b{-webkit-line-clamp:2}
+  .dw-workbench .dwa-preview{min-height:34px}
+}
+
+.ds-clock[data-month-only] .ds-month{border-top:0;padding-top:0}
+.ds-clock[data-month-only] .ds-month header{margin-bottom:5px}
+.dw-workbench .dw-card[data-calendar=true] .ds-clock[data-month-only]{padding:clamp(5px,4.6cqw,18px)}
+.dw-workbench .dw-card[data-calendar=true] .ds-clock[data-month-only] .ds-days{font-size:clamp(10px,min(5.8cqw,5.6cqh),18px)}
+.dw-workbench .ds-month button:disabled{opacity:1;cursor:default}

@@ -7,8 +7,11 @@ import type { AgentRunState } from "./model";
 import { selectCurrentAction, selectExecutionHistory } from "./selectors";
 import type { Message } from "../../types";
 import ConversationTurnChain from "./ConversationTurnChain";
+import {lazy,Suspense} from "react";
+const TurnToolDetails=lazy(()=>import("./TurnToolDetails"));
 
 interface ExecutionSidebarProps {
+  interaction?:import("../../api/chat").TurnTools|null;
   state: AgentRunState;
   messages?: Message[];
   persistedMessages?: Message[];
@@ -23,6 +26,7 @@ interface ExecutionSidebarProps {
 
 export default function ExecutionSidebar({
   state,
+  interaction,
   messages,
   persistedMessages,
   chainRefreshKey,
@@ -97,6 +101,7 @@ export default function ExecutionSidebar({
             {conversationApprovals.map((approval) => <ApprovalCard key={approval.approval_id} approval={approval} resolving={resolving[approval.approval_id]} onApprove={onApprove} onReject={onReject} />)}
           </section>
         )}
+        {interaction?.available_tools && <Suspense fallback={<p role="status">正在读取本轮工具…</p>}><TurnToolDetails conversationId={state.conversationId} interaction={interaction} key={`tools:${state.conversationId}`}/></Suspense>}
         {state.conversationId && messages && <ConversationTurnChain key={state.conversationId}
           conversationId={state.conversationId} messages={messages} persistedMessages={persistedMessages}
           history={history} pendingApprovals={conversationApprovals} refreshKey={chainRefreshKey ?? ""} runError={state.terminalError} />}

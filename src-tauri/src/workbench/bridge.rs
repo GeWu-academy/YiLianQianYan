@@ -70,6 +70,17 @@ async fn send(
         .unwrap_or("桌面工作台请求失败");
     Err(BridgeError::error(status.as_u16(), message))
 }
+#[cfg(windows)]
+pub(crate) async fn calendar_agenda(app: &tauri::AppHandle) -> Result<Value, String> {
+    let mut url = origin(app).map_err(|e| e.message)?;
+    url.set_path("/api/desktop/workbench/calendar");
+    send(app, Method::GET, url, None)
+        .await
+        .map_err(|e| e.message)?
+        .json::<Value>()
+        .await
+        .map_err(|_| "暂时无法读取待办".into())
+}
 pub(super) async fn scope(app: &tauri::AppHandle) -> Result<String, String> {
     #[derive(Deserialize)]
     struct Profile {
@@ -129,6 +140,7 @@ pub(crate) enum Operation {
     SaveTemplate,
     Template,
     Folder,
+    Agenda,
     Open,
 }
 
@@ -190,6 +202,10 @@ fn endpoint(
         Operation::Folder => {
             path.extend(["folders", object_id(id)?]);
             Method::GET
+        }
+        Operation::Agenda => {
+            path.push("agenda");
+            Method::POST
         }
         Operation::Open => {
             path.push("open");
@@ -293,6 +309,9 @@ fn valid_route(route: &str, body: Option<&Value>) -> bool {
     let Some(kind) = request["kind"].as_str() else {
         return false;
     };
+    if kind == "agenda" && request["resource_id"].is_null() {
+        return route == "/today?view=agenda";
+    }
     if kind == "approval" && request["resource_id"].is_null() {
         return route == "/system?card=approvals";
     }
@@ -309,6 +328,7 @@ fn valid_route(route: &str, body: Option<&Value>) -> bool {
     let prefix = match kind {
         "workspace" => "/workspaces/",
         "conversation" => "/chat/",
+        "agenda" => "/today?item=",
         "approval" => "/system?card=approvals&approval=",
         _ => return false,
     };
@@ -356,6 +376,7 @@ mod tests {
             ("workspace", "ab-12", "/workspaces/ab-12"),
             ("conversation", "c_a", "/chat/c_a"),
             ("workspace", "中 A+B", "/workspaces/%E4%B8%AD%20A%2BB"),
+            ("agenda", "todo-1", "/today?item=todo-1"),
             ("approval", "p-1", "/system?card=approvals&approval=p-1"),
         ] {
             let request = json!({"kind":kind,"resource_id":id});
@@ -371,6 +392,14 @@ mod tests {
                 assert!(!valid_route(path, Some(&request)));
             }
         }
+        assert!(valid_route(
+            "/today?view=agenda",
+            Some(&json!({"kind":"agenda","resource_id":null}))
+        ));
+        assert!(!valid_route(
+            "/today?item=todo-1&action=finish",
+            Some(&json!({"kind":"agenda","resource_id":"todo-1"}))
+        ));
         assert!(valid_route(
             "/system?card=approvals",
             Some(&json!({"kind":"approval","resource_id":null}))
@@ -395,6 +424,7 @@ mod tests {
             (Operation::SaveTemplate, Method::POST, "/templates"),
             (Operation::Template, Method::GET, "/templates/object-1"),
             (Operation::Open, Method::POST, "/open"),
+            (Operation::Agenda, Method::POST, "/agenda"),
         ] {
             let (verb, url) =
                 endpoint(local.clone(), &operation, Some("object-1"), Some(4)).unwrap();

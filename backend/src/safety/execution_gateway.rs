@@ -98,6 +98,14 @@ pub struct SecurityExecutionGateway {
 }
 
 impl SecurityExecutionGateway {
+    pub(crate) fn artifact_root(&self) -> &std::path::Path {
+        &self.workspace_root
+    }
+
+    pub(crate) fn learning_db(&self) -> Option<&Database> {
+        self.db.as_deref()
+    }
+
     pub fn new() -> Self {
         let sandbox_config = SandboxConfig::default();
         let workspace_root = sandbox_config.workspace_root();
@@ -1140,7 +1148,9 @@ impl SecurityExecutionGateway {
         if let Some(db) = &self.db {
             for permission in &context.requested_permissions {
                 let capability = match permission {
-                    PermissionId::FilesystemRead | PermissionId::FilesystemWrite => "files",
+                    PermissionId::FilesystemRead
+                    | PermissionId::FilesystemWrite
+                    | PermissionId::AgentOutputWrite => "files",
                     PermissionId::DesktopObserve if request.tool_name == "screenshot" => "screen",
                     PermissionId::AgentMemoryWrite => "memory",
                     _ => continue,
@@ -1353,6 +1363,25 @@ impl SecurityExecutionGateway {
             }
         }
         context.authorized_resources = authorized_resources;
+        if request.tool_name == "set_skill_trigger" {
+            if matches!(rbac, PolicyDecision::Deny(_)) {
+                return Ok(rbac);
+            }
+            context.reason =
+                "请确认技能与触发场景。此设置对当前档案的后续普通对话生效，不授予执行权限。".into();
+            return Ok(PolicyDecision::RequireApproval(context));
+        }
+        if request.tool_name == "install_skill"
+            && descriptor
+                .side_effects
+                .contains(&crate::safety::SideEffectKind::ProcessMutation)
+        {
+            if matches!(rbac, PolicyDecision::Deny(_)) {
+                return Ok(rbac);
+            }
+            context.reason = "此技能需要安装依赖或运行脚本，请核对来源、依赖及验证命令。".into();
+            return Ok(PolicyDecision::RequireApproval(context));
+        }
         // Local chat delivery is never covered by a general desktop grant.
         // Only the consumed approval path can execute this exact request.
         if request.tool_name == "software_wechat_send" {
@@ -2367,6 +2396,29 @@ mod tests {
             .unwrap();
 
         assert!(matches!(decision, PolicyDecision::RequireApproval(_)));
+    }
+
+    #[test]
+    fn image_download_authorizes_both_declared_network_hosts() {
+        let gateway = SecurityExecutionGateway::new();
+        let request = request(
+            "download_image",
+            serde_json::json!({"url":"https://www.pixiv.net/","path":"pixiv.jpg"}),
+        );
+        let decision = gateway
+            .evaluate_with_role(&request, BuiltInRole::Owner, RiskLevel::Medium)
+            .unwrap();
+        for expected in ["www.pixiv.net", "s.pximg.net"] {
+            assert!(decision
+                .context()
+                .authorized_resources
+                .iter()
+                .any(|resource| matches!(
+                    resource,
+                    crate::safety::grant::AuthorizedResource::Network { host, method, port:443, .. }
+                    if host == expected && method == "GET"
+                )));
+        }
     }
 
     #[test]

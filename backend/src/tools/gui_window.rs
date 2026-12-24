@@ -97,6 +97,51 @@ fn normalize(value: &str) -> String {
         .collect()
 }
 
+pub(crate) fn is_calculator_name(value: &str) -> bool {
+    let name = value.trim().to_ascii_lowercase();
+    let compact = name.split_whitespace().collect::<String>();
+    matches!(
+        compact.as_str(),
+        "计算器"
+            | "windows计算器"
+            | "windows自带的计算器"
+            | "windows自带计算器"
+            | "系统计算器"
+            | "calc"
+            | "calc.exe"
+            | "calculator"
+            | "calculator.exe"
+            | "windowscalculator"
+            | "calculatorapp.exe"
+    )
+}
+
+/// Only system app names. Explicit paths retain their own resolution.
+pub(crate) fn system_launcher(value: &str) -> Option<&'static str> {
+    if is_calculator_name(value) {
+        return Some("calc.exe");
+    }
+    let compact = value
+        .split_whitespace()
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let name = compact
+        .trim_start_matches("windows")
+        .trim_start_matches("系统")
+        .trim_start_matches("自带")
+        .trim_start_matches('的');
+    match name {
+        "计算器" | "calculator" | "calc.exe" => Some("calc.exe"),
+        "记事本" | "notepad" | "notepad.exe" => Some("notepad.exe"),
+        "画图" | "mspaint" | "mspaint.exe" | "paint" => Some("mspaint.exe"),
+        "文件资源管理器" | "资源管理器" | "explorer" | "explorer.exe" | "fileexplorer" => {
+            Some("explorer.exe")
+        }
+        "任务管理器" | "taskmgr" | "taskmgr.exe" | "taskmanager" => Some("Taskmgr.exe"),
+        _ => None,
+    }
+}
+
 fn application_query_name(value: &str) -> String {
     let path = std::path::Path::new(value);
     path.file_stem()
@@ -141,10 +186,39 @@ pub fn window_matches(window: &GuiWindow, query: &WindowQuery) -> bool {
             }
             let app = application_query_name(&window.app_name);
             let title = normalize(&window.title);
+            let launcher = system_launcher(application);
+            if launcher == Some("calc.exe") || query == "calc" {
+                return matches!(
+                    app.as_str(),
+                    "calculatorapp" | "calculator" | "calc" | "windowscalculator" | "计算器"
+                ) || (app == "applicationframehost" && is_calculator_name(&window.title));
+            }
+            if let Some(exe) = launcher {
+                return match exe {
+                    "notepad.exe" => {
+                        matches!(app.as_str(), "notepad" | "windowsnotepad" | "记事本")
+                    }
+                    "mspaint.exe" => matches!(
+                        app.as_str(),
+                        "mspaint" | "paint" | "画图" | "microsoftpaint"
+                    ),
+                    "explorer.exe" => {
+                        matches!(
+                            app.as_str(),
+                            "explorer" | "windowsexplorer" | "windows资源管理器" | "文件资源管理器"
+                        ) && !title.is_empty()
+                    }
+                    "Taskmgr.exe" => matches!(
+                        app.as_str(),
+                        "taskmgr" | "taskmanager" | "任务管理器" | "windows任务管理器"
+                    ),
+                    _ => false,
+                };
+            }
             app == query
                 || title == query
                 || app.contains(&query)
-                || query.contains(&app)
+                || (!app.is_empty() && query.contains(&app))
                 || title.contains(&query)
         }
     }

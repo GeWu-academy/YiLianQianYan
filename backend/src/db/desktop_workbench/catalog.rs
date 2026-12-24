@@ -118,7 +118,14 @@ pub(crate) fn exists(
         Kind::Conversation => format!("SELECT 1 FROM conversations WHERE id=?1 AND {CHATS}"),
         Kind::Approval => return Ok(pending.iter().any(|v| v.id == id)),
         Kind::Folder => "SELECT 1 FROM desktop_virtual_folders WHERE id=?1".to_owned(),
-        Kind::Clock | Kind::Grid | Kind::Application | Kind::Game => return Ok(false),
+        Kind::Clock
+        | Kind::Agenda
+        | Kind::Grid
+        | Kind::Application
+        | Kind::Game
+        | Kind::GameShelf
+        | Kind::PhotoWall
+        | Kind::MusicVisualizer => return Ok(false),
     };
     Ok(conn.query_row(&sql, [id], |_| Ok(())).optional()?.is_some())
 }

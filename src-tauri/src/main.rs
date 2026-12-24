@@ -3,11 +3,6 @@
 // Embeds the backend HTTP server + opens Tauri webview
 // ============================================================
 
-#![cfg_attr(
-    all(target_os = "windows", any(not(dev), not(debug_assertions))),
-    windows_subsystem = "windows"
-)]
-
 use std::{
     io::{Read, Write},
     net::{SocketAddr, TcpStream},
@@ -23,6 +18,8 @@ use tracing;
 use yilian_backend::app::lifecycle::{
     serve_in_background_with_desktop_shutdown, DesktopBackendShutdown, DesktopShutdownError,
 };
+#[cfg(windows)]
+mod autostart;
 mod browser;
 mod desktop_perception;
 mod desktop_wallpaper;
@@ -31,6 +28,8 @@ mod floating;
 mod software;
 mod software_bridge;
 mod system_notice;
+#[cfg(windows)]
+mod taskbar_calendar;
 mod workbench;
 mod workspace_folder;
 #[cfg(all(feature = "native-browser-fixture", not(debug_assertions)))]
@@ -198,6 +197,16 @@ async fn prepare_desktop_shutdown(app: &tauri::AppHandle) -> Result<(), String> 
             Err(error)
         }
     }
+}
+
+#[tauri::command]
+fn desktop_backend_port(
+    view: tauri::Webview,
+    port: tauri::State<'_, DesktopBackendPort>,
+) -> Result<u16, String> {
+    desktop_windows::trusted_session(&view)?;
+    port.0
+        .ok_or_else(|| "本地服务未能启动，请检查端口占用或启动日志".to_owned())
 }
 
 #[tauri::command]
@@ -605,6 +614,21 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--desktop-icon-recovery"))
+    {
+        workbench::icon_layer::recover_after_exit();
+        return;
+    }
+    // A login launch can inherit a Windows system directory. Use the same
+    // working directory as the installed application shortcut.
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--autostart")) {
+        let exe = std::env::current_exe().expect("Windows supplied the application path");
+        std::env::set_current_dir(exe.parent().expect("application directory"))
+            .expect("use the installed application directory");
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -612,7 +636,9 @@ fn main() {
         )
         .init();
 
-    let mut context = tauri::generate_context!();
+    let context = tauri::generate_context!();
+    #[cfg(all(debug_assertions, feature = "native-browser-fixture"))]
+    let mut context = context;
     // Isolated native acceptance runs use a random loopback Vite port. Release
     // builds ignore this override and never expose a remote-debugging listener.
     #[cfg(all(debug_assertions, feature = "native-browser-fixture"))]
@@ -767,7 +793,9 @@ fn main() {
     let mut main_tray_item_dirty = true;
     let builder = tauri::Builder::default();
     #[cfg(windows)]
-    let builder = builder.manage(workbench::organizer::Organizer::default());
+    let builder = builder
+        .manage(workbench::organizer::Organizer::default())
+        .manage(taskbar_calendar::Controller::default());
     builder
         .plugin(browser::scoped_shell())
         .on_menu_event(handle_desktop_pet_menu)
@@ -788,10 +816,17 @@ fn main() {
         .invoke_handler({
             #[cfg(all(debug_assertions,feature="native-browser-fixture"))]
             {tauri::generate_handler![
+desktop_backend_port,
 get_control_session_token,
             desktop_windows::desktop_window_open,
             desktop_windows::desktop_window_control,
             desktop_windows::desktop_windows_list,
+            #[cfg(windows)]
+            taskbar_calendar::taskbar_calendar_preference,
+            #[cfg(windows)]
+            taskbar_calendar::taskbar_calendar_read,
+            #[cfg(windows)]
+            taskbar_calendar::taskbar_calendar_action,
             system_notice::notify_local,
             desktop_windows::desktop_window_navigation,
             desktop_windows::desktop_voice_request,
@@ -804,6 +839,7 @@ get_control_session_token,
             software_bridge::native_software_bind,
             software_bridge::native_software_recognize_crop,
             browser::native_browser_execute,
+            browser::media::chat_web_page,
             browser::credentials::native_browser_credential_vault,
             browser::native_browser_tabs,
             browser::native_browser_unknown,
@@ -816,6 +852,8 @@ get_control_session_token,
             desktop_pet_companion_display,
             floating::desktop_pet_resize,
             floating::desktop_pet_fullscreen_policy,
+            floating::desktop_pet_regions,
+            floating::desktop_pet_reminder,
             floating::desktop_widget_set,
             workbench::desktop_workbench_monitors,
             workbench::desktop_workbench_close,
@@ -823,7 +861,9 @@ get_control_session_token,
             workbench::desktop_workbench_monitor_set,
             workbench::desktop_workbench_edit,
             workbench::desktop_workbench_regions,
-            software::programs::software_programs,
+            #[cfg(windows)]
+            workbench::glass::desktop_workbench_glass,
+            software_bridge::programs::software_programs,
             workbench::stage::desktop_stage,
             workbench::stage::panel::stage_surface,
             #[cfg(windows)]
@@ -881,6 +921,8 @@ get_control_session_token,
             workbench::surface_icons::desktop_surface_icons,
             #[cfg(windows)]
             desktop_windows::desktop_keep_screen_awake,
+            #[cfg(windows)]
+            autostart::desktop_autostart,
             #[cfg(windows)]
             workbench::shortcuts::desktop_registered_icon,
             #[cfg(windows)]
@@ -908,10 +950,17 @@ get_control_session_token,
             ]}
             #[cfg(not(all(debug_assertions,feature="native-browser-fixture")))]
             {tauri::generate_handler![
+desktop_backend_port,
 get_control_session_token,
             desktop_windows::desktop_window_open,
             desktop_windows::desktop_window_control,
             desktop_windows::desktop_windows_list,
+            #[cfg(windows)]
+            taskbar_calendar::taskbar_calendar_preference,
+            #[cfg(windows)]
+            taskbar_calendar::taskbar_calendar_read,
+            #[cfg(windows)]
+            taskbar_calendar::taskbar_calendar_action,
             system_notice::notify_local,
             desktop_windows::desktop_window_navigation,
             desktop_windows::desktop_voice_request,
@@ -921,6 +970,7 @@ get_control_session_token,
             software_bridge::native_software_bind,
             software_bridge::native_software_recognize_crop,
             browser::native_browser_execute,
+            browser::media::chat_web_page,
             browser::credentials::native_browser_credential_vault,
             browser::native_browser_tabs,
             browser::native_browser_unknown,
@@ -933,6 +983,8 @@ get_control_session_token,
             desktop_pet_companion_display,
             floating::desktop_pet_resize,
             floating::desktop_pet_fullscreen_policy,
+            floating::desktop_pet_regions,
+            floating::desktop_pet_reminder,
             floating::desktop_widget_set,
             workbench::desktop_workbench_monitors,
             workbench::desktop_workbench_close,
@@ -940,7 +992,9 @@ get_control_session_token,
             workbench::desktop_workbench_monitor_set,
             workbench::desktop_workbench_edit,
             workbench::desktop_workbench_regions,
-            software::programs::software_programs,
+            #[cfg(windows)]
+            workbench::glass::desktop_workbench_glass,
+            software_bridge::programs::software_programs,
             workbench::stage::desktop_stage,
             workbench::stage::panel::stage_surface,
             #[cfg(windows)]
@@ -998,6 +1052,8 @@ get_control_session_token,
             workbench::surface_icons::desktop_surface_icons,
             #[cfg(windows)]
             desktop_windows::desktop_keep_screen_awake,
+            #[cfg(windows)]
+            autostart::desktop_autostart,
             #[cfg(windows)]
             workbench::shortcuts::desktop_registered_icon,
             #[cfg(windows)]
@@ -1061,6 +1117,8 @@ get_control_session_token,
                 configure_initial_main_window(app.handle(), !wallpaper_first)?;
             }
             if backend_port.is_some() {
+                #[cfg(windows)]
+                taskbar_calendar::start(app.handle().clone());
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     // An isolated session or an unavailable Explorer still has an accessible manager.

@@ -1,104 +1,85 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { listLlmModels } from "../../api/system";
-import type { LlmModel, LlmUsageReport } from "../../types";
-import { Button, ErrorState, Skeleton } from "../../components/ui";
-import { useLocation } from "react-router-dom";
-import { useMonitorStore } from "./monitorStore";
-import { desktopFloatingAvailable, openFloatingSurface, useFloatingPublisher } from "../voice/floatingSurface";
-
-export interface MonitorProjection {
-  report: LlmUsageReport | null;
-  error: string;
-  from: string;
-  to: string;
-  refreshedAt: number | null;
-  busy: boolean;
-}
+import {useEffect, useState} from "react";
+import {BarChart3, ExternalLink, RefreshCw, SlidersHorizontal} from "lucide-react";
+import {listLlmModels} from "../../api/system";
+import type {LlmModel} from "../../types";
+import {desktopFloatingAvailable,openFloatingSurface} from "../voice/floatingSurface";
+import {useMonitorStore} from "./monitorStore";
+import {clock} from "./performance";
+import {DailyBars,ModelRing} from "./UsageCharts";
+import {useUsageRefresh} from "./MonitorDataHost";
+export {UsageSummary, type MonitorProjection} from "./MonitorDataHost";
 
 export default function TokenUsagePanel() {
-  const { from, to, modelId, report, error, busy, refreshedAt, refresh, setFilter } = useMonitorStore();
-  const [models, setModels] = useState<LlmModel[]>([]);
-  const [actionError, setActionError] = useState("");
-  useEffect(() => { void listLlmModels().then(result => { if (result) setModels(result); }); }, []);
-
-  return <section className="glass-card mb-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated)] p-4" aria-label="Token 用量监控">
-    <div className="mb-3 flex flex-wrap items-center gap-2">
-      <h2 className="mr-auto font-medium">Token 用量</h2>
-      {desktopFloatingAvailable() && <Button size="sm" variant="secondary" onClick={() => {
-        setActionError("");
-        void openFloatingSurface("monitor").catch(cause => setActionError(String(cause)));
-      }}>桌面监控浮窗</Button>}
-      <Button size="sm" disabled={busy} onClick={() => void refresh()}>刷新用量</Button>
-    </div>
-    <p className="mb-2 text-xs text-[var(--text-secondary)]">
-      {from} ～ {to}{refreshedAt && " · 更新于 " + new Date(refreshedAt).toLocaleTimeString()}
-    </p>
-    {error && <ErrorState title="用量统计无法加载" description={error} />}
-    {actionError && <ErrorState title="监控浮窗无法打开" description={actionError} />}
-    {busy && !report ? <Skeleton className="h-14" /> : report && <UsageSummary report={report} />}
-    <details className="mt-3">
-      <summary className="cursor-pointer text-sm text-[var(--text-secondary)]">筛选与用量明细</summary>
-      <div className="my-3 flex flex-wrap items-end gap-3">
-        <label className="text-xs">开始日期<input aria-label="用量开始日期" type="date" className="mt-1 block rounded border border-[var(--border-soft)] bg-[var(--surface-solid)] p-2" value={from} onChange={event => setFilter("from", event.target.value)} /></label>
-        <label className="text-xs">结束日期<input aria-label="用量结束日期" type="date" className="mt-1 block rounded border border-[var(--border-soft)] bg-[var(--surface-solid)] p-2" value={to} onChange={event => setFilter("to", event.target.value)} /></label>
-        <label className="text-xs">模型<select aria-label="筛选用量模型" className="mt-1 block max-w-full rounded border border-[var(--border-soft)] bg-[var(--surface-solid)] p-2" value={modelId} onChange={event => setFilter("modelId", event.target.value)}><option value="">全部模型</option>{models.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}</select></label>
-      </div>
-      {report && <UsageReport report={report} />}
-      <p className="mt-3 text-xs text-[var(--text-muted)]">按本地日期统计。总量只汇总厂商报告的 Token，未知用量单独计数。</p>
-    </details>
-  </section>;
-}
-
-export function UsageSummary({ report }: { report: LlmUsageReport }) {
-  const hasUnknownTotal = report.known_usage_count === 0 && (report.unknown_usage_count > 0 || report.pending_attempt_count > 0);
-  return <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-    <div><strong className="text-2xl tabular-nums">{hasUnknownTotal ? "—" : report.total_tokens.toLocaleString()}</strong> <span className="text-xs text-[var(--text-secondary)]">已报告 Token</span></div>
-    {report.unknown_usage_count > 0 && <span className="text-xs">未知用量 {report.unknown_usage_count} 次</span>}
-    {report.failed_attempt_count > 0 && <span className="text-xs text-[var(--danger)]">失败 {report.failed_attempt_count} 次</span>}
-    {report.pending_attempt_count > 0 && <span className="text-xs" role="status">进行中 {report.pending_attempt_count} 次</span>}
-  </div>;
-}
-
-function UsageReport({ report }: { report: LlmUsageReport }) {
-  const max = Math.max(1, ...report.days.map(day => day.total_tokens));
-  return <>
-    <div className="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-      <span>输入 {report.prompt_tokens.toLocaleString()} Token</span>
-      <span>输出 {report.completion_tokens.toLocaleString()} Token</span>
-      <span>已报告 {report.known_usage_count} 次</span>
-    </div>
-    <div aria-label="每日 Token 趋势" className="max-h-52 space-y-2 overflow-auto">
-      {report.days.length === 0 ? <p className="text-sm text-[var(--text-muted)]">该时段没有已报告的用量。</p> : report.days.map(day => (
-        <div key={day.date} className="grid grid-cols-[6rem_minmax(0,1fr)_5rem] items-center gap-3 text-xs">
-          <span>{day.date}</span>
-          <div className="h-3 overflow-hidden rounded-full bg-[var(--surface-muted)]" title={"输入 " + day.prompt_tokens + " · 输出 " + day.completion_tokens}>
-            <div className="h-full rounded-full" style={{ width: day.total_tokens / max * 100 + "%", background: "var(--cyrene-gradient-primary)" }} />
-          </div>
-          <span className="text-right tabular-nums">{day.total_tokens.toLocaleString()}</span>
+  useUsageRefresh(true);
+  const {report,from,to,days,modelId,error,busy,refreshedAt,refresh,setFilter,selectRange}=useMonitorStore();
+  const [models,setModels]=useState<LlmModel[]>([]);
+  const [modelError,failModels]=useState(false);
+  const [filters,open]=useState(false);
+  const [problem,setProblem]=useState("");
+  const [version,repeat]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    void listLlmModels().then(data=>{if(active){setModels(data??[]);failModels(!data);}});
+    return ()=>{active=false;};
+  },[version]);
+  const unknown=report && !report.known_usage_count && (report.unknown_usage_count>0 || report.pending_attempt_count>0);
+  const label=models.find(m=>m.id===modelId)?.label || (modelId?"已选模型":"全部模型");
+  return <section className="md-panel md-usage" aria-label="Token 用量监控">
+    <header className="md-panel-head">
+      <h2><BarChart3 size={18}/>Token 用量</h2>
+      <div className="md-actions">
+        <div className="md-switch" role="group" aria-label="用量时段">
+          {[1,7,30].map(count=><button key={count} type="button" aria-pressed={days===count}
+            onClick={()=>selectRange(count)}>{count===1?"今天":"近 "+count+" 天"}</button>)}
         </div>
-      ))}
+        <button className="md-control" type="button" aria-expanded={filters} aria-controls="md-filters" onClick={()=>open(!filters)}>
+          <SlidersHorizontal size={15}/>筛选</button>
+        {desktopFloatingAvailable() && <button type="button" className="md-control" aria-label="桌面监控浮窗" onClick={()=>{
+          setProblem("");void openFloatingSurface("monitor").catch(e=>setProblem(String(e)));
+        }}><ExternalLink size={15}/>浮窗</button>}
+        <button type="button" className="md-icon" disabled={busy} aria-label="刷新用量" title="刷新用量" onClick={()=>void refresh()}><RefreshCw size={15}/></button>
+      </div>
+    </header>
+    <div id="md-filters" className="md-filters" hidden={!filters}>
+      <label>开始日期<input aria-label="用量开始日期" type="date" value={from} onChange={e=>setFilter("from",e.target.value)}/></label>
+      <label>结束日期<input aria-label="用量结束日期" type="date" value={to} onChange={e=>setFilter("to",e.target.value)}/></label>
+      <label>模型<select aria-label="筛选用量模型" value={modelId} onChange={e=>setFilter("modelId",e.target.value)}>
+        <option value="">全部模型</option>{models.map(model=><option key={model.id} value={model.id}>{model.label}</option>)}
+      </select></label>
+      {modelError && <button type="button" className="md-link" onClick={()=>repeat(v=>v+1)}>重新读取模型</button>}
     </div>
-    {report.models?.length > 0 && <div className="mt-4 overflow-auto">
-      <table className="w-full text-left text-xs">
-        <caption className="py-2 text-left text-[var(--text-muted)]">按模型统计</caption>
-        <thead><tr>{["模型", "输入", "输出", "总量", "未知", "失败"].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
-        <tbody>{report.models.map(model => <tr key={model.model_id + ":" + model.model} className="border-t border-[var(--border-soft)]">
-          <td className="p-2 break-words">{model.model}</td><td className="p-2">{model.prompt_tokens}</td><td className="p-2">{model.completion_tokens}</td><td className="p-2">{model.total_tokens}</td><td className="p-2">{model.unknown_usage_count}</td><td className="p-2">{model.failed_attempt_count}</td>
-        </tr>)}</tbody>
-      </table>
-    </div>}
-  </>;
-}
-
-/** Mount once in the main application, including while the user is in a call. */
-export function MonitorDataHost() {
-  const { report, error, from, to, modelId, refreshedAt, busy, refresh } = useMonitorStore();
-  const refreshCurrent = useCallback(() => refresh(), [refresh, from, to, modelId]);
-  const { pathname } = useLocation();
-  const [overlayOpen,setOverlayOpen]=useState(false);
-  const visible=pathname==="/system"||overlayOpen;
-  useEffect(()=>{if(!visible)return;void refreshCurrent();const timer=window.setInterval(()=>void refreshCurrent(),5000);return()=>window.clearInterval(timer);},[visible,refreshCurrent]);
-  const projection = useMemo(() => ({ report, error, from, to, refreshedAt, busy }), [report,error,from,to,refreshedAt,busy]);
-  useFloatingPublisher<MonitorProjection>("monitor", projection, action => { if (action === "opened") setOverlayOpen(true); else if (action === "close") setOverlayOpen(false); else if (action === "refresh") void refresh(); });
-  return null;
+    {problem && <p role="alert" className="md-alert">监控浮窗无法打开 · {problem}</p>}
+    {error && <p role="alert" className="md-alert">{error}{report && " 保留上次统计。"}<button type="button" onClick={()=>void refresh()}>重试</button></p>}
+    {report ? <>
+      <div className="md-usage-body">
+        <div className="md-consumption">
+          <div className="md-amount"><strong>{unknown?"—":report.total_tokens.toLocaleString()}</strong>
+            <span>已报告 Token</span><span>{report.known_usage_count} 次已报告</span>
+            {report.unknown_usage_count>0 && <span>未知用量 {report.unknown_usage_count} 次</span>}
+            {report.failed_attempt_count>0 && <span className="md-trouble">失败 {report.failed_attempt_count} 次</span>}
+            {report.pending_attempt_count>0 && <span>进行中 {report.pending_attempt_count} 次</span>}
+          </div>
+          {report.days.length>0 ? <DailyBars report={report} from={from} to={to}/> :
+            <p className="md-quiet">{unknown?"有调用尚未报告 Token 数量。":"该时段暂无已报告的用量。"}</p>}
+        </div>
+        {report.total_tokens>0 && <ModelRing report={report}/>}
+      </div>
+      <footer className="md-between md-subtle">
+        <span>{label} · {from} 至 {to}</span>
+        {refreshedAt && <span>更新于 {clock(refreshedAt)}</span>}
+      </footer>
+      {report.models.length>0 && <details className="md-ledger">
+        <summary>按模型查看明细</summary>
+        <div className="md-table"><table>
+          <thead><tr>{["模型","输入","输出","总量","未知","失败"].map(label=><th key={label}>{label}</th>)}</tr></thead>
+          <tbody>{report.models.map(m=><tr key={[m.provider,m.model_id,m.model].join("/")}>
+            <td>{m.model}<small>{m.provider}</small></td>
+            {[m.prompt_tokens,m.completion_tokens,m.total_tokens,m.unknown_usage_count,m.failed_attempt_count].map((n,i)=>
+              <td key={i}>{i<3&&!m.known_usage_count?"—":n.toLocaleString()}</td>)}
+          </tr>)}</tbody>
+        </table></div>
+        <p className="md-subtle">按本地日期统计。总量只汇总厂商报告的 Token，未知用量单独计数。</p>
+      </details>}
+    </> : busy && <p className="md-quiet" role="status">正在读取用量…</p>}
+  </section>;
 }

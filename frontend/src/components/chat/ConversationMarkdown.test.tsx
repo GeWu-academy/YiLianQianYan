@@ -5,6 +5,14 @@ import ConversationMarkdown from "./ConversationMarkdown";
 import { replyWebSources } from "./ReplyWebSources";
 
 describe("conversation Markdown line endings", () => {
+  it("keeps an anchored follow-up inside the current app and does not preview it as a website", () => {
+    const html = renderToStaticMarkup(<MemoryRouter>
+      <ConversationMarkdown text={"你当时提到计算机网络考试。\n\n[查看原话](/chat/origin-chat?message=msg-9)"} />
+    </MemoryRouter>);
+    expect(html).toContain('href="/chat/origin-chat?message=msg-9"');
+    expect(html).not.toContain('target="_blank"');
+    expect(html).not.toContain("预览网页");
+  });
   it("keeps the final Chinese word and its punctuation together across inline formatting", () => {
     const html = renderToStaticMarkup(<ConversationMarkdown text="请核对**运行结**果。" />);
     expect(html).toContain('<p>请核对<strong>运行</strong><span class="markdown-line-tail"><strong>结</strong>果。</span></p>');

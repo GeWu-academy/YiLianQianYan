@@ -4,7 +4,7 @@ import { listConversationLanes, type ConversationLane } from "../../api/conversa
 import { Button, Modal } from "../ui";
 
 const stateLabels: Record<ConversationLane["run_status"], string> = {
-  idle: "待发送", running: "处理中", waiting_approval: "等待审批", waiting_input: "等待补充",
+  idle: "待发送", running: "处理中", waiting_approval: "等待审批", waiting_input: "等你回答",
   completed: "已结束", failed: "失败", cancelled: "已取消", interrupted: "已中断",
 };
 
@@ -31,11 +31,12 @@ export function ConversationLanes({ root, selected, onSelect, onStartWork, revis
     return () => { live = false; window.clearTimeout(timer); };
   }, [root, open, revision]);
   const current = lanes.find(lane => lane.id === selected);
+  const waiting = lanes.filter(lane=>lane.run_status==="waiting_input" && lane.id!==selected).length;
   const active = lanes.filter(lane => ["running", "waiting_approval", "waiting_input"].includes(lane.run_status)).length;
   const choose = (id: string) => { onSelect(id); setOpen(false); };
   return <>
     <button type="button" aria-label="并行运行" aria-haspopup="dialog" onClick={() => setOpen(true)} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-[var(--text-muted)] hover:bg-[var(--surface-hover)]">
-      <ListTree size={15} /><span className="chat-header-action-label">{current?.kind === "work" ? "后台任务" : current?.kind === "chat" ? "并行聊天" : "并行运行"}{active ? ` · ${active}` : ""}</span>
+      <ListTree size={15} /><span className="chat-header-action-label">{current?.kind === "work" ? "后台任务" : current?.kind === "chat" ? "并行聊天" : "并行运行"}{waiting ? ` · ${waiting} 待回答` : active ? ` · ${active}` : ""}</span>
     </button>
     <Modal open={open} onClose={() => setOpen(false)} title="当前会话的并行运行" size="md" className="conversation-lanes-dialog">
       <div className="space-y-2">

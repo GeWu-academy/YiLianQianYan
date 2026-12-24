@@ -1,3 +1,4 @@
+import {iconFailure} from "./DesktopIconMode";
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
@@ -43,7 +44,7 @@ function collectRegions(elements: HTMLElement[], width: number, height: number) 
 
 type Measurement = {
   key: string;
-  payload: { regions: ReturnType<typeof collectRegions>; launchGrids: ReturnType<typeof collectRegions>; viewportWidth: number; viewportHeight: number; privatePage: boolean; menuOpen: boolean; wheelPages: boolean; wheelIcons: boolean; nativeIconDrag: boolean };
+  payload: { regions: ReturnType<typeof collectRegions>; launchGrids: ReturnType<typeof collectRegions>; viewportWidth: number; viewportHeight: number; privatePage: boolean; managedIcons:boolean; inputReady:boolean; blankPage:boolean; menuOpen: boolean; wheelPages: boolean; wheelIcons: boolean; nativeIconDrag: boolean };
 };
 
 export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean) {
@@ -73,6 +74,7 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
           () => { applied = measurement.key; },
           (error) => {
             applied = undefined;
+            if(active&&measurement.payload.managedIcons)window.dispatchEvent(new Event(iconFailure));
             console.error("Failed to update desktop card regions", error);
           },
         )
@@ -87,6 +89,11 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
       // A managed page already owns its wallpaper during a held gesture.
       const dragging = !!surface.querySelector('[data-card-moving="true"]');
       const privatePage = !!surface.querySelector('[data-desktop-private-page="true"]');
+      const inputReady=isVisible.current&&!!surface.querySelector(".dw-workbench");
+      // Menus, edit controls and toasts aren't replacements for Explorer.
+      const blankPage=inputReady&&!!surface.querySelector('[data-blank-page="true"]');
+      const managedIcons=inputReady&&!!surface.querySelector('[data-managed-icons="true"]')&&
+        (blankPage||!!surface.querySelector('.dw-scroll :is([data-card],.md-desk)'));
       const fullscreen = (dragging && privatePage) || !!surface.querySelector('[data-desktop-fullscreen="true"]');
       const elements = fullscreen ? [] : [
         ...surface.querySelectorAll<HTMLElement>(regionSelector),
@@ -128,7 +135,7 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
       const nativeIconDrag = !menuOpen && !!surface.querySelector('[data-native-drop-enabled="true"]');
       const launchGrids = dragging || menuOpen || !isVisible.current || document.querySelector(modalSelector)
         ? [] : collectRegions([...surface.querySelectorAll<HTMLElement>("[data-grid-can-drop]")], viewportWidth, viewportHeight);
-      const payload = { regions, launchGrids, viewportWidth, viewportHeight, privatePage, menuOpen, wheelPages, wheelIcons, nativeIconDrag };
+      const payload = { regions, launchGrids, viewportWidth, viewportHeight, privatePage, managedIcons, inputReady, blankPage, menuOpen, wheelPages, wheelIcons, nativeIconDrag };
       const key = `${visibility}:${JSON.stringify(payload)}`;
       pending = inFlight?.key === key ? undefined : { key, payload };
       flush();
@@ -147,7 +154,7 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
       // The shared desktop only needs a new region when the ghost crosses a tile.
       if (changes.every(({target,attributeName}) => {
         if (!(target instanceof Element)) return false;
-        if (attributeName === "style" && target.matches(".dw-move-ghost")) return true;
+        if (attributeName === "style" && target.matches(".dw-move-ghost,.dw-lens,.dw-motion-wall")) return true;
         return (attributeName === "style" || attributeName === "data-drag-tile") &&
           target.matches(".dw-move-ghost,.dw-move-cell") &&
           !!target.closest('[data-desktop-private-page="true"]');
@@ -158,7 +165,7 @@ export function useDesktopRegions(ref: RefObject<HTMLElement>, visible: boolean)
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["style", "data-drag-tile", "data-desktop-fullscreen", "data-desktop-region", "data-desktop-private-page", "data-desktop-wheel-pages", "data-desktop-wheel-icons", "data-card-moving", "data-native-drop-enabled", "data-grid-can-drop"],
+      attributeFilter: ["style", "data-drag-tile", "data-desktop-fullscreen", "data-desktop-region", "data-desktop-private-page", "data-managed-icons", "data-blank-page", "data-page", "data-desktop-wheel-pages", "data-desktop-wheel-icons", "data-card-moving", "data-native-drop-enabled", "data-grid-can-drop"],
     });
     window.addEventListener("resize", schedule);
     document.addEventListener("scroll", schedule, true);

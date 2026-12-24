@@ -5,6 +5,31 @@ const event = { id: "one", namespace: "task", type: "task.goal.changed", source:
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("product event connection lifecycle", () => {
+  it("shares one connection, delivers to all subscribers and releases it with the last owner", async () => {
+    vi.useFakeTimers();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const source=new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
+    const fetcher=vi.fn().mockResolvedValue(new Response(source));
+    vi.stubGlobal("fetch",fetcher);
+    const first=vi.fn(),second=vi.fn(),state=vi.fn();
+    const owner=subscribeToEvents(first);
+    await vi.advanceTimersByTimeAsync(0);
+    const other=subscribeToEvents(second,vi.fn(),state);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(state).toHaveBeenCalledWith("connected");
+    const push=async(id:string)=>{
+      stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({...event,id})}\n\n`));
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await push("first");
+    owner.abort();
+    expect(fetcher.mock.calls[0][1].signal.aborted).toBe(false);
+    await push("second");
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+    other.abort();
+    expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+  });
   it("reconnects after EOF and reports a new connected state", async () => {
     vi.useFakeTimers();
     const receive = vi.fn(), states = vi.fn();

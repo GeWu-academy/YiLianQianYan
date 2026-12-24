@@ -13,13 +13,16 @@ export const finishes = [
 ] as const;
 
 type Finish = typeof finishes[number]["id"];
+// Artwork on the component itself. The Windows wallpaper remains visible around it.
 export const pageBackdrops = {
+  halo: {name:"光屿", url:"/backgrounds/halo.png"},
   daylight: { name: "拂晓", url: "/backgrounds/daylight.png" },
   night: { name: "星夜", url: "/backgrounds/night.png" },
 } as const;
 export type PageBackdrop = keyof typeof pageBackdrops;
 export interface Appearance {
   mode: Finish;
+  material?: "liquid" | "frosted";
   gap?: number;
   labelSize?: number;
   clockFace?: "regular" | "light" | "digital";
@@ -51,6 +54,7 @@ export function parseAppearance(raw: string | null): Appearance {
     .filter(([,key]) => Object.prototype.hasOwnProperty.call(pageBackdrops, key)));
   return {
     mode: choice.id,
+    ...(data.material === "frosted" ? {material:"frosted" as const} : {}),
     ...(typeof data.gap === "number" && Number.isInteger(data.gap) && data.gap >= 2 && data.gap <= 18 ? {gap:data.gap} : {}),
     ...(typeof data.labelSize === "number" && Number.isInteger(data.labelSize) && data.labelSize >= 10 && data.labelSize <= 14 ? {labelSize:data.labelSize} : {}),
     ...(data.clockFace === "light" || data.clockFace === "digital" ? {clockFace:data.clockFace} : {}),
@@ -97,6 +101,7 @@ export function appearanceStyle(value: Appearance): CSSProperties {
     "--dw-clock-font": value.clockFace === "digital" ? '"Cascadia Mono", Consolas, monospace' : "inherit",
     "--dw-clock-weight": value.clockFace === "light" ? 300 : value.clockFace === "digital" ? 650 : 530,
     "--dw-glass-strength": value.strength + "%",
+    "--liquid-density": (value.strength-48)/52,
     "--dw-tint-color": finish.tint,
     "--dw-card-radius": value.radius + "px",
   } as CSSProperties;

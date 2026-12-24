@@ -327,6 +327,29 @@
   text-decoration: none;
 }
 
+.settings-overview .setting-label {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 12px;
+  line-height: 1.45;
+}
+.setting-label > span {grid-column:2; overflow-wrap:anywhere;}
+.setting-label > svg {color:var(--text-secondary);}
+.setting-label > svg:first-child {color:var(--desk-accent,var(--accent-soft-fg));}
+.settings-personal-links {
+  display:grid; grid-template-columns: repeat(auto-fit,minmax(min(270px,100%),1fr)); gap:10px;
+}
+.settings-overview .settings-personal-links .settings-overview-entry {
+  background:var(--surface-solid); border:1px solid var(--border-soft); border-radius:var(--radius-md);
+}
+.settings-overview .settings-personal-links .settings-overview-entry:hover {background:var(--surface-hover);}
+.settings-overview .settings-overview-entry:has(.setting-label) {min-height:68px;}
+.settings-overview .settings-autostart {min-height:68px;}
+@media(prefers-reduced-motion:no-preference) {
+  .settings-overview .setting-label > svg:last-child {transition:translate var(--motion-fast);}
+  .settings-overview-entry:is(:hover,:focus-visible) .setting-label > svg:last-child {translate:2px 0;}
+}
 .settings-overview-entry + .settings-overview-entry {
   border-top: 1px solid var(--border-soft);
 }

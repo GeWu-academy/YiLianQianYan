@@ -41,7 +41,7 @@ struct CodeCandidate {
 
 /// Extract only closed fenced blocks from persisted assistant messages. A code
 /// snapshot is an authored snippet, never evidence that a file was run or tested.
-fn code_blocks(content: &str) -> Vec<(String, String)> {
+pub(crate) fn code_blocks(content: &str) -> Vec<(String, String)> {
     let mut blocks = Vec::new();
     let mut fence: Option<(char, usize, String)> = None;
     let mut code = String::new();

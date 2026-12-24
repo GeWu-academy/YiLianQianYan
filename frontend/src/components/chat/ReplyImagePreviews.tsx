@@ -6,18 +6,19 @@ export interface ReplyImage {
   resourceId: string;
   title: string;
   browser?: boolean;
+  webCallId?:string;
 }
 
 export type OpenReplyImage = (title: string, blob: Blob) => void;
 
-export function ReplyImagePreview({ image, onOpen }: { image: ReplyImage; onOpen: OpenReplyImage }) {
+export function useReplyImage(resourceId:string) {
   const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl = "";
-    void getResourceContent(image.resourceId, controller.signal).then(blob => {
+    void getResourceContent(resourceId, controller.signal).then(blob => {
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
       setPreview({ url: objectUrl, blob });
@@ -28,7 +29,12 @@ export function ReplyImagePreview({ image, onOpen }: { image: ReplyImage; onOpen
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [image.resourceId]);
+  }, [resourceId]);
+  return {preview,failed,setFailed};
+}
+
+export function ReplyImagePreview({ image, onOpen }: { image: ReplyImage; onOpen: OpenReplyImage }) {
+  const {preview,failed,setFailed}=useReplyImage(image.resourceId);
 
   if (failed) return <p className="text-xs text-[var(--text-muted)]">{image.browser?"网页截图暂时无法预览":"生成的图片暂时无法预览"}</p>;
   if (!preview) return <p role="status" className="text-xs text-[var(--text-muted)]">{image.browser?"正在加载网页截图…":"正在加载生成的图片…"}</p>;

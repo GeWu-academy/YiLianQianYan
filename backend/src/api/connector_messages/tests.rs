@@ -64,6 +64,76 @@ async fn send(
 }
 
 #[tokio::test]
+async fn text_search_returns_local_messages_once_without_tool_output_or_copied_ancestors() {
+    let token = "s".repeat(64);
+    let server = Arc::new(
+        AppServer::new_with_control_session(
+            std::path::Path::new(":memory:"),
+            ".",
+            ControlSession::new(token.clone()).unwrap(),
+        )
+        .unwrap(),
+    );
+    let chat = server.db.create_conversation("调研").unwrap().id;
+    append(&server, &chat, "q", "user", "帮我查一下湖边", 1);
+    append(
+        &server,
+        &chat,
+        "a",
+        "assistant",
+        "湖边的 WiFi 信号 80%_通过",
+        2,
+    );
+    let branch = server
+        .db
+        .fork_message_canvas_conversation(&chat, "a")
+        .unwrap();
+    append(&server, &branch, "b", "user", "湖边还有座桥", 3);
+    append(&server, &chat, "internal", "tool", "湖边的内部日志", 4);
+    append(&server, &chat, "rules", "system", "湖边的系统内容", 5);
+    let path = "/api/conversations/history/search";
+    let (status, raw) = send(server.clone(), &token, path, json!({"query":" 湖边 "})).await;
+    assert_eq!(status, StatusCode::OK, "{raw}");
+    let data: Value = serde_json::from_str(&raw).unwrap();
+    let hits = data["matches"].as_array().unwrap();
+    assert_eq!(hits.len(), 3);
+    assert_eq!(hits[0]["conversation_id"], branch);
+    assert_eq!(hits[1]["message_id"], "a");
+    assert_eq!(hits[2]["message_id"], "q");
+    for phrase in ["wifi", "%_"] {
+        assert_eq!(server.db.search_chat_text(phrase).unwrap().len(), 1);
+    }
+    assert_eq!(
+        send(server.clone(), &token, path, json!({"query":"  "}))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    for i in 0..33 {
+        append(
+            &server,
+            &chat,
+            &format!("r{i}"),
+            "user",
+            &format!("{}⭐线索{}", "甲".repeat(80), "乙".repeat(80)),
+            10 + i,
+        );
+    }
+    let (_, raw) = send(server, &token, path, json!({"query":"⭐线索"})).await;
+    let data: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(data["more"], true);
+    assert_eq!(data["matches"].as_array().unwrap().len(), 30);
+    assert_eq!(
+        data["matches"][0]["snippet"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        67
+    );
+}
+
+#[tokio::test]
 async fn overview_branches_execute_without_canvas_or_agent_binding() {
     let captured = Requests::default();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

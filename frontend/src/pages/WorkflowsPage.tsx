@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  Plus, Trash2, Pencil, CheckCircle2, Loader2, AlertTriangle,
+  Plus, Trash2, Pencil, MessageSquarePlus, Loader2, AlertTriangle,
 } from "lucide-react";
 import {
-  getWorkflowGraph, listWorkflows, createWorkflow, updateWorkflow, deleteWorkflow, activateWorkflow,
+  getWorkflowGraph, listWorkflows, createWorkflow, updateWorkflow, deleteWorkflow,
   type Workflow,
 } from "../api/client";
 import ManagementFrame from "../features/capabilities/ManagementFrame";
@@ -22,6 +22,7 @@ import {
   Tabs,
   Textarea,
 } from "../components/ui";
+import OfficialWorkflows from "../features/workflows/OfficialWorkflows";
 import RuntimeWorkflowList from "../components/workflow/RuntimeWorkflowList";
 import WorkflowGraphEditor from "../components/workflow/WorkflowGraphEditor";
 import WorkflowRunInspector from "../components/workflow/WorkflowRunInspector";
@@ -134,7 +135,7 @@ export default function WorkflowsPage({ embedded = false, initialGraphId }: { em
 function TemplatesTab() {
   const [query,setQuery] = useState("");
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -153,7 +154,6 @@ function TemplatesTab() {
     const res = await listWorkflows();
     if (res) {
       setWorkflows(res.workflows);
-      setActiveId(res.active_id);
       setError("");
     } else {
       setError("无法连接到后端");
@@ -233,14 +233,6 @@ function TemplatesTab() {
     }
   };
 
-  const handleActivate = async (id: string) => {
-    const result = await activateWorkflow(id);
-    if (!result) { showToast("激活工作流失败", "error"); return; }
-    setActiveId(result.active_id);
-    showToast("工作流已激活", "success");
-    await load();
-  };
-
   if (loading) {
     return (
       <div className="flex justify-center py-20">
@@ -262,6 +254,7 @@ function TemplatesTab() {
 
   return (
     <div className="flex flex-col">
+      <p className="mb-3 text-sm text-[var(--text-secondary)]">对话会按每条消息自动分配工作流。需要指定模板时，可在这里选用一次。</p>
       <div className="flex justify-between gap-3 mb-4"><Input aria-label="搜索模板工作流" placeholder="搜索模板名称或用途…" value={query} onChange={event=>setQuery(event.target.value)}/>
         <Button size="sm" onClick={openAdd}>
           <Plus className="w-4 h-4" />
@@ -271,20 +264,13 @@ function TemplatesTab() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {workflows.filter(wf=>`${wf.name} ${wf.description}`.toLowerCase().includes(query.trim().toLowerCase())).map((wf) => {
-          const isActive = wf.id === activeId;
           return (
-            <Panel key={wf.id} className={`group cursor-pointer transition-all ${isActive ? "ring-1 ring-[var(--accent)]/50" : ""}`}>
+            <Panel key={wf.id} className="group">
               <div className="flex items-start gap-3 mb-3">
                 <span className="text-2xl flex-shrink-0">{BUILTIN_ICONS[wf.id] || "⚡"}</span>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <h3 className="font-semibold text-sm">{wf.name}</h3>
-                    {isActive && (
-                      <Badge tone="success">
-                        <CheckCircle2 className="w-3 h-3" />
-                        激活
-                      </Badge>
-                    )}
                     {wf.is_builtin && <Badge tone="default">内置</Badge>}
                   </div>
                   <div className="flex gap-1 mt-1 flex-wrap">
@@ -295,17 +281,12 @@ function TemplatesTab() {
                     ))}
                   </div>
                 </div>
-                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex-shrink-0">
-                  {!isActive && (
-                    <button
-                      type="button"
-                      onClick={() => void handleActivate(wf.id)}
-                      className="p-1.5 rounded hover:bg-[var(--accent)]/20 text-[var(--text-muted)] hover:text-[var(--accent)] focus-ring-token focus-visible:outline-none"
-                      title="激活此工作流"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                    </button>
-                  )}
+                <div className="flex items-center gap-0.5 flex-shrink-0">
+                  <button type="button" onClick={()=>navigate("/chat",{state:{oneTurnWorkflow:{id:wf.id,name:wf.name}}})}
+                    title="仅用于下一条消息" aria-label={`仅下一条消息使用 ${wf.name}`}
+                    className="rounded p-1.5 text-[var(--accent)] hover:bg-[var(--panel-hover)] focus-ring-token">
+                    <MessageSquarePlus className="w-4 h-4" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => openEdit(wf)}
@@ -508,6 +489,7 @@ function RuntimeTab({
   return (
     <div className="space-y-6">
       {runDialog}
+      <OfficialWorkflows/>
       <div className="flex justify-end">
         <Button size="sm" onClick={handleCreate}>
           <Plus className="w-4 h-4" />

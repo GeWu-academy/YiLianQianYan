@@ -5,6 +5,27 @@ import type { HarnessProfile, HarnessSnapshot } from "../../api/harnesses";
 import HarnessProfileDetails from "./HarnessProfileDetails";
 
 describe("Harness component readiness", () => {
+  it("uses only the server-projected inheritance flag and the selected tool groups", () => {
+    const profile: HarnessProfile = {
+      id: "sample", name: "本机应用", level: "user", tool_group_ids: ["desktop"],
+      workflow_ids: [], plugin_ids: [], agent_id: "interaction-general",
+    };
+    const snapshot: HarnessSnapshot = {
+      settings: { revision: 1, active_id: profile.id, groups: [], profiles: [profile] },
+      system_groups: [{ id: "desktop", name: "操作电脑", level: "system", tools: ["open_application"] }],
+      catalog: {
+        tools: [{ id: "open_application", name: "打开应用" }, { id: "open_url", name: "网页预览" }],
+        plugins: [], workflows: [], skills: [],
+        agents: [{ id: "interaction-general", name: "通用工作", plugin_id: null, allowed_tools: [] }],
+      },
+    };
+    const render = () => renderToStaticMarkup(<MemoryRouter><HarnessProfileDetails profile={profile} snapshot={snapshot} onClose={() => {}} /></MemoryRouter>);
+    expect(render()).toContain("0 个在组合对话范围内");
+    snapshot.catalog.agents[0].inherits_tool_groups = true;
+    expect(render()).toContain("1 个在组合对话范围内");
+    expect(render()).not.toContain("网页预览");
+  });
+
   it("keeps selected state separate from agent, Skill and workflow availability", () => {
     const profile: HarnessProfile = {
       id: "example", name: "资料处理", level: "user", tool_group_ids: ["files"], skill_ids: ["outline"],

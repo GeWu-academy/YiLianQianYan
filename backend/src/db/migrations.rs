@@ -231,6 +231,7 @@ fn validate_product_specs(specs: &[MigrationSpec]) -> rusqlite::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn validate_shared_version(version: i64) -> rusqlite::Result<()> {
     validate_version(MigrationOwner::Shared, version)
 }
@@ -334,6 +335,7 @@ pub(crate) fn apply_product_migrations(
     apply_migrations(conn, specs)
 }
 
+#[cfg(test)]
 pub(crate) fn apply_product_migration(
     conn: &mut Connection,
     spec: &ProductMigrationSpec,

@@ -165,9 +165,15 @@ pub async fn list_agents(
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let views = agents
         .iter()
-        .map(|agent| {
-            let profile = persona::profile_for_agent(&server.db, agent.id.as_str())?;
-            Ok(agent_view(agent, &profile))
+        .filter_map(|agent| {
+            let profile = match persona::profile_for_agent(&server.db, agent.id.as_str()) {
+                Ok(p) => p,
+                Err(error) => return Some(Err(error)),
+            };
+            if super::chat_presets::retired(agent, &profile) {
+                return None;
+            }
+            Some(Ok(agent_view(agent, &profile)))
         })
         .collect::<Result<Vec<_>, String>>()
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
@@ -226,6 +232,8 @@ pub async fn get_agent(
 pub async fn list_teams(
     State(server): State<Arc<AppServer>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    super::chat_presets::ensure(&server.db)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let teams = server
         .db
         .list_agent_teams()
@@ -292,10 +300,14 @@ pub mod persona;
 pub async fn get_agent_profile(
     State(server): State<Arc<AppServer>>,
     Path(id): Path<String>,
-) -> Result<Json<persona::AgentProfile>, (StatusCode, String)> {
-    persona::profile_for_agent(&server.db, &id)
-        .map(Json)
-        .map_err(|error| (StatusCode::BAD_REQUEST, error))
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let profile = persona::profile_for_agent(&server.db, &id)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+    let mut data = serde_json::json!(profile);
+    if let Some(prompt) = super::chat_presets::official_prompt(&id) {
+        data["official_prompt"] = serde_json::json!(prompt);
+    }
+    Ok(Json(data))
 }
 
 #[derive(serde::Serialize)]
@@ -356,8 +368,15 @@ pub async fn get_agent_generation_options(
 pub async fn update_agent_profile(
     State(server): State<Arc<AppServer>>,
     Path(id): Path<String>,
-    Json(profile): Json<persona::AgentProfile>,
+    Json(mut data): Json<serde_json::Value>,
 ) -> Result<Json<persona::AgentProfile>, (StatusCode, String)> {
+    // Older clients send the entire GET response back. Never accept that
+    // read-only preview as system instructions or user-authored material.
+    if let Some(fields) = data.as_object_mut() {
+        fields.remove("official_prompt");
+    }
+    let profile: persona::AgentProfile = serde_json::from_value(data)
+        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     // Resolve ownership before creating a profile under an arbitrary ID.
     persona::profile_for_agent(&server.db, &id).map_err(|error| (StatusCode::NOT_FOUND, error))?;
     persona::save_profile(&server.db, &id, &profile)

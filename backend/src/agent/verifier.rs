@@ -196,7 +196,50 @@ impl DefaultVerifier {
         }
     }
 
-    fn verify_open_url(&self, tool_result: &ToolResult) -> VerificationResult {
+    fn verify_open_url(
+        &self,
+        args: &serde_json::Value,
+        tool_result: &ToolResult,
+    ) -> VerificationResult {
+        if let Some(proof) = tool_result
+            .structured
+            .as_ref()
+            .filter(|p| p["verification_scope"] == "chat_video_control")
+        {
+            let matches = match args["mode"].as_str() {
+                Some("pause") => proof["playback"] == "paused",
+                Some("resume") => proof["playback"] == "playing" && proof["advanced"] == true,
+                _ => false,
+            };
+            return if tool_result.ok && proof["state"] == "verified" && matches {
+                VerificationResult::success("已核对当前视频的播放状态", None)
+            } else {
+                VerificationResult::failure("当前视频状态未确认，请查看原播放卡片", None)
+            };
+        }
+        if let Some(proof) = tool_result
+            .structured
+            .as_ref()
+            .filter(|p| p["verification_scope"] == "chat_web_preview")
+        {
+            return if tool_result.ok
+                && proof["state"] == "verified"
+                && proof["resource_id"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty())
+                && proof["output_ref"]["preview_available"] == true
+                && proof["output_ref"]["id"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty())
+            {
+                VerificationResult::success("网页预览已生成，实际播放进度以网页为准", None)
+            } else {
+                VerificationResult::failure(
+                    "网页预览暂不可用，仍停留在对话中。请保留链接供用户点击。",
+                    None,
+                )
+            };
+        }
         let Some(proof) = tool_result
             .structured
             .as_ref()
@@ -303,10 +346,29 @@ impl Verifier for DefaultVerifier {
     ) -> VerificationResult {
         // Any error path degrades to an explicit failure (never a false success).
         match tool_name {
+            "save_memory" | "update_memory" => {
+                if crate::tools::memory::verified(tool_name, args, tool_result) {
+                    VerificationResult::success("已回读并核对记忆内容、范围与版本状态", None)
+                } else {
+                    VerificationResult::failure("没有核实本次记忆变更，请查看记忆库。", None)
+                }
+            }
+            "schedule_todo" => {
+                if tool_result.ok
+                    && tool_result
+                        .structured
+                        .as_ref()
+                        .is_some_and(|data| crate::tools::schedule_todo::verified(args, data))
+                {
+                    VerificationResult::success("已核对今日计划中的日期、标题与提醒时间", None)
+                } else {
+                    VerificationResult::failure("未能核对保存后的待办", None)
+                }
+            }
             "write_file" => self.verify_write_file(args, tool_result),
             "edit_file" => self.verify_edit_file(args, tool_result),
             "process" => self.verify_process(args, tool_result),
-            "open_url" => self.verify_open_url(tool_result),
+            "open_url" => self.verify_open_url(args, tool_result),
             "open_application" => self.verify_gui_launch(tool_result),
             super::wechat::SEND => {
                 if tool_result.ok
@@ -339,7 +401,7 @@ impl Verifier for DefaultVerifier {
 /// Convenience: an observation-less failure message for a replan.
 pub fn replan_message(tool_name: &str, reason: &str, output: &str) -> String {
     format!(
-        "工具结果验证失败。\n\n工具：{tool_name}\n验证结果：{reason}\n工具反馈：{output}\n请根据具体原因重新规划；无法推进时说明阻碍。"
+        "工具结果验证失败。\n\n工具：{tool_name}\n验证结果：{reason}\n工具反馈：{output}\n请根据具体原因重新规划，先检查是否已有部分结果，修正参数或换用其他可用工具，不要原样重试。重新安排被跳过的必要步骤，无法推进时说明阻碍。"
     )
 }
 
@@ -435,6 +497,29 @@ mod tests {
 
         assert!(result.success);
         assert!(result.reason.contains("可见且位于桌面前台"));
+    }
+
+    #[test]
+    fn chat_web_preview_requires_a_saved_snapshot_and_does_not_claim_a_visible_window() {
+        let proof = serde_json::json!({"verification_scope":"chat_web_preview","state":"verified","resource_id":"preview","output_ref":{"id":"local","preview_available":true}});
+        let good = ToolResult::success_with_structured("preview", Some(proof.clone()));
+        let verified = verifier().verify_open_url(&serde_json::Value::Null, &good);
+        assert!(verified.success);
+        assert!(verified.reason.contains("预览"));
+        let failed = ToolResult::error("unavailable").with_structured(Some(proof.clone()));
+        let blocked = verifier().verify_open_url(&serde_json::Value::Null, &failed);
+        assert!(!blocked.success);
+        assert!(!blocked.reason.contains("前台"));
+        let mut missing = proof;
+        missing["output_ref"] = serde_json::Value::Null;
+        assert!(
+            !verifier()
+                .verify_open_url(
+                    &serde_json::Value::Null,
+                    &ToolResult::success_with_structured("preview", Some(missing))
+                )
+                .success
+        );
     }
 
     #[tokio::test]

@@ -45,6 +45,7 @@ export interface ThemeConfig {
   brightness: number;
   panelOpacity: number;
   fontSize: number;
+  layoutDensity: "standard" | "compact";
   monoTitles: boolean;
   customVars: Record<string, string>;
 }

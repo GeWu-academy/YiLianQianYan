@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, Download, Upload } from "lucide-react";
 import { Button, Input, Modal } from "../../components/ui";
 import { getHistory, getTemplate, listHistory, listTemplates, saveTemplate, type Layout, type Snapshot } from "./desktopWorkbenchApi";
-import { choices, describeCard, widgets } from "./workbenchGrid";
+import { choices, describeCard, isMediaCard, widgets } from "./workbenchGrid";
 
 export function portableLayout(layout: Layout): Layout {
   return {
@@ -63,7 +63,7 @@ function LayoutPreview({
     );
   }
   const unbound = layout.pages.flatMap((item) =>
-    item.cards.filter((card) => card.kind !== "clock" && card.kind !== "grid").map((card) => ({ name: item.name, card })),
+    item.cards.filter((card) => !isMediaCard(card.kind) && card.kind !== "clock" && card.kind !== "agenda" && card.kind !== "grid").map((card) => ({ name: item.name, card })),
   );
   return (
     <>

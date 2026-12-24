@@ -198,3 +198,12 @@
     box-shadow:none;
   }
 }
+
+/* A menu can sit over busy desktop text. Keep its own ink and solid surface. */
+:root[data-color-scheme] .dw-workbench .dw-context[role=menu]{
+  background:var(--surface-solid);color:var(--text-primary);border:1px solid var(--border-soft);
+  box-shadow:0 12px 32px #10152938,inset 0 1px 1px #ffffff26;backdrop-filter:none;z-index:32;
+}
+:root[data-color-scheme] .dw-workbench .dw-menu-child[role=menu]{z-index:33}
+.dw-workbench .dw-context[role=menu] .dw-menu-item[aria-checked=true]{color:var(--accent-soft-fg);background:var(--accent-soft);font-weight:600}
+@media(forced-colors:active){:root[data-color-scheme] .dw-workbench .dw-context[role=menu]{background:Canvas;color:CanvasText;border-color:CanvasText}}

@@ -1,6 +1,70 @@
 use super::*;
 
 #[tokio::test]
+async fn failed_preview_keeps_its_receipt_without_blocking_new_opens() {
+    let runtime = BrowserRuntime::new();
+    let host = host(false, false);
+    runtime.install_host(host.clone()).unwrap();
+    let preview = BrowserRequest {
+        operation_id: "failed-preview".into(),
+        action: BrowserAction::Open,
+        target: None,
+        payload: json!({"url":"https://x.com/","ephemeral":true,
+            "_source_tool_call_id":"call","_chat_preview":true}),
+        owner: Some(crate::execution::ExecutionOwner::Conversation {
+            conversation_id: "chat".into(),
+        }),
+    };
+    let mut guard = {
+        let mut ops = runtime.operations.lock();
+        ops.insert(
+            preview.operation_id.clone(),
+            Operation {
+                fingerprint: serde_json::to_string(&preview).unwrap(),
+                request: preview.clone(),
+                result: None,
+                unknown: false,
+                acknowledged: false,
+            },
+        );
+        OperationGuard::register(&runtime, &preview, CancellationToken::new(), true)
+    };
+    guard.finish(Ok(BrowserReply::unknown(&preview.operation_id, "timeout")));
+    assert!(runtime.unknown_operations().is_empty());
+    let cached = runtime
+        .execute(preview, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(cached.state, "result_unknown");
+    assert_eq!(host.calls.load(Ordering::SeqCst), 0);
+
+    let open = BrowserRequest {
+        operation_id: "open-manually".into(),
+        action: BrowserAction::Open,
+        target: None,
+        payload: json!({"url":"https://x.com/"}),
+        owner: None,
+    };
+    runtime
+        .execute(open, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(host.calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn review_requires_a_matching_session_and_tab_not_just_two_missing_targets() {
+    let target = tab().target();
+    let mut next = target.clone();
+    next.navigation_id += 1;
+    assert!(same_tab(Some(&target), Some(&next)));
+    next.session_id = "replacement-session".into();
+    assert!(!same_tab(Some(&target), Some(&next)));
+    assert!(!same_tab(Some(&target), None));
+    assert!(!same_tab(None, None));
+}
+
+#[tokio::test]
 async fn visible_runtime_unavailable_is_explicit() {
     let runtime = BrowserRuntime::new();
     assert!(!runtime.available());

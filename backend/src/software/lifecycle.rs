@@ -496,6 +496,7 @@ impl SoftwareRuntime {
         let result = self.host.read().shutdown();
         let mut state = self.state.lock();
         let mut next = state.clone();
+        next.remember_active_windows();
         for session in next.sessions.values_mut().filter(|s| s.state != "released") {
             session.state = "interrupted".into();
             session.generation = session.generation.saturating_add(1);

@@ -33,13 +33,27 @@ export async function deleteConversationMessage(conversationId: string, messageI
 }
 
 export interface ChatHistoryEntry extends ConversationSummary {
-  status: string;
+  status: NonNullable<ConversationSummary["run_status"]>;
   parent_conversation_id: string | null;
 }
 export async function listChatHistory(): Promise<ChatHistoryEntry[]> {
   const result = await requestResult<{ conversations: ChatHistoryEntry[] }>("GET", "/api/conversations/history");
   if (!result.ok) throw new Error(result.error);
-  return result.data.conversations;
+  return result.data.conversations.map(row => ({ ...row, run_status: row.status }));
+}
+
+export interface HistoryMatch {
+  message_id: string;
+  conversation_id: string;
+  title: string;
+  role: "user" | "assistant";
+  at: number;
+  snippet: string;
+}
+export function searchChatText(query: string) {
+  return requestResult<{matches: HistoryMatch[]; more: boolean}>(
+    "POST", "/api/conversations/history/search", {query},
+  );
 }
 
 export async function listConversations(): Promise<ConversationSummary[]> {

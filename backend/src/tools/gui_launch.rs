@@ -174,6 +174,33 @@ fn resolve_application_target(application: &str, roots: &[PathBuf]) -> Result<St
         return Err("应用名称包含无效字符".to_string());
     }
 
+    // Packaged Windows Calculator often has no .lnk under Start Menu/Programs.
+    // Its system launcher activates the installed package via Windows.
+    #[cfg(windows)]
+    if let Some(launcher) = super::gui_window::system_launcher(application) {
+        return std::env::var_os("SystemRoot")
+            .map(|root| {
+                if launcher == "explorer.exe" {
+                    PathBuf::from(root).join(launcher)
+                } else {
+                    PathBuf::from(root).join("System32").join(launcher)
+                }
+            })
+            .filter(|path| path.is_file())
+            .or_else(|| {
+                std::env::var_os("LOCALAPPDATA").map(|root| {
+                    PathBuf::from(root)
+                        .join("Microsoft/WindowsApps")
+                        .join(launcher)
+                })
+            })
+            .filter(|path| path.is_file())
+            .map(|path| path.to_string_lossy().into_owned())
+            .ok_or_else(|| {
+                format!("没有找到 {application} 的系统启动程序，请检查应用是否已安装。")
+            });
+    }
+
     let explicit = Path::new(application);
     if explicit.is_file() {
         return Ok(explicit.to_string_lossy().to_string());
@@ -357,7 +384,7 @@ impl Tool for OpenApplicationTool {
     }
 
     fn description(&self) -> &str {
-        "打开Windows桌面应用（例如QQ），并在确认应用窗口已恢复、可见且位于桌面前台后返回成功。打开GUI应用必须使用此工具，不要只检查进程。"
+        "打开 Windows 桌面应用（如 Windows 计算器、记事本、QQ），并在确认应用窗口已恢复、可见且位于桌面前台后返回成功。打开GUI应用必须使用此工具，不要只检查进程。"
     }
 
     fn parameters(&self) -> serde_json::Value {
@@ -599,6 +626,72 @@ mod tests {
         assert!(result.ok, "{}", result.content);
         assert!(result.content.contains("已显示在桌面前台"));
         std::fs::remove_dir_all(root).ok();
+    }
+
+    // Explicit local acceptance only. This brings Calculator to the real
+    // foreground; never include it in unattended workstation or CI runs.
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "requires consent to launch Windows Calculator and check foreground"]
+    async fn approved_windows_calculator_foreground() {
+        assert_eq!(
+            std::env::var("YILIAN_TEST_CALCULATOR_ONCE").as_deref(),
+            Ok("yes")
+        );
+        let target = "Windows 计算器";
+        let approval = context(vec![AuthorizedResource::Desktop {
+            action: "open_application".into(),
+            target: Some(target.into()),
+            one_shot_approval: true,
+        }]);
+        let result = OpenApplicationTool::new()
+            .execute_with_context(serde_json::json!({"application":target}), &approval)
+            .await;
+        assert!(result.ok, "{}", result.content);
+        let foreground = SystemWindowController
+            .observe()
+            .unwrap()
+            .into_iter()
+            .any(|window| {
+                window.visible
+                    && window.focused
+                    && !window.minimized
+                    && super::super::gui_window::window_matches(
+                        &window,
+                        &WindowQuery::Application(target.into()),
+                    )
+            });
+        assert!(
+            foreground,
+            "Calculator did not retain foreground focus on independent readback"
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn packaged_calculator_uses_the_system_launcher_and_verifies_the_app_window() {
+        for name in ["计算器", "Windows 计算器", "Calculator", "calc.exe"] {
+            let target = resolve_application_target(name, &[]).unwrap();
+            assert!(Path::new(&target).ends_with("System32/calc.exe"));
+            let mut browser = window(2, "msedge.exe", true, true);
+            browser.title = "Windows 计算器 - 网页".into();
+            let expected = window(3, "CalculatorApp.exe", true, true);
+            for (observed, success) in [(browser, false), (expected, true)] {
+                let tool = OpenApplicationTool::with_service_and_roots(
+                    service(vec![vec![], vec![observed.clone()], vec![observed]]),
+                    vec![],
+                );
+                let grant = context(vec![AuthorizedResource::Desktop {
+                    action: "open_application".into(),
+                    target: Some(name.into()),
+                    one_shot_approval: true,
+                }]);
+                let result = tool
+                    .execute_with_context(serde_json::json!({"application":name}), &grant)
+                    .await;
+                assert_eq!(result.ok, success, "{name}: {}", result.content);
+            }
+        }
     }
 
     #[test]

@@ -20,6 +20,15 @@ impl BrowserHost for NativeBrowserHost {
                 "Browser sessions were revoked; restart the application",
             ));
         }
+        let owner = request.owner.as_ref().and_then(|o| o.conversation_id());
+        if let Some(target) = request.target.as_ref() {
+            let tabs = self.tabs.lock().unwrap();
+            if tabs.get(&target.tab_id).is_some_and(|state| {
+                state.inline_conversation.is_some() && state.inline_conversation.as_deref() != owner
+            }) {
+                return Err(error("permission_denied", "该内嵌网页属于其他对话"));
+            }
+        }
         if matches!(
             request.action,
             BrowserAction::Present | BrowserAction::Stop | BrowserAction::Close
@@ -38,7 +47,18 @@ impl BrowserHost for NativeBrowserHost {
             ));
         }
         if request.action == BrowserAction::List {
-            return Ok(BrowserReply::verified(json!({"tabs":self.tabs()})));
+            let mut list = self.tabs();
+            let tabs = self.tabs.lock().unwrap();
+            list.retain(|tab| {
+                tabs.get(&tab.tab_id).is_some_and(|state| {
+                    state.inline_conversation.is_none()
+                        || state.inline_conversation.as_deref() == owner
+                })
+            });
+            return Ok(BrowserReply::verified(json!({"tabs":list})));
+        }
+        if let Some(control @ ("pause" | "resume")) = request.chat_media() {
+            return self.control_chat_video(&request, control, cancel).await;
         }
         if request.action == BrowserAction::Open {
             return self.open_owned(request, cancel).await;

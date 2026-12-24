@@ -307,7 +307,7 @@ mod fixture {
             {
                 println!(
                     "{}",
-                    serde_json::json!({"check":"owned_ready_window_metadata","hwnd":raw,"identity":super::software::fixture_candidate(raw)})
+                    serde_json::json!({"check":"owned_ready_window_metadata","hwnd":raw,"identity":super::software::identity::candidate(HWND(raw as *mut _))})
                 );
             }
             let targets = candidates
@@ -384,7 +384,7 @@ mod fixture {
             let original_owner = unsafe { GetWindow(native_target, GW_OWNER).unwrap_or_default() };
             let child_hwnd =
                 unsafe { GetDlgItem(Some(native_target), 301).map_err(|e| e.to_string())? };
-            let child_identity = super::software::fixture_candidate(child_hwnd.0 as usize)
+            let child_identity = super::software::identity::candidate(child_hwnd)
                 .map_err(|e| e.to_string())?
                 .identity;
             let child_fallback = host
@@ -535,6 +535,10 @@ mod fixture {
                 "Approved editor text was not observed",
             )?;
             if std::env::args().any(|arg| arg == "--check-ocr") {
+                require(
+                    super::software::chat_capture::recognize_png("bm90IGEgcG5n").is_err(),
+                    "Crop OCR accepted a payload without a PNG image",
+                )?;
                 let text = host.recognize_window(target).map_err(|e| e.to_string())?;
                 let compact: String = text
                     .to_lowercase()
@@ -596,6 +600,8 @@ mod fixture {
             )?;
             witness("host_hide_restore");
             host.suspend_embedding()?;
+            // An activation event must not resume embedding after the host was suspended.
+            host.host_moved_or_activated();
             require(
                 host.present(target, "embedded", Some(viewport)).is_err(),
                 "Presentation bypassed host suspension",
@@ -614,7 +620,10 @@ mod fixture {
                 .clone();
             let (reached_tx, reached_rx) = mpsc::channel();
             let (resume_tx, resume_rx) = mpsc::channel();
-            seal_host.fixture_pause_next_control(reached_tx, resume_rx);
+            *seal_host
+                .dispatch_pause
+                .lock()
+                .expect("fixture dispatch lock") = Some((reached_tx, resume_rx));
             let control_host = std::sync::Arc::clone(&seal_host);
             let control_target = target.clone();
             let worker = std::thread::spawn(move || {

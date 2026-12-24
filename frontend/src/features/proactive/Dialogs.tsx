@@ -33,9 +33,9 @@ export function SettingsDialog({settings,busy,error,close,submit}:Common & {sett
       <fieldset disabled={busy} className="pa-fields">
         <section className="pa-settings-section"><h4>交流方式</h4>
         {toggle("enabled","开启主动助手","小涟会在已允许的范围内发现事项，持续更新进展。")}
-        {toggle("dialogue","主动交流","允许小涟主动发起对话，分享有价值的进展。")}
+        {toggle("dialogue","主动交流","在新对话页留一个话题，空闲时把值得跟进的进展写进对话。选择陪伴风格，还能聊兴趣和今天的小收获。")}
         <Select label="交流风格" value={draft.tone} onChange={e=>change({tone:e.target.value as Settings["tone"]})}
-          options={[{value:"balanced",label:"自然 · 先说结论，再补充原因"},{value:"brief",label:"简洁 · 直接说重点"},{value:"companion",label:"陪伴 · 多一点交流"}]}/>
+          options={[{value:"balanced",label:"自然 · 主动接续上次的话题"},{value:"brief",label:"简洁 · 直接说重点"},{value:"companion",label:"陪伴 · 也聊兴趣和日常"}]}/>
         </section>
         <section className="pa-settings-section"><h4>关注哪些事</h4><p>只使用已接入的来源。选择软件监管不会自动开启软件读取许可。</p>
           <div className="pa-sources">{Object.entries(sourceNames).map(([kind,name])=>
@@ -63,20 +63,25 @@ export function SettingsDialog({settings,busy,error,close,submit}:Common & {sett
   </Modal>;
 }
 
-export function CreateDialog({busy,error,close,submit,workspaces,spaceError}:Common & {spaceError:string}) {
-  const [title,setTitle]=useState("");
-  const [space,setSpace]=useState("");
-  return <Modal open title="交给小涟" size="lg" className="pa-dialog" onClose={close} closeDisabled={busy}
+export function CreateDialog({busy,error,close,submit,workspaces,spaceError,source}:Common & {
+  spaceError:string;
+  source?: {title:string; workspaceId:string; enabled:boolean};
+}) {
+  const [title,setTitle]=useState(source?.title ?? "");
+  const [space,setSpace]=useState(source?.workspaceId ?? "");
+  return <Modal open title="交给小涟" size="lg" layout={source?"compact":"editor"} className={source?"pa-dialog pa-chat-follow":"pa-dialog"} onClose={close} closeDisabled={busy}
     footer={<><Issue error={error}/><Button variant="secondary" disabled={busy} onClick={close}>取消</Button>
       <Button type="submit" form="pa-create" loading={busy} disabled={!title.trim()}>开始跟进</Button></>}>
     <form id="pa-create" onSubmit={e=>{e.preventDefault(); if(title.trim())submit({action:"create",title:title.trim(),workspace_id:space||undefined});}}>
       <fieldset disabled={busy} className="pa-fields">
         <Textarea label="想让小涟留意什么？" rows={4} maxLength={500} required value={title} onChange={e=>setTitle(e.target.value)}
           placeholder="比如，持续检查比赛材料有没有遗漏，缺少签字页时告诉我。"/>
+        {source ? <p className="pa-origin">关联空间 <strong>{workspaces[0]?.name ?? "个人 · 不关联空间"}</strong></p> :
         <Select label="关联空间" options={[{value:"",label:"个人 · 不关联空间"},...workspaces.map(w=>({value:w.id,label:w.name}))]}
-          value={space} onChange={e=>setSpace(e.target.value)}/>
+          value={space} onChange={e=>setSpace(e.target.value)}/>}
         {spaceError && <Issue error={"空间列表未载入。"+spaceError}/>}
-        <p>先记下目标和跟进记录。需要定期检查项目文件时，关联空间后可在详情中选择「委托执行」。</p>
+        {source ? <p>确认后将保存上面的目标和原消息链接，沿用对话所属空间。{source.enabled ? "小涟会按主动设置跟进。" : "主动助手未开启或已暂停，当前只记录目标。"}不会自动创建定时任务。</p>
+          : <p>先记下目标和跟进记录。需要定期检查项目文件时，关联空间后可在详情中选择「委托执行」。</p>}
       </fieldset>
     </form>
   </Modal>;

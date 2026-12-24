@@ -64,7 +64,7 @@ fn running() -> Result<Vec<Program>, String> {
         if len <= 0 {
             continue;
         }
-        let Ok(identity) = super::identity::read_identity(h) else {
+        let Ok(identity) = crate::software::identity::read_identity(h) else {
             continue;
         };
         if matches!(

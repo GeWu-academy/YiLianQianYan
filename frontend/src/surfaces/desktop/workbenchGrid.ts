@@ -1,4 +1,4 @@
-import type { Card, CardKind, DesktopPage, Entry, Layout, Snapshot } from "./desktopWorkbenchApi";
+import type { Card, CardKind, DesktopPage, Entry, Layout, MediaKind, Snapshot } from "./desktopWorkbenchApi";
 
 export const MAX_COLUMNS = 48;
 export const MAX_CARD_WIDTH = 6;
@@ -8,6 +8,18 @@ export const MAX_ROWS = 256;
 // separate so old pages remain accessible without rewriting any positions.
 export const DESKTOP_COLUMNS = 22;
 export const DESKTOP_ROWS = 11;
+
+export function isMediaCard(kind:CardKind):kind is MediaKind {
+  return kind==="game_shelf"||kind==="photo_wall"||kind==="music_visualizer";
+}
+export const mediaOwnerId=(card:Card)=>"widget:"+card.id;
+export const maxCardWidth=(kind:CardKind)=>isMediaCard(kind)?12:MAX_CARD_WIDTH;
+export function mediaSizeIssue(card:Card,columns:number){
+  if(!isMediaCard(card.kind))return "";
+  const height=card.kind==="music_visualizer"?3:4;
+  const width=Math.min(columns,5);
+  return card.w<width||card.h<height?`${widgets[card.kind].name}至少需要 ${width} × ${height} 格`:"";
+}
 
 export function desktopTracks(width: number, height: number, requestedGap: number, compact = false) {
   const pitch = Math.min(width / DESKTOP_COLUMNS, height / DESKTOP_ROWS);
@@ -28,11 +40,15 @@ export const widgets: Record<CardKind, { name: string; w: number; h: number }> =
   workspace: { name: "空间", w: 3, h: 2 },
   conversation: { name: "继续对话", w: 3, h: 2 },
   approval: { name: "待确认任务", w: 3, h: 2 },
+  agenda: { name: "待办清单", w: 5, h: 5 },
   clock: { name: "时钟", w: 2, h: 2 },
   application: { name: "应用图标", w: 1, h: 1 },
   game: { name: "游戏封面", w: 1, h: 2 },
   folder: { name: "收纳格", w: 2, h: 2 },
   grid: { name: "快捷格子", w: 2, h: 2 },
+  game_shelf: {name:"游戏架",w:8,h:5},
+  photo_wall: {name:"照片墙",w:6,h:5},
+  music_visualizer: {name:"音乐可视化",w:6,h:4},
 };
 
 /** Place only the untouched database seed at the right edge of the current screen grid. */
@@ -224,7 +240,7 @@ export function commitScreenPlacement(page: DesktopPage, card: Card, columns: nu
   }
   const next = { ...page, cards: page.cards.map(other => changes.get(other.id) ?? other) };
   if ([...changes.values()].some(changed =>
-    (changed.shortcuts?.length ?? 0) > changed.w * changed.h || placementError(next, changed, changed))) return null;
+    (changed.kind==="grid" && (changed.shortcuts?.length ?? 0) > changed.w * changed.h) || placementError(next, changed, changed))) return null;
   return next;
 }
 
@@ -257,15 +273,21 @@ export function choices(kind: CardKind, snapshot: Snapshot): Entry[] {
     case "application":
     case "game":
       return snapshot.catalog.shortcuts ?? [];
+    case "agenda":
     case "clock":
     case "grid":
+    case "game_shelf":
+    case "music_visualizer":
+    case "photo_wall":
       return [];
   }
 }
 
 export function describeCard(card: Card, snapshot: Snapshot) {
   if (card.kind === "folder" && card.new_folder_name) return {title:card.new_folder_name,status:"新收纳格",target:undefined};
-  if (card.kind === "grid") return { title: "快捷格子", status: "", target: undefined };
+  if (card.kind === "grid") return { title: card.id.startsWith("collection-")?"应用容器":"快捷格子", status: "", target: undefined };
+  if (isMediaCard(card.kind)) return {title:widgets[card.kind].name,status:"",target:undefined};
+  if (card.kind === "agenda") return {title:"待办清单",status:"同步今日计划",target:undefined};
   if (card.kind === "clock") return { title: "当地时间", status: "", target: undefined };
   const entries = choices(card.kind, snapshot);
   if (card.kind === "approval" && !card.resource_id) {

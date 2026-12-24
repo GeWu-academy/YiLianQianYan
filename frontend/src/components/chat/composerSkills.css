@@ -1,0 +1,15 @@
+.skill-suggestions {
+  position:fixed;z-index:var(--z-dropdown-popover);background:var(--surface-solid);
+  box-shadow:var(--shadow-float);border:1px solid var(--border-soft);
+  border-radius:16px;display:flex;flex-direction:column;overflow:hidden;
+  padding:6px;font-size:var(--font-size-control);color:var(--text-primary);
+}
+.skill-suggestions > div:first-child {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px 8px;}
+.skill-suggestions small {color:var(--text-secondary);font-size:var(--font-size-meta);}
+.skill-suggestions [role=listbox] {position:relative;min-height:0;overflow-y:auto;overscroll-behavior:contain;}
+.skill-suggestions button {display:grid;grid-template-columns:20px minmax(0,1fr) 16px;align-items:center;gap:8px;text-align:left;width:100%;padding:8px;border-radius:10px;}
+.skill-suggestions button:hover {background:var(--surface-hover);}
+.skill-suggestions button[aria-selected=true] {background:var(--desk-wash);color:var(--desk-accent);}
+.skill-suggestions button :is(strong,small) {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.skill-suggestions p {color:var(--text-secondary);padding:10px;}
+@media (prefers-reduced-motion:no-preference){.skill-suggestions{animation:cmd-open .12s ease-out;}}

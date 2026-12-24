@@ -37,6 +37,7 @@ pub struct ChatRuntime {
     pub config: AppConfig,
     pub bindings: ConnectorRuntimeBindings,
     pub tools: Arc<ToolRegistry>,
+    pub(super) catalog: HashSet<String>,
     pub prompt: String,
     pub context_manifest: crate::execution::context_manifest::ContextManifest,
     pub model_row: Option<LlmModelRow>,
@@ -54,6 +55,7 @@ impl ChatRuntime {
         }
     }
 }
+#[cfg(test)]
 pub async fn prepare(
     server: &Arc<AppServer>,
     conversation: Option<&str>,
@@ -180,9 +182,7 @@ async fn prepare_selected(
             harness::tool_scope(
                 server,
                 selection,
-                harness_agent
-                    .as_ref()
-                    .map(|agent| agent.allowed_tools.as_slice()),
+                harness_agent.as_ref().and_then(harness::chat_agent_tools),
             )
         })
         .transpose()?;
@@ -267,14 +267,17 @@ async fn prepare_selected(
     };
     config.model = model;
     let model_row = row;
-    let all = server
-        .build_agent_tool_registry_scoped(scope.as_ref())
-        .await;
+    let (all, mut catalog) = server.build_agent_tools_with_catalog(scope.as_ref()).await;
+    catalog.insert("schedule_todo".into());
+    catalog.insert("create_document".into());
     let mut tools =
         ToolRegistry::new_with_process_registry(server.managed_process_registry.clone());
     let saved_route = snapshot
         .as_ref()
         .and_then(|snapshot| super::understanding::route_entry(&snapshot.manifest));
+    let saved_version = saved_route
+        .and_then(|e| e.version.as_deref())
+        .map(|s| s.strip_prefix("offline/").unwrap_or(s));
     let turn_scope = match route {
         Some(route) => Some(route.scope),
         None => saved_route
@@ -282,8 +285,13 @@ async fn prepare_selected(
             .transpose()?,
     };
     let memory_change = route.is_some_and(|route| route.memory_change)
-        || saved_route
-            .is_some_and(|entry| matches!(entry.version.as_deref(), Some("memory" | "memory/v2")));
+        || saved_version.is_some_and(|v| {
+            crate::interaction::chat_understanding::composition::includes(v, "save_memory")
+        })
+        || matches!(
+            saved_version,
+            Some("memory" | "memory/v2" | "image-memory/v1")
+        );
     let conversational_agent = turn_agent.as_ref().is_some_and(|agent| {
         !agent.allowed_tools.is_empty() && agent.allowed_tools.iter().all(|tool| tool == "ask_user")
     });
@@ -428,7 +436,19 @@ async fn prepare_selected(
         // personal settings and bound material below in every kind of conversation.
         prompt = if chat_only {
             "你是忆涟千言。直接回答用户，遵循其指定的语言、内容和格式。“短一点”“换个说法”等修改请求沿用上文，直接给修订结果。".to_owned()
-        } else if turn_scope.is_some_and(|scope| scope != Scope::Work) {
+        } else if turn_scope.is_some_and(|scope| scope != Scope::Work)
+            || route.is_some_and(|r| {
+                (r.tool_set().is_some()
+                    || r.reasons.contains(&"desktop_launch")
+                    || r.reasons.contains(&"skill_install"))
+                    && !r.reasons.contains(&"skill_requested")
+            })
+            || saved_version.is_some_and(|version| {
+                matches!(version, "desktop-launch/v1" | "skill-install/v1")
+                    || crate::interaction::chat_understanding::tool_sets::by_version(version)
+                        .is_some()
+            })
+        {
             server.build_system_prompt_with_skills(Some(&HashSet::new()))
         } else {
             server.build_system_prompt_with_skills(scope.as_ref().map(|scope| &scope.skill_names))
@@ -453,9 +473,11 @@ async fn prepare_selected(
             } else {
                 "当前智能体"
             };
+            let instructions = super::super::chat_presets::official_prompt(agent.id.as_str())
+                .unwrap_or(&agent.instructions);
             prompt.push_str(&format!(
                 "\n\n## {heading}：{}\n{}",
-                agent.name, agent.instructions
+                agent.name, instructions
             ));
         }
         if let Some(selection) = &selection {
@@ -506,16 +528,46 @@ async fn prepare_selected(
             tools.register(Arc::new(tool));
         }
     }
+    if ordinary
+        && conversation.is_some()
+        && (route.is_some_and(|r| {
+            r.reasons.contains(&"agenda_write")
+                || r.reasons.contains(&"agenda_after_answer")
+                || r.composition
+                    .as_ref()
+                    .is_some_and(|p| p.allows("schedule_todo"))
+        }) || matches!(saved_version, Some("agenda/v1" | "agenda-answer/v1"))
+            || saved_version.is_some_and(|v| {
+                crate::interaction::chat_understanding::composition::includes(v, "schedule_todo")
+            }))
+        && scope.as_ref().is_none_or(|s| s.allows("schedule_todo"))
+    {
+        tools.register(Arc::new(crate::tools::schedule_todo::ScheduleTodo(
+            Arc::downgrade(server),
+        )));
+    }
+    if ordinary && scope.as_ref().is_none_or(|s| s.allows("create_document")) {
+        tools.register(Arc::new(crate::tools::create_document::CreateDocument(
+            Arc::downgrade(server),
+        )));
+    }
     // Necessary input is a conversation control, independent of bound action
     // capabilities. The engine suspends the turn; this tool grants no action.
     if scope.as_ref().is_none_or(|scope| scope.allows("ask_user")) {
         tools.register(Arc::new(crate::agent::user_input::AskUserTool));
     }
-    if let Some(agent) = &turn_agent {
-        if agent.id.as_str() != "interaction-general" {
-            tools =
-                tools.filtered(|name| agent.allowed_tools.iter().any(|allowed| allowed == name));
-        }
+    if let Some(allowed) = turn_agent.as_ref().and_then(harness::chat_agent_tools) {
+        tools = tools.filtered(|name| allowed.iter().any(|entry| entry == name));
+    }
+    if tools.get("web_fetch").is_some()
+        && tools.get("install_skill").is_some()
+        && (route.is_some_and(|item| item.reasons.contains(&"skill_install"))
+            || saved_version == Some("skill-install/v1"))
+    {
+        tools.register(Arc::new(crate::tools::http_client::fetch::WebFetchTool(
+            server.skill_sources.clone(),
+            true,
+        )));
     }
     let profile = crate::api::agents::persona::profile_for_agent(
         &server.db,
@@ -533,6 +585,10 @@ async fn prepare_selected(
         .as_ref()
         .is_some_and(|agent| super::super::chat_presets::is_preset(agent.id.as_str()))
     {
+        prompt.push_str("\n\n");
+        prompt.push_str(
+            super::super::chat_presets::official_prompt("default").expect("default role"),
+        );
         let default = crate::api::agents::persona::profile_for_agent(&server.db, "default")?;
         let layer = crate::api::agents::persona::compose_user_persona(&default);
         if !layer.is_empty() {
@@ -554,7 +610,14 @@ async fn prepare_selected(
         &mut prompt,
         &mut context_manifest,
     )?;
-    context::append_workspace(server, workspace_id, chat_only, &mut prompt)?;
+    // A self-contained lesson has no use for an absolute local directory.
+    if !route.is_some_and(|r| {
+        r.reasons.contains(&"lesson")
+            || r.reasons.contains(&"interactive_lesson")
+            || r.reasons.contains(&"page_question")
+    }) {
+        context::append_workspace(server, workspace_id, chat_only, &mut prompt)?;
+    }
     if conversation.is_some()
         && route.is_none()
         && !saved_route.is_some_and(|entry| {
@@ -569,6 +632,7 @@ async fn prepare_selected(
         config,
         bindings,
         tools: Arc::new(tools),
+        catalog,
         prompt,
         context_manifest,
         model_row,
@@ -587,7 +651,48 @@ async fn prepare_selected(
         .as_ref()
         .and_then(|snapshot| super::understanding::route_entry(&snapshot.manifest))
     {
+        let selected = runtime.tools.clone();
         super::understanding::restore(&mut runtime, entry)?;
+        if let Some(snapshot) = &snapshot {
+            let images = snapshot
+                .manifest
+                .entries
+                .iter()
+                .filter(|e| e.kind == "image_operand")
+                .cloned()
+                .collect::<Vec<_>>();
+            if !images.is_empty() {
+                let ids = images
+                    .iter()
+                    .map(|e| e.source_id.clone())
+                    .collect::<Vec<_>>();
+                if !ids.iter().all(|id| {
+                    runtime
+                        .context_manifest
+                        .entries
+                        .iter()
+                        .any(|e| e.kind == "resource" && e.source_id == *id)
+                }) {
+                    return Err("本轮所需的图片已不在当前会话中，未继续写入。".into());
+                }
+                runtime.prompt.push_str(&format!(
+                    "\n沿用本轮绑定图片 {}，已有成功回执的图片不得重复识别。",
+                    json!(ids)
+                ));
+                Arc::get_mut(&mut runtime.tools)
+                    .ok_or("无法恢复图片输入范围")?
+                    .image_inputs = ids;
+                runtime.context_manifest.entries.extend(images);
+            }
+            super::understanding::restore_discovery(&mut runtime, &selected, &snapshot.manifest);
+            super::team::restore(server, &mut runtime, &snapshot.manifest)?;
+            super::workflow::restore(
+                &server.db,
+                &snapshot.manifest,
+                &mut runtime.prompt,
+                &mut runtime.context_manifest,
+            )?;
+        }
     }
     Ok(runtime)
 }

@@ -40,7 +40,7 @@ windows = { version = "0.61", features = ["Foundation", "Graphics_Capture", "Gra
 
 [[bin]]
 name = "yi-lian-qian-yan"
-path = "src/main.rs"
+path = "src/desktop_main.rs"
 
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.61", features = ["Win32_UI_Controls", "Win32_System_StationsAndDesktops"] }

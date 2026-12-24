@@ -189,6 +189,22 @@ pub(crate) fn prepare(
     manifest: &mut ContextManifest,
 ) -> Result<Option<String>, String> {
     let message = message.trim();
+    let linked = crate::modules::automation::proactive::continuity::prepare(
+        db,
+        conversation,
+        message,
+        history,
+        prompt,
+        manifest,
+    )?;
+    if linked.is_some()
+        || manifest
+            .entries
+            .iter()
+            .any(|entry| entry.kind == "follow_up_source")
+    {
+        return Ok(linked);
+    }
     let resume_new = history
         .iter()
         .all(|m| m.role != "user" && m.role != "assistant")

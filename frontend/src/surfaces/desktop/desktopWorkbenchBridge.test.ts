@@ -4,6 +4,8 @@ import { workbenchRouteTarget } from "./desktopWorkbenchBridge";
 describe("native workbench navigation", () => {
   it("resolves each supported destination in the current profile", () => {
     expect(workbenchRouteTarget("/workspaces/w-1")).toEqual({ kind: "workspace", resource_id: "w-1" });
+    expect(workbenchRouteTarget("/today?view=agenda")).toEqual({kind:"agenda",resource_id:null});
+    expect(workbenchRouteTarget("/today?item=task-1")).toEqual({kind:"agenda",resource_id:"task-1"});
     expect(workbenchRouteTarget("/chat/c_2")).toEqual({ kind: "conversation", resource_id: "c_2" });
     expect(workbenchRouteTarget("/chat/%E7%A0%94%E7%A9%B6%20A")).toEqual({
       kind: "conversation",
@@ -21,6 +23,8 @@ describe("native workbench navigation", () => {
       "https://example.org",
       "/settings",
       "/chat/a/b",
+      "/today?item=task-1&action=finish",
+      "/today?item=%2F",
       "/chat/%",
       "/chat/a%2Fb",
       "/chat/c?redirect=1",

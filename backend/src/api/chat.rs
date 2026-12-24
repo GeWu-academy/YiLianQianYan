@@ -2,6 +2,7 @@
 // Chat API — POST /api/chat (SSE streaming)
 // ============================================================
 
+use crate::interaction::chat_understanding::composition;
 use axum::{
     extract::State,
     http::StatusCode,
@@ -16,26 +17,60 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
+#[path = "annotation_draft.rs"]
+pub(crate) mod annotation_draft;
+#[path = "chat_artifact_context.rs"]
+mod artifact_context;
+#[cfg(test)]
+#[path = "chat_automatic_tests.rs"]
+mod automatic_tests;
+#[path = "chat_context_resolution.rs"]
+pub(crate) mod context_resolution;
 #[path = "chat_grounding.rs"]
 pub(crate) mod grounding;
+#[path = "chat_images.rs"]
+mod images;
 #[path = "chat_lanes.rs"]
 pub(crate) mod lanes;
+#[path = "chat_lessons.rs"]
+mod lessons;
 #[path = "chat_lifecycle.rs"]
 pub(crate) mod lifecycle;
+#[cfg(test)]
+#[path = "chat_live_delivery.rs"]
+mod live_delivery;
 #[path = "chat_memory_capture.rs"]
 mod memory_capture;
 #[path = "chat_options.rs"]
 pub(crate) mod options;
+#[path = "chat_question_workflow.rs"]
+pub(crate) mod question_workflow;
 #[path = "chat_recall.rs"]
 pub(crate) mod recall;
+#[path = "chat_recovery.rs"]
+mod recovery;
+#[path = "chat_restart.rs"]
+pub(crate) mod restart;
+pub(crate) use restart::{
+    checkpoint_dispatch, checkpoint_progress, current_flow, resume_interrupted,
+};
 #[path = "chat_runtime.rs"]
 pub(crate) mod runtime;
+#[path = "chat_skill_routing.rs"]
+pub(crate) mod skill_routing;
 #[path = "chat_steering.rs"]
 pub(crate) mod steering;
 #[path = "chat_task_commands.rs"]
 pub(crate) mod task_commands;
+#[path = "chat_team.rs"]
+mod team;
+#[cfg(test)]
+#[path = "chat_tool_scope_tests.rs"]
+mod tool_scope_tests;
 #[path = "chat_understanding.rs"]
 mod understanding;
+#[path = "chat_workflow.rs"]
+pub(crate) mod workflow;
 
 pub use crate::agent::delegation::GoalRef as ChatGoalRef;
 use crate::agent::engine::{self, AgentEvent};
@@ -879,13 +914,15 @@ pub async fn chat_handler(
                 )
             })?)
     };
-    let previous_user = db.last_user_message(&conv_id).map_err(|error| {
-        chat_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "chat_history_invalid",
-            error,
-        )
-    })?;
+    let previous_user = db
+        .previous_chat_request(&conv_id, &message)
+        .map_err(|error| {
+            chat_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "chat_history_invalid",
+                error,
+            )
+        })?;
     let ordinary = runtime::ordinary_conversation(&server, &conv_id).map_err(|error| {
         chat_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -900,22 +937,73 @@ pub async fn chat_handler(
             "请在普通聊天会话中使用 CLI 模型",
         ));
     }
-    let mut route = ordinary.then(|| {
-        let names: Vec<String> = server
+    let (mut history, last_start) = db.load_chat_history(&conv_id).map_err(|error| {
+        chat_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "chat_history_invalid",
+            error,
+        )
+    })?;
+    let restart_job = restart::restoring();
+    let resuming_flow = restart_job
+        .as_ref()
+        .and_then(|job| restart::saved_flow(&db, &job.turn))
+        .is_some()
+        || (restart_job.is_some()
+            && last_start
+                .and_then(|i| history.get(i..))
+                .is_some_and(|turn| {
+                    turn.iter()
+                        .any(|m| m.role == "tool" && m.name.as_deref() == Some("plan_steps"))
+                }));
+    if let Some(job) = &restart_job {
+        if !ordinary || goal_bound || channel_context || conv_id != job.conversation {
+            return Err(chat_error(
+                StatusCode::CONFLICT,
+                "restart_scope_changed",
+                "会话范围已变更",
+            ));
+        }
+        restart::check(&db, &server.workspace_root, job, &history, last_start)
+            .map_err(|e| chat_error(StatusCode::CONFLICT, "restart_invalid", e))?;
+    }
+    let resumed =
+        if ordinary && !goal_bound && cli_provider.is_none() && req.resource_ids.is_empty() {
+            last_start
+                .and_then(|start| {
+                    recovery::resume_goal(
+                        &message,
+                        db.conversation_run_status(&conv_id).ok().flatten(),
+                        &history[start..],
+                    )
+                })
+                .map(str::to_owned)
+        } else {
+            None
+        };
+    let route_input = resumed.as_deref().unwrap_or(&message);
+    let mut window_names = Vec::new();
+    let names: Vec<String> = if ordinary {
+        server
             .software_runtime
             .chat_sessions(&conv_id)
             .unwrap_or_default()
             .into_iter()
             .flat_map(|(r, _)| {
+                window_names.push(r.config.name.clone());
                 let stem = std::path::Path::new(&r.config.executable)
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .map(str::to_owned);
                 std::iter::once(r.config.name).chain(stem)
             })
-            .collect();
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut route = (ordinary && !resuming_flow).then(|| {
         crate::interaction::chat_understanding::understand_with_software(
-            &message,
+            route_input,
             previous_user.as_ref().map(|(_, text)| text.as_str()),
             !req.resource_ids.is_empty(),
             goal_bound,
@@ -923,25 +1011,390 @@ pub async fn chat_handler(
             &names,
         )
     });
+    // A chat workflow is a prompt template, not a separate execution scope.
+    // In particular, legacy clients attach their active template to every turn.
+    let explicit_turn =
+        ordinary && !goal_bound && cli_provider.is_none() && req.resource_ids.is_empty();
+    let question = explicit_turn
+        .then(|| question_workflow::request(&message))
+        .flatten();
+    let memory_allowed = crate::modules::onboarding::allowed(&db, "memory");
+    let suppress_write = memory_capture::suppress_write(&message);
+    if let Some(route) = route.as_mut() {
+        if !memory_allowed || suppress_write {
+            route.memory_change = false;
+        }
+    }
+    let composable = ordinary
+        && !goal_bound
+        && !channel_context
+        && cli_provider.is_none()
+        && !resuming_flow
+        && matches!(
+            mode,
+            crate::db::conversation_modes::WorkspaceMode::Auto
+                | crate::db::conversation_modes::WorkspaceMode::Work
+        )
+        && matches!(req.workflow_id.as_deref(), None | Some("react-default"));
+    let image_input = if composable {
+        images::resolve(
+            &db,
+            &conv_id,
+            &req.resource_ids,
+            previous_user.as_ref().map(|(id, _)| id.as_str()),
+            &message,
+            route.as_mut(),
+        )
+        .map_err(|e| chat_error(StatusCode::INTERNAL_SERVER_ERROR, "image_binding_failed", e))?
+    } else {
+        None
+    };
+    let composite = composable
+        && route.as_mut().is_some_and(|r| {
+            r.composition.is_some()
+                || (image_input.is_none()
+                    && composition::compose(
+                        r,
+                        &message,
+                        previous_user.as_ref().map(|(_, s)| s.as_str()),
+                        false,
+                    ))
+        });
+    let ordinary_action = explicit_turn
+        && !composite
+        && image_input.is_none()
+        && matches!(
+            mode,
+            crate::db::conversation_modes::WorkspaceMode::Auto
+                | crate::db::conversation_modes::WorkspaceMode::Work
+        )
+        && route.as_ref().is_some_and(|r| {
+            r.constraints.is_empty()
+                && !r.reasons.contains(&"skill_install")
+                && matches!(
+                    r.scope,
+                    crate::interaction::chat_understanding::Scope::Conversation
+                        | crate::interaction::chat_understanding::Scope::Read
+                        | crate::interaction::chat_understanding::Scope::Work
+                )
+        });
+    let memory = if ordinary_action && question.is_none() && memory_allowed && !suppress_write {
+        memory_capture::explicit_call(&db, &conv_id, &message)
+    } else {
+        None
+    };
+    let mut agenda = if ordinary_action
+        && question.is_none()
+        && memory.is_none()
+        && (!route.as_ref().is_some_and(|r| r.memory_change)
+            || crate::interaction::chat_understanding::agenda_intent::is_note(&message))
+    {
+        crate::tools::schedule_todo::request(&db, &conv_id, &message)
+    } else {
+        None
+    };
+    // Only the original user turn is persisted and authorized. The contextual
+    // projection supplies missing operands to routing and acceptance, never a replay.
+    let visible_history = if restart_job.is_some() {
+        &history[..last_start.unwrap_or(0)]
+    } else {
+        history.as_slice()
+    };
+    let mut interpretation = None;
+    let mut clarification = None;
+    let mut context_goal = None;
+    let named_transfer = route.as_ref().is_some_and(|r| {
+        use crate::interaction::chat_understanding::{Action, Scope};
+        matches!(
+            r.scope,
+            Scope::Conversation | Scope::Work | Scope::SoftwareControl | Scope::SoftwareRead
+        ) && (r.constraints.is_empty()
+            || r.scope == Scope::SoftwareControl
+            || (r.scope == Scope::SoftwareRead
+                && context_resolution::preserves_content_during_navigation(&message)))
+            && !r.memory_change
+            && !crate::safety::contains_sensitive_content(&message)
+            && !r
+                .actions
+                .iter()
+                .any(|a| matches!(a, Action::Cancel | Action::Pause))
+            && !window_names.is_empty()
+            && (names.iter().any(|name| {
+                !name.is_empty() && message.to_lowercase().contains(&name.to_lowercase())
+            }) || visible_history.iter().rev().take(32).any(|m| {
+                m.name
+                    .as_deref()
+                    .is_some_and(|n| n.starts_with("software_"))
+            }))
+    });
+    if explicit_turn
+        && !composite
+        && image_input.is_none()
+        && !channel_context
+        && resumed.is_none()
+        && question.is_none()
+        && memory.is_none()
+        && matches!(req.workflow_id.as_deref(), None | Some("react-default"))
+        && matches!(
+            mode,
+            crate::db::conversation_modes::WorkspaceMode::Auto
+                | crate::db::conversation_modes::WorkspaceMode::Work
+        )
+        && route.as_ref().is_some_and(|r| {
+            named_transfer
+                || (!r.reasons.contains(&"web_search")
+                    && context_resolution::applicable(
+                        r,
+                        visible_history,
+                        &message,
+                        agenda.as_ref(),
+                    ))
+        })
+        && crate::db::annotation_request(&message).is_none()
+    {
+        let candidates = crate::tools::schedule_todo::candidates(&server, &conv_id);
+        let prepare = async {
+            let mut context_runtime = runtime::prepare_for_turn(
+                &server,
+                Some(&conv_id),
+                Some(&event_tx),
+                req.options.model_profile_id.as_deref(),
+                req.options.agent_id.as_deref(),
+                route.as_ref(),
+            )
+            .await
+            .ok()?;
+            req.options.apply(&server, &mut context_runtime).ok()?;
+            let client = runtime::client(&server, &context_runtime, &conv_id, &event_tx).ok()?;
+            if named_transfer && agenda.is_none() {
+                if let Some(result) = context_resolution::transfer(
+                    &client,
+                    &message,
+                    visible_history,
+                    &window_names,
+                    &cancel_token,
+                )
+                .await
+                {
+                    if result.input == "sequence"
+                        || route.as_ref().is_some_and(|r| r.constraints.is_empty())
+                    {
+                        return Some(result);
+                    }
+                }
+            }
+            context_resolution::resolve(
+                &client,
+                visible_history,
+                &message,
+                &cancel_token,
+                &candidates,
+                &window_names,
+            )
+            .await
+        };
+        interpretation = tokio::select! {
+            biased;
+            _=cancel_token.cancelled()=>return Err(preparation_cancelled()),
+            resolved=prepare=>resolved,
+        };
+        if let (Some(resolution), Some(raw)) = (&interpretation, route.as_mut()) {
+            use crate::interaction::chat_understanding::{Action, Scope};
+            if let Some(q) = &resolution.clarification {
+                clarification = Some(q.clone());
+                agenda = None;
+            } else if resolution.action == "agenda"
+                && raw.constraints.is_empty()
+                && restart_job.is_none()
+            {
+                agenda = resolution.todo.as_ref().and_then(|patch| {
+                    if patch["id"].is_null()
+                        && !candidates.is_empty()
+                        && matches!(resolution.relation.as_str(), "correction" | "supplement")
+                    {
+                        return None;
+                    }
+                    crate::tools::schedule_todo::contextual_request(
+                        &server, &conv_id, &message, patch,
+                    )
+                });
+                if agenda.is_none() {
+                    clarification = Some("你要调整的是哪条待办？请说明事项名称或日期。".to_owned());
+                }
+            } else if let Some(next) = context_resolution::route_for(resolution, raw, mode, &names)
+            {
+                *raw = next;
+                agenda = None;
+                context_goal = Some(resolution.goal.clone());
+            } else if resolution.action == "answer" && !raw.memory_change {
+                raw.scope = Scope::Conversation;
+                raw.actions.retain(|a| *a != Action::Execute);
+                raw.reasons = vec!["context_answer"];
+                agenda = None;
+                context_goal = Some(resolution.goal.clone());
+            }
+            if clarification.is_some() {
+                raw.scope = Scope::Conversation;
+                raw.reasons = vec!["context_clarification"];
+                raw.memory_change = false;
+            }
+        }
+    }
+    let effective_input = context_goal.as_deref().unwrap_or(route_input);
+    let mut initial_tool = if composite && question.is_some() {
+        question.map(|q| ("ask_user", q))
+    } else if let Some(input) = &image_input {
+        input.first_call(&message)
+    } else if composite {
+        None
+    } else if clarification.is_some() {
+        None
+    } else if let (Some(route), Some(args)) = (route.as_mut(), question) {
+        // Asking comes before every side effect, including preselected tools.
+        if ordinary_action
+            && (!route.memory_change
+                || crate::interaction::chat_understanding::agenda_intent::is_note(&message))
+            && question_workflow::agenda_subject(&db, &conv_id, &message).is_some()
+        {
+            route.memory_change = false;
+            route.scope = crate::interaction::chat_understanding::Scope::Work;
+            route.exchange = crate::interaction::chat_understanding::Exchange::Work;
+            route.reasons = vec!["agenda_after_answer"];
+        }
+        route.reasons.push("question_first");
+        Some(("ask_user", args))
+    } else if let (Some(route), Some(call)) = (route.as_mut(), memory) {
+        route.memory_change = true;
+        route.scope = crate::interaction::chat_understanding::Scope::Conversation;
+        route.reasons = vec!["explicit_memory"];
+        Some(call)
+    } else if let (Some(route), Some(args)) = (route.as_mut(), agenda) {
+        use crate::interaction::chat_understanding::{Action, Exchange, Scope};
+        route.scope = Scope::Work;
+        route.exchange = Exchange::Work;
+        route.memory_change = false;
+        route.reasons = vec!["agenda_write"];
+        if !route.actions.contains(&Action::Execute) {
+            route.actions.push(Action::Execute);
+        }
+        Some((crate::tools::schedule_todo::NAME, args))
+    } else if let Some(route) = route
+        .as_mut()
+        .filter(|_| cli_provider.is_none() && !goal_bound)
+    {
+        skill_routing::plan(&server, &conv_id, route, mode, &message, None)
+            .map_err(|e| chat_error(StatusCode::BAD_REQUEST, "skill_routing_failed", e))?
+    } else {
+        None
+    };
+    let mut public_lookup = None;
+    if explicit_turn
+        && !composite
+        && initial_tool.is_none()
+        && route
+            .as_ref()
+            .is_some_and(|r| r.reasons.contains(&"web_search"))
+    {
+        public_lookup = crate::interaction::chat_understanding::public_lookup::detect(
+            &message,
+            previous_user.as_ref().map(|(_, s)| s.as_str()),
+            chrono::Local::now().date_naive(),
+        );
+    }
+    let invite = ordinary_action
+        && initial_tool.is_none()
+        && team::requested(&message, req.workflow_id.as_deref())
+        && !route.as_ref().is_some_and(|r| {
+            r.memory_change || r.uncertain_reference || r.reasons.contains(&"offline")
+        });
+    // A self-contained second opinion doesn't need the whole work registry.
+    if invite && public_lookup.is_none() {
+        if let Some(r) = route.as_mut() {
+            if team::text_only(r, &message) {
+                r.scope = crate::interaction::chat_understanding::Scope::Conversation;
+                r.reasons.push("team_text_review");
+            }
+        }
+    }
+    // Choose the teaching surface before filtering the selected role's tools.
+    // Manual workflows, action requests and non-desktop channels keep precedence.
+    let note_question = explicit_turn
+        && initial_tool.is_none()
+        && !invite
+        && public_lookup.is_none()
+        && matches!(req.workflow_id.as_deref(), None | Some("react-default"))
+        && route
+            .as_mut()
+            .is_some_and(|r| grounding::annotation_question(r, &message, &history));
+    let lesson = if !composite
+        && image_input.is_none()
+        && !note_question
+        && explicit_turn
+        && initial_tool.is_none()
+        && !invite
+        && public_lookup.is_none()
+        && matches!(
+            mode,
+            crate::db::conversation_modes::WorkspaceMode::Auto
+                | crate::db::conversation_modes::WorkspaceMode::Work
+        )
+        && matches!(req.workflow_id.as_deref(), None | Some("react-default"))
+    {
+        route
+            .as_mut()
+            .and_then(|r| lessons::plan(&server, &conv_id, &message, &history, r))
+    } else {
+        None
+    };
+    if !note_question
+        && lesson.is_none()
+        && ordinary_action
+        && !invite
+        && !goal_bound
+        && public_lookup.is_none()
+    {
+        if let Some(r) = route.as_mut() {
+            if initial_tool.is_none() || r.reasons.contains(&"question_first") {
+                let waiting = r.reasons.contains(&"question_first");
+                workflow::plan_response(r, &message, waiting);
+            }
+        }
+    }
+    let open_goal = composable
+        && initial_tool.is_none()
+        && req.options.agent_id.is_none()
+        && mode == crate::db::conversation_modes::WorkspaceMode::Auto
+        && route.as_ref().is_some_and(|r| {
+            use crate::interaction::chat_understanding::{Exchange, Scope};
+            r.scope == Scope::Conversation
+                && r.exchange == Exchange::Uncertain
+                && !r.memory_change
+                && r.constraints.is_empty()
+                && !r.uncertain_reference
+                && r.reasons.contains(&"conversation_or_unspecified_action")
+        });
     let selected_agent = ordinary
         .then(|| {
             req.options
                 .agent_id
                 .clone()
+                .or_else(|| (invite || open_goal).then(|| "interaction-general".to_owned()))
                 .or_else(|| route.as_ref().map(|route| route.role(mode).agent_id()))
         })
         .flatten();
     let mut runtime = tokio::select! {
         biased;
         _ = cancel_token.cancelled() => return Err(preparation_cancelled()),
-        runtime = runtime::prepare_for_turn(
+        runtime = async {if resuming_flow {
+            runtime::prepare_resume_with_model(&server,Some(&conv_id),Some(&event_tx),req.options.model_profile_id.as_deref()).await
+        }else{runtime::prepare_for_turn(
             &server,
             Some(&conv_id),
             Some(&event_tx),
             req.options.model_profile_id.as_deref().filter(|_| cli_provider.is_none()),
             selected_agent.as_deref(),
             route.as_ref(),
-        ) => runtime,
+        ).await}} => runtime,
     }
     .map_err(|error| chat_error(StatusCode::BAD_REQUEST, "connector_runtime_invalid", error))?;
     if cli_provider.is_some() {
@@ -955,8 +1408,17 @@ pub async fn chat_handler(
     // Finish fallible model/pool setup before accepting the user message.
     let llm_client = runtime::client(&server, &runtime, &conv_id, &event_tx)
         .map_err(|error| chat_error(StatusCode::BAD_REQUEST, "connector_model_invalid", error))?;
-    let llm_client = req.options.client(llm_client);
     let mut turn_options = req.options.clone();
+    if runtime.model_pool_id.is_none() {
+        lessons::select_depth(
+            &mut turn_options,
+            &runtime.config.model.provider,
+            &runtime.config.model.name,
+            lesson.as_ref().is_some_and(|p| p.write)
+                && runtime.tools.get("create_document").is_some(),
+        );
+    }
+    let llm_client = turn_options.client(llm_client);
     turn_options.workspace_mode = Some(mode);
     turn_options.user_selected_agent = ordinary && req.options.agent_id.is_some();
     turn_options.agent_id = selected_agent;
@@ -977,6 +1439,7 @@ pub async fn chat_handler(
             )
         })?;
     }
+    let selected_tools = runtime.tools.clone();
     if let Some(route) = route.as_mut() {
         use crate::interaction::chat_understanding::{Action, Source};
         for id in &req.resource_ids {
@@ -1009,10 +1472,163 @@ pub async fn chat_handler(
         understanding::apply(
             &mut runtime,
             route,
-            &message,
+            effective_input,
             previous_user.as_ref().map(|(_, text)| text.as_str()),
             &req.resource_ids,
         );
+        if let Some(input) = &image_input {
+            if let Some(registry) = Arc::get_mut(&mut runtime.tools) {
+                registry.image_inputs = input.ids.clone();
+            }
+            for id in &input.ids {
+                runtime.context_manifest.record(
+                    "image_operand",
+                    id,
+                    None,
+                    crate::execution::context_manifest::ContextStatus::Resolved,
+                    0,
+                    None,
+                );
+            }
+            runtime.prompt.push_str(&input.guidance());
+            if runtime.tools.get("vision_analysis").is_none() {
+                return Err(chat_error(
+                    StatusCode::FORBIDDEN,
+                    "vision_tool_unavailable",
+                    "已收到图片，但当前角色或能力组合未开放识图工具。请检查当前角色的识图权限。",
+                ));
+            }
+            if input.remember && runtime.tools.get("save_memory").is_none() {
+                return Err(chat_error(
+                    StatusCode::FORBIDDEN,
+                    "memory_tool_unavailable",
+                    "已收到图片，但当前角色或能力组合未开放记忆写入。本轮未保存。",
+                ));
+            }
+        }
+        if context_goal.is_some() {
+            if let Some(registry) = std::sync::Arc::get_mut(&mut runtime.tools) {
+                registry.transfer_plan = interpretation.as_ref().and_then(|r| r.plan.clone());
+                if route.reasons.contains(&"preserve_inputs")
+                    && interpretation
+                        .as_ref()
+                        .is_some_and(|r| r.target == "file" && r.action == "create")
+                {
+                    registry.report_order = interpretation.as_ref().and_then(|r| {
+                        r.sources
+                            .iter()
+                            .rev()
+                            .filter_map(|&i| visible_history.get(i))
+                            .filter(|m| m.role == "user")
+                            .filter_map(|m| m.content.as_deref())
+                            .find_map(|previous| {
+                                crate::agent::engine::inherited_report_order(previous, &message)
+                            })
+                    });
+                }
+            }
+        }
+        if invite && public_lookup.is_none() {
+            match team::prepare(&server, &mut runtime, route, &message) {
+                Ok(call) => initial_tool = Some(call),
+                Err(reason) => runtime.prompt.push_str(&format!(
+                    "\n本轮团队复核未执行。{reason} 请独立回答，不得宣称团队已复核。"
+                )),
+            }
+        }
+        // Only use the selected role's filtered registry. Search goes through the
+        // same permissions, cancellation and receipts as any model-selected action.
+        if runtime.tools.get("ai_search").is_some() {
+            if let Some(query) = public_lookup.as_ref().and_then(|plan| plan.query(0)) {
+                initial_tool = Some((
+                    "ai_search",
+                    serde_json::json!({"query":query,"max_results":8}),
+                ));
+                route.reasons.push("public_lookup");
+            }
+        } else {
+            if matches!(
+                &public_lookup,
+                Some(crate::interaction::chat_understanding::public_lookup::Lookup::Current { .. })
+            ) {
+                runtime.prompt.push_str("\n本轮无法调用搜索服务，必须说明最新情况未经核实，不得凭模型记忆声称已核对当前信息。");
+            }
+            public_lookup = None;
+        }
+        if initial_tool.is_none()
+            && ordinary_action
+            && context_goal.is_none()
+            && runtime.tools.turn_intent == Some("file_write")
+            && runtime.tools.get("write_file").is_some()
+        {
+            if let Some(args) =
+                workflow::literal_file(&message, std::path::Path::new(&server.workspace_root))
+            {
+                initial_tool = Some(("write_file", args));
+            }
+        }
+        if let Some((name, args)) = &initial_tool {
+            if runtime.tools.get(name).is_none() {
+                if *name == "ask_user" {
+                    return Err(chat_error(
+                        StatusCode::FORBIDDEN,
+                        "question_tool_unavailable",
+                        "当前角色或能力组合未开放提问工具。已暂停，未执行后续操作。",
+                    ));
+                }
+                if matches!(*name, "save_memory" | "update_memory") {
+                    return Err(chat_error(
+                        StatusCode::FORBIDDEN,
+                        "memory_tool_unavailable",
+                        "当前角色或能力组合没有开放所需的记忆工具，本轮未写入。",
+                    ));
+                }
+                if *name == "schedule_todo" {
+                    return Err(chat_error(StatusCode::FORBIDDEN,"agenda_tool_unavailable","当前角色或能力组合没有开放「保存到今日计划」。请检查能力组合中的「任务与技能」工具组。"));
+                }
+                route.reasons.push("skill_tool_unavailable");
+                runtime.prompt.push_str(&format!("\n当前角色或能力组合没有开放 {name}。该操作未执行。请说明需要检查智能体与能力组合中的技能权限，不要将其误报为系统拒绝。"));
+                initial_tool = None;
+            } else {
+                runtime.context_manifest.record(
+                    match *name {
+                        "vision_analysis" => "image_request",
+                        "ai_search" => "public_lookup",
+                        "write_file" => "file_request",
+                        "schedule_todo" => "agenda_request",
+                        "ask_user" => "question_request",
+                        "save_memory" | "update_memory" => "memory_request",
+                        n if n.starts_with("subagent_") => "team_request",
+                        _ => "skill_request",
+                    },
+                    args["name"].as_str().unwrap_or(match *name {
+                        "ai_search" => "public",
+                        "schedule_todo" => "today",
+                        "ask_user" => "input",
+                        "save_memory" | "update_memory" => "memory",
+                        n if n.starts_with("subagent_") => n,
+                        _ => "catalog",
+                    }),
+                    Some(name.to_string()),
+                    crate::execution::context_manifest::ContextStatus::Resolved,
+                    0,
+                    None,
+                );
+            }
+        }
+    }
+    if composable
+        && !invite
+        && !note_question
+        && lesson.is_none()
+        && runtime.execution_scope.is_none()
+        && initial_tool
+            .as_ref()
+            .is_none_or(|(name, _)| *name == "vision_analysis")
+    {
+        if let Some(r) = route.as_ref() {
+            understanding::enable_discovery(&mut runtime, &selected_tools, r, open_goal);
+        }
     }
     let config = runtime.config.clone();
     let tool_registry = runtime.tools.clone();
@@ -1026,67 +1642,40 @@ pub async fn chat_handler(
             "当前会话模式",
         )) => {},
     }
-    let mut system_prompt = format!("{}\n\n{}", runtime.prompt, mode.prompt());
-
-    // Merge workflow context if workflow_id is provided
-    let workflow_prompt = if channel_context {
-        None
-    } else if let Some(ref wf_id) = req.workflow_id {
-        if let Ok(Some(wf)) = db.get_workflow(wf_id) {
-            let mut extra = String::new();
-            extra.push_str("\n\n## 当前工作流\n\n");
-            extra.push_str(&format!("**名称**: {}\n", wf.name));
-            if !wf.description.is_empty() {
-                extra.push_str(&format!("**描述**: {}\n", wf.description));
-            }
-            if !wf.nodes.is_empty() {
-                extra.push_str(&format!("**流程**: {}\n", wf.nodes.join(" → ")));
-            }
-            if !wf.system_prompt_extra.is_empty() {
-                extra.push_str(&format!("\n{}\n", wf.system_prompt_extra));
-            }
-            extra.push_str("\n请按照以上工作流结构执行任务。");
-            Some(extra)
-        } else {
-            None
-        }
+    // A knowledge question should receive the same explanation in both modes.
+    // Keep the selected workspace mode for permissions and the next turn.
+    let response_mode = if mode == crate::db::conversation_modes::WorkspaceMode::Work
+        && route
+            .as_ref()
+            .is_some_and(|r| r.reasons.contains(&"explanation"))
+        && runtime.tools.all().is_empty()
+        && workflow::style(&message).is_some()
+    {
+        crate::db::conversation_modes::WorkspaceMode::Auto
     } else {
-        // Use active workflow if no explicit workflow_id
-        let active_wf = db
-            .get_active_workflow_id()
-            .ok()
-            .flatten()
-            .and_then(|aid| db.get_workflow(&aid).ok().flatten());
-        active_wf.map(|wf| {
-            let mut extra = String::new();
-            extra.push_str("\n\n## 当前激活工作流\n\n");
-            extra.push_str(&format!("**名称**: {}\n", wf.name));
-            if !wf.description.is_empty() {
-                extra.push_str(&format!("**描述**: {}\n", wf.description));
-            }
-            if !wf.nodes.is_empty() {
-                extra.push_str(&format!("**流程**: {}\n", wf.nodes.join(" → ")));
-            }
-            if !wf.system_prompt_extra.is_empty() {
-                extra.push_str(&format!("\n{}\n", wf.system_prompt_extra));
-            }
-            extra.push_str("\n请按照以上工作流结构执行任务。");
-            extra
-        })
+        mode
     };
+    let mut system_prompt = format!("{}\n\n{}", runtime.prompt, response_mode.prompt());
 
-    if let Some(extra) = workflow_prompt {
-        system_prompt.push_str(&extra);
+    // Route only this message. A profile's last selected template must not leak
+    // into future conversations, tool permissions, or local acknowledgements.
+    let workflow = route
+        .as_ref()
+        .filter(|_| !goal_bound && cli_provider.is_none())
+        .map(|route| {
+            workflow::select(
+                &db,
+                route,
+                &message,
+                req.workflow_id.as_deref(),
+                initial_tool.as_ref().map(|(name, _)| *name),
+            )
+        });
+    if let Some(selected) = &workflow {
+        selected.append_prompt(&mut system_prompt);
+        selected.record(&mut runtime.context_manifest);
     }
 
-    use crate::agent::memory::context::chat_memory_query;
-    let history = db.load_chat_messages(&conv_id).map_err(|error| {
-        chat_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "chat_history_invalid",
-            error,
-        )
-    })?;
     let mut context_manifest = runtime.context_manifest.clone();
     if let Some(provider) = cli_provider {
         context_manifest.record(
@@ -1099,7 +1688,28 @@ pub async fn chat_handler(
         );
     }
     lanes::append_parent_context(&db, &conv_id, &mut system_prompt, &mut context_manifest)?;
-    let recall_reply = if !goal_bound
+    let local_first = initial_tool.as_ref().is_some_and(|(name, _)| {
+        matches!(
+            *name,
+            "ask_user" | "save_memory" | "update_memory" | "schedule_todo" | "write_file"
+        )
+    });
+    let recall_reply = if clarification.is_some() {
+        clarification
+    } else if note_question
+        && crate::db::annotation_request(&message) == Some(crate::db::AnnotationRequest::Count)
+    {
+        Some(grounding::annotation_count(
+            &server,
+            &runtime,
+            &conv_id,
+            &message,
+            &mut context_manifest,
+        ))
+    } else if !composite
+        && image_input.is_none()
+        && !local_first
+        && !goal_bound
         && !channel_context
         && recall::enabled(&runtime)
         && crate::modules::onboarding::allowed(&db, "memory")
@@ -1120,7 +1730,14 @@ pub async fn chat_handler(
         None
     };
     if let Some(route) = route.as_mut() {
-        if cli_provider.is_none()
+        if interpretation.is_none()
+            && !local_first
+            && !note_question
+            && !context_manifest
+                .entries
+                .iter()
+                .any(|e| e.kind == "follow_up_source")
+            && cli_provider.is_none()
             && recall_reply.is_none()
             && !goal_bound
             && req.workflow_id.is_none()
@@ -1129,15 +1746,56 @@ pub async fn chat_handler(
             understanding::refine(route, mode, &llm_client, &runtime, &message, &cancel_token)
                 .await?;
         }
-        let _ = event_tx
-            .send(understanding::event(
-                &conv_id,
+        let mut event = understanding::event(&conv_id, route, runtime.agent_id.as_deref());
+        if let Some(details) = event.args.as_mut() {
+            if let Some(r) = &interpretation {
+                details["context_relation"] = serde_json::json!(r.relation);
+                details["context_action"] = serde_json::json!(r.action);
+                details["context_target"] = serde_json::json!(r.target);
+                details["context_input"] = serde_json::json!(r.input);
+                details["bound_transfer"] =
+                    serde_json::json!(runtime.tools.transfer_plan.is_some());
+                details["context_sources"] = serde_json::json!(r.sources);
+            }
+            if let Some(selected) = &workflow {
+                details["workflow_id"] = serde_json::json!(selected.id);
+                details["workflow_label"] = serde_json::json!(selected.label);
+                details["workflow_source"] = serde_json::json!(selected.source);
+            }
+            let mut names = Vec::new();
+            if cli_provider.is_none() && recall_reply.is_none() {
+                names = tool_registry
+                    .all()
+                    .iter()
+                    .map(|tool| tool.name().to_owned())
+                    .collect();
+                names.sort_unstable();
+            }
+            let no_provider_tools = if cli_provider.is_some() {
+                Some("当前 CLI 模型不注入应用内工具。请切换到支持工具的对话模型。")
+            } else if recall_reply.is_some() {
+                Some("本轮直接返回记忆查询结果，没有请求模型工具。")
+            } else {
+                None
+            };
+            details["unavailable_tool_reasons"] = understanding::unavailable_reasons(
+                &runtime.catalog,
+                &selected_tools,
+                &names,
                 route,
-                runtime.agent_id.as_deref(),
-            ))
-            .await;
+                &runtime.context_manifest,
+                no_provider_tools,
+            );
+            details["available_tools"] = serde_json::json!(names);
+            details["discoverable_tools"] = serde_json::json!(tool_registry.discoverable);
+            details["role_label"] = serde_json::json!(runtime.config.agent.name);
+            details["skill_rule"] = serde_json::json!(skill_routing::matched_label(route));
+        }
+        let _ = event_tx.send(event).await;
     }
-    let memory_resolved_at = if recall_reply.is_none() {
+    let mut current_notes = String::new();
+    let memory_query = grounding::selected_query(&message, &history);
+    let memory_resolved_at = if !local_first && recall_reply.is_none() {
         let memory_manifest = tokio::select! {
             biased;
             _ = cancel_token.cancelled() => return Err(preparation_cancelled()),
@@ -1145,9 +1803,10 @@ pub async fn chat_handler(
                 &server,
                 &runtime,
                 &conv_id,
-                &mut system_prompt,
-                chat_memory_query(&message, &history),
+                if note_question { &mut current_notes } else { &mut system_prompt },
+                &memory_query,
                 !goal_bound && !channel_context,
+                note_question.then_some((&llm_client,message.as_str())),
             ) => manifest,
         };
         context_manifest.extend(memory_manifest);
@@ -1175,18 +1834,76 @@ pub async fn chat_handler(
         persist_conversation_goal_ref(&db, &conv_id, goal_ref)?;
     }
 
+    if let Some(lesson) = &lesson {
+        let can_create = runtime.tools.get("create_document").is_some();
+        if let Some(page) = &lesson.previous {
+            context_manifest.record(
+                "conversation_page",
+                &page.source_id,
+                None,
+                crate::execution::context_manifest::ContextStatus::Resolved,
+                page.html.chars().count(),
+                Some("本轮所选互动页"),
+            );
+            artifact_context::compact_history(&mut history);
+        }
+        lesson.append(&mut system_prompt, can_create);
+    } else if ordinary && !goal_bound && !local_first && recall_reply.is_none() {
+        if let Some(instruction) = workflow::style(&message) {
+            system_prompt.push('\n');
+            system_prompt.push_str(instruction);
+        }
+    }
+    let note_focus = if note_question {
+        grounding::focus_note_history(&mut history, &message)
+    } else {
+        ""
+    };
+    if let Some(r) = &interpretation {
+        context_manifest.record(
+            "turn_context",
+            &r.relation,
+            Some(r.action.clone()),
+            crate::execution::context_manifest::ContextStatus::Resolved,
+            0,
+            None,
+        );
+    }
     // Build agent state from history before persisting the current user message.
     let mut agent_state = AgentState::new(system_prompt);
+    agent_state.initial_tool = if let Some(job) = restart_job.as_ref() {
+        restart::pending_read(&db, job)
+            .filter(|_| {
+                runtime.tools.get("read_file").is_some()
+                    && !runtime
+                        .tools
+                        .turn_intent
+                        .is_some_and(|s| s.starts_with("cooperate"))
+            })
+            .map(|args| ("read_file", args))
+    } else if resumed.is_some() {
+        None
+    } else {
+        initial_tool
+    };
+    agent_state.public_lookup = public_lookup;
     agent_state.goal_ref = conversation_goal_ref;
     agent_state.load_history(history);
-    agent_state.compaction_checkpoint =
-        db.load_conversation_compaction(&conv_id).map_err(|error| {
-            chat_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "context_checkpoint_read_failed",
-                error,
-            )
-        })?;
+    if note_question {
+        // This transient system message precedes prev_msg_count, outside the saved transcript.
+        agent_state.add_system_message(format!("本轮依据当前对话的同步注释作答，用最新记录取代旧答复。未提供的条件不要从旧答复补回。{current_notes}\n{note_focus}"));
+    }
+    // Focused annotation turns use an ephemeral transcript, not the saved prefix.
+    if !note_question {
+        agent_state.compaction_checkpoint =
+            db.load_conversation_compaction(&conv_id).map_err(|error| {
+                chat_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "context_checkpoint_read_failed",
+                    error,
+                )
+            })?;
+    }
     let prev_msg_count = agent_state.messages.len();
 
     // Persist the current user message after taking the history snapshot.
@@ -1194,65 +1911,84 @@ pub async fn chat_handler(
         return Err(preparation_cancelled());
     }
     let now = chrono::Utc::now().timestamp_millis();
-    let user_message_id = uuid::Uuid::new_v4().to_string();
-    let accepted_turn_id = db
-        .accept_conversation_turn_with_resources(
-            &MessageRow {
-                id: user_message_id.clone(),
-                conversation_id: conv_id.clone(),
-                role: "user".to_string(),
-                content: message.clone(),
-                tool_calls: None,
-                tool_call_id: None,
-                tool_name: None,
-                tool_result: None,
-                created_at: now,
-            },
-            &req.resource_ids,
-        )
-        .map_err(|error| {
-            chat_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "conversation_turn_write_failed",
-                error,
+    let (user_message_id, accepted_turn_id) = if let Some(job) = &restart_job {
+        restart::activate(&db, job)
+            .map_err(|e| chat_error(StatusCode::CONFLICT, "restart_claim_failed", e))?;
+        (job.user.clone(), job.turn.clone())
+    } else {
+        let user_message_id = uuid::Uuid::new_v4().to_string();
+        let accepted_turn_id = db
+            .accept_conversation_turn_with_resources(
+                &MessageRow {
+                    id: user_message_id.clone(),
+                    conversation_id: conv_id.clone(),
+                    role: "user".to_string(),
+                    content: message.clone(),
+                    tool_calls: None,
+                    tool_call_id: None,
+                    tool_name: None,
+                    tool_result: None,
+                    created_at: now,
+                },
+                &req.resource_ids,
             )
-        })?;
+            .map_err(|error| {
+                chat_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "conversation_turn_write_failed",
+                    error,
+                )
+            })?;
 
-    if let Err(error) = crate::execution::context_manifest::save_conversation_manifest(
-        &db,
-        &conv_id,
-        &accepted_turn_id,
-        &context_manifest,
-        Some(
-            crate::execution::context_manifest::ConversationContextTimeline::new(
-                request_received_at,
-                memory_resolved_at,
-                &context_manifest,
-            ),
-        ),
-    ) {
-        tracing::warn!(%error, "accepted turn context metadata could not be persisted");
-    }
-
-    // Auto-title: use first user message (trim to 40 chars)
-    let title = if message.is_empty() {
-        "附件对话".to_string()
-    } else {
-        truncate_chars(&message, 40)
+        (user_message_id, accepted_turn_id)
     };
-    let _ = db.update_conversation_title(&conv_id, &title);
-
-    if let Some(run) = goal_run.as_ref() {
-        agent_state.add_user_message(run.goal_summary.clone());
+    if restart_job.is_none() {
+        if let Err(error) = crate::execution::context_manifest::save_conversation_manifest(
+            &db,
+            &conv_id,
+            &accepted_turn_id,
+            &context_manifest,
+            Some(
+                crate::execution::context_manifest::ConversationContextTimeline::new(
+                    request_received_at,
+                    memory_resolved_at,
+                    &context_manifest,
+                ),
+            ),
+        ) {
+            tracing::warn!(%error, "accepted turn context metadata could not be persisted");
+        }
     }
-
-    // Add the current user message to the LLM context exactly once.
-    agent_state.add_user_message(if message.is_empty() {
-        "请查看本次附加的文件。图片请使用图像分析工具读取内容。".to_string()
+    if restart_job.is_some() {
+        agent_state.input = message.clone();
+        let start = agent_state
+            .messages
+            .iter()
+            .rposition(|m| m.role == "user")
+            .unwrap();
+        agent_state.set_turn_user_start(start);
+        agent_state.add_system_message("应用重启，正在自动续办当前目标。先检查已保存的工具回执及实际产物，不得重复已执行的写入、发送或软件操作。仅执行未完成的步骤，重新核验后交付。".into());
     } else {
-        message.clone()
-    });
-    agent_state.set_turn_user_start(agent_state.messages.len() - 1);
+        if let Some(run) = goal_run.as_ref() {
+            agent_state.add_user_message(run.goal_summary.clone());
+        }
+
+        // Add the current user message to the LLM context exactly once.
+        agent_state.add_user_message(if message.is_empty() {
+            "请查看本次附加的文件。图片请使用图像分析工具读取内容。".to_string()
+        } else {
+            message.clone()
+        });
+        agent_state.set_turn_user_start(agent_state.messages.len() - 1);
+        if let Some(goal) = resumed {
+            agent_state.input = goal;
+            agent_state.add_system_message("用户已要求续办上次未完成的目标。根据上轮工具结果核对进度并继续，已完成的步骤不要重复。".into());
+        }
+    }
+    let projected = context_goal.is_some();
+    if let Some(goal) = context_goal {
+        agent_state.input = goal;
+    }
     use crate::execution::chat_context_cache::{ChatContextObservation, CURRENT_CHAT_CONTEXT};
     let model_id = cli_provider.map_or_else(
         || runtime.context_model_id(),
@@ -1278,6 +2014,12 @@ pub async fn chat_handler(
     let db_clone = db.clone();
     let bound_agent = runtime.agent_id.clone();
     let promote = ordinary
+        && !composite
+        && image_input.is_none()
+        && !local_first
+        && !suppress_write
+        && memory_allowed
+        && selected_tools.get("save_memory").is_some()
         && !channel_context
         && !goal_bound
         && recall_reply.is_none()
@@ -1290,12 +2032,24 @@ pub async fn chat_handler(
         turn_id: accepted_turn_id.clone(),
         profile_id: turn_options.model_profile_id.clone(),
     };
-    let steering = (ordinary && recall_reply.is_none() && cli_provider.is_none())
+    let steering = (ordinary && !local_first && recall_reply.is_none() && cli_provider.is_none())
         .then(|| steering::register(&server, &conv_id, &accepted_turn_id, cancel_token.clone()));
     let accepts_steering = steering.is_some();
+    let restart_eligible = accepts_steering
+        && !goal_bound
+        && !channel_context
+        && !note_question
+        && matches!(req.workflow_id.as_deref(), None | Some("react-default"))
+        && runtime.execution_scope.is_none()
+        && (agent_state.input == message || projected)
+        && !crate::modules::automation::personal::dispatching_automatic_input();
+    let restart_slots = restart_job.as_ref().map(|job| job.slots.clone());
+    let restart_attempt = restart_job.as_ref().map_or(0, |job| job.attempt);
+    let attached_resources = req.resource_ids.clone();
     let run_turn_id = accepted_turn_id.clone();
     tokio::spawn(CURRENT_CHAT_CONTEXT.scope(context_observation, async move {
         let _turn_guard = turn_guard;
+        let mut persisted_until = prev_msg_count;
         let mut result = if let Some(reply) = recall_reply {
             if cancel_token.is_cancelled() {
                 Err("已取消".into())
@@ -1322,18 +2076,97 @@ pub async fn chat_handler(
                 Arc::clone(&tool_registry),
                 bound_agent.clone(),
             );
-            let execution = engine::run_react_loop_with_channel(
-                &mut agent_state,
-                &llm_client,
-                &tool_registry,
-                &server.approval_store,
-                &security_gateway,
-                &config_clone,
-                &conv_clone,
-                &cancel_token,
-                &event_tx,
-                &log_buffer,
-            );
+            let can_recover = accepts_steering
+                && goal_run.is_none()
+                && runtime.execution_scope.is_none()
+                && !note_question;
+            let execution = async {
+                let cursor=Arc::new(std::sync::atomic::AtomicUsize::new(prev_msg_count));
+                let mut attempt = restart_attempt;
+                loop {
+                    let permit = if let Some(slots)=&restart_slots {
+                        Some(tokio::select!{
+                            biased;
+                            _=cancel_token.cancelled()=>break Err("已取消".into()),
+                            _=server.cloud_revocation_retry_cancel.cancelled()=>break Err("已取消".into()),
+                            acquired=slots.acquire()=>acquired.map_err(|_|"恢复调度已停止".to_owned())?,
+                        })
+                    }else{None};
+                    let journal=if restart_eligible {
+                        let mut journal=restart::Journal::open(&db_clone,&conv_clone,&run_turn_id,&server.workspace_root,&turn_options,&attached_resources,
+                            agent_state.turn_user_start.unwrap_or(prev_msg_count),cursor.clone(),&agent_state.messages)?;
+                        journal.software=Some(server.software_runtime.clone());
+                        Some(journal)
+                    }else{None};
+                    let execution = engine::run_react_loop_with_channel(
+                        &mut agent_state,
+                        &llm_client,
+                        &tool_registry,
+                        &server.approval_store,
+                        &security_gateway,
+                        &config_clone,
+                        &conv_clone,
+                        &cancel_token,
+                        &event_tx,
+                        &log_buffer,
+                    );
+                    let outcome=if let Some(journal)=journal{
+                        restart::JOURNAL.scope(journal,execution).await
+                    }else{execution.await};
+                    drop(permit);
+                    persisted_until=persisted_until.max(cursor.load(std::sync::atomic::Ordering::Relaxed));
+                    let Err(error) = &outcome else { break outcome };
+                    if !can_recover || cancel_token.is_cancelled() {
+                        break outcome;
+                    }
+                    let checkpointed = restart_eligible
+                        && recovery::clean_boundary(&agent_state.messages,persisted_until,agent_state.turn_user_start)
+                        && restart::resumable_boundary(&db_clone,&run_turn_id,true);
+                    let Some(delay) = recovery::delay(error, &agent_state.messages[prev_msg_count..], attempt)
+                        .or_else(|| if checkpointed {
+                            recovery::background_delay(error, attempt)
+                        } else {
+                            None
+                        })
+                    else {
+                        break outcome;
+                    };
+                    db_clone.persist_steered_turn_messages(
+                        &conv_clone,
+                        &agent_state.messages,
+                        persisted_until,
+                        &[],
+                    )?;
+                    persisted_until = agent_state.messages.len();
+                    cursor.store(persisted_until,std::sync::atomic::Ordering::Relaxed);
+                    attempt += 1;
+                    if checkpointed {
+                        restart::schedule(&db_clone,&run_turn_id,attempt,delay)?;
+                    }
+                    log_buffer.push(
+                        "info",
+                        "agent",
+                        &format!(
+                            "已保存当前进度，{} 秒后从检查点恢复（第 {attempt} 次）",
+                            delay.as_secs()
+                        ),
+                    );
+                    let mut event = AgentEvent::error_event(&conv_clone, String::new());
+                    event.event_type = "recovery_scheduled".into();
+                    event.error = None;
+                    event.args =
+                        Some(serde_json::json!({"attempt":attempt,"delay_seconds":delay.as_secs()}));
+                    let _ = event_tx.try_send(event);
+                    if !recovery::wait(&cancel_token, delay).await {
+                        break Err("已取消".into());
+                    }
+                    let mut resumed_event = AgentEvent::error_event(&conv_clone, String::new());
+                    resumed_event.event_type = "recovery_resuming".into();
+                    resumed_event.error = None;
+                    let _ = event_tx.try_send(resumed_event);
+                    agent_state.add_system_message("已从本轮检查点恢复。先检查已有结果，根据失败原因换用新的可行路径，只完成缺少的步骤。不要重复已执行的操作。".into());
+                }
+            };
             let execution = crate::execution::owner::CURRENT_EXECUTION_OWNER.scope(
                 crate::execution::ExecutionOwner::Conversation {
                     conversation_id: conv_clone.clone(),
@@ -1367,14 +2200,24 @@ pub async fn chat_handler(
             }
         }
 
-        if let Err(error) =
-            db_clone.save_conversation_compaction(&conv_clone, &agent_state.compaction_checkpoint)
-        {
-            result = Err(error);
+        if !note_question {
+            if let Err(error) = db_clone
+                .save_conversation_compaction(&conv_clone, &agent_state.compaction_checkpoint)
+            {
+                result = Err(error);
+            }
+        }
+        let interrupted=restart_eligible && result.is_err() && cancel_token.is_cancelled()
+            && server.cloud_revocation_retry_cancel.is_cancelled()
+            && db_clone.conversation_run_status(&conv_clone).ok().flatten()!=Some(crate::db::ConversationRunStatus::Cancelled);
+        let read_boundary=persisted_until.max(agent_state.turn_user_start.map_or(0,|i|i+1));
+        if interrupted && agent_state.messages.get(read_boundary..).is_some_and(restart::discardable_read_batch)
+            && restart::resumable_boundary(&db_clone,&run_turn_id,true) {
+            agent_state.messages.truncate(read_boundary);
         }
         // Save new messages (only assistant + tool produced after the loaded history).
         let total_msgs = agent_state.messages.len();
-        let new_start = prev_msg_count; // current user starts here and is filtered below
+        let new_start = persisted_until; // checkpointed messages are already durable
         let now = chrono::Utc::now().timestamp_millis();
         let new_start = new_start.min(total_msgs);
         if let Some(steering) = &steering {
@@ -1395,9 +2238,10 @@ pub async fn chat_handler(
             }
         }
 
+        if !interrupted && restart_eligible {restart::close(&db_clone,&run_turn_id);}
         match result {
             Err(ref e) => {
-                let status = if cancel_token.is_cancelled() {
+                let status = if interrupted { crate::db::ConversationRunStatus::Interrupted }else if cancel_token.is_cancelled() {
                     crate::db::ConversationRunStatus::Cancelled
                 } else {
                     crate::db::ConversationRunStatus::Failed
@@ -1515,6 +2359,11 @@ pub async fn stop_handler(
     if conv_id.is_empty() {
         return Json(serde_json::json!({"status":"not_found"}));
     }
+    match restart::cancel_pending(&server.db, conv_id, &server.workspace_root) {
+        Ok(true) => return Json(serde_json::json!({"status":"cancelled"})),
+        Ok(false) => {}
+        Err(e) => tracing::warn!(%e,"could not settle pending startup retry"),
+    }
     match super::chat_stop::stop(server, conv_id).await {
         Ok(true) => Json(serde_json::json!({"status":"cancelled"})),
         Ok(false) => Json(serde_json::json!({"status":"not_found"})),
@@ -1576,6 +2425,7 @@ mod tests {
             concat!(
                 "data: {\"id\":\"test\",\"choices\":[{\"index\":0,",
                 "\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: {\"id\":\"test\",\"choices\":[],\"usage\":{\"prompt_tokens\":16,\"completion_tokens\":2,\"total_tokens\":18}}\n\n",
                 "data: [DONE]\n\n"
             ),
         )
@@ -1629,6 +2479,269 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let _ = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn official_team_roundtrip_keeps_real_approval_and_resumes_the_turn() {
+        let (base_url, requests, provider) = start_mock_llm().await;
+        let database = TempDatabase::new();
+        let (server, token) = test_server(&database, &base_url);
+        server.config.write().permissions.mode = crate::config::types::PermissionMode::FullApproval;
+        let id = server.db.create_conversation("团队复核").unwrap().id;
+        send_chat(server.clone(),&token,json!({"conversation_id":id,"message":"请检查这段代码的边界条件：空数组能取第一个元素吗","workspace_mode":"work","workflow_id":"multi-agent"})).await;
+        let approval = server
+            .approval_store
+            .pending_for(&id)
+            .expect("team delegation should pause");
+        assert!(requests.lock().await.is_empty());
+        let result = crate::api::approvals::approve_handler(
+            State(server.clone()),
+            axum::extract::Path(approval.approval_id),
+            Json(crate::api::approvals::ApprovalDecisionRequest {
+                conversation_id: Some(id.clone()),
+                attestation_id: None,
+            }),
+        )
+        .await;
+        let stream = match result {
+            Ok(s) => s,
+            Err(e) => panic!("approval failed {e:?}"),
+        };
+        let body = to_bytes(stream.into_response().into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let log = String::from_utf8_lossy(&body);
+        let calls = requests.lock().await;
+        assert_eq!(calls.len(), 2, "{log}");
+        assert!(calls[0]["messages"].to_string().contains("独立复核"));
+        assert!(!calls[0]["tools"].to_string().contains("subagent_"));
+        let handback = calls[1]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|message| message["role"] == "tool")
+            .unwrap();
+        assert!(
+            handback["content"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("ok"),
+            "{handback}"
+        );
+        assert!(calls[1]["messages"]
+            .to_string()
+            .contains("subagent_interaction_development"));
+        assert!(server.approval_store.pending_for(&id).is_none());
+        provider.abort();
+    }
+
+    #[tokio::test]
+    async fn official_document_goes_through_the_real_gateway_and_reads_back() {
+        async fn render(Json(body): Json<Value>) -> impl IntoResponse {
+            let previous = body["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["role"] == "tool");
+            let delta = if previous {
+                json!({"content":"已经交付"})
+            } else {
+                let args = json!({"title":"交付测试","format":"docx","content":"## 第一节\n可回读的文档内容。"});
+                json!({"role":"assistant","tool_calls":[{"index":0,"type":"function","id":"doc-1","function":{"name":"create_document","arguments":args.to_string()}}]})
+            };
+            let event = json!({"id":"reply","choices":[{"index":0,"delta":delta,"finish_reason":if previous {"stop"}else{"tool_calls"}}],"usage":{"prompt_tokens":9,"completion_tokens":9,"total_tokens":18}});
+            (
+                [(CONTENT_TYPE, "text/event-stream")],
+                format!("data: {event}\n\ndata: [DONE]\n\n"),
+            )
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let provider = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route("/chat/completions", post(render)),
+            )
+            .await
+            .unwrap()
+        });
+        let db = TempDatabase::new();
+        let (server, token) = test_server(&db, &url);
+        server.config.write().permissions.mode = crate::config::types::PermissionMode::FullApproval;
+        let id = server.db.create_conversation("文档交付").unwrap().id;
+        send_chat(server.clone(),&token,json!({"conversation_id":id,"message":"生成一份 Word 文档，标题为交付测试","workspace_mode":"auto"})).await;
+        let waiting = server.approval_store.pending_for(&id).unwrap_or_else(|| {
+            let msgs = server.db.load_chat_messages(&id).unwrap();
+            panic!(
+                "expected approval before creating attachment, got {:?}",
+                msgs.iter()
+                    .map(|m| (&m.role, &m.content))
+                    .collect::<Vec<_>>()
+            );
+        });
+        assert!(server.db.conversation_outputs(&id).unwrap().is_empty());
+        let result = crate::api::approvals::approve_handler(
+            State(server.clone()),
+            axum::extract::Path(waiting.approval_id),
+            Json(crate::api::approvals::ApprovalDecisionRequest {
+                conversation_id: Some(id.clone()),
+                attestation_id: None,
+            }),
+        )
+        .await;
+        let stream = match result {
+            Ok(s) => s,
+            Err(e) => panic!("approval failed {e:?}"),
+        };
+        let body = to_bytes(stream.into_response().into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let rows = server.db.conversation_outputs(&id).unwrap();
+        assert_eq!(rows.len(), 1, "{}", String::from_utf8_lossy(&body));
+        assert_eq!(rows[0].kind, "word_document");
+        assert!(server
+            .resource_service
+            .read_bytes(rows[0].resource_id.as_deref().unwrap())
+            .unwrap()
+            .starts_with(b"PK"));
+        provider.abort();
+    }
+
+    #[tokio::test]
+    async fn workflow_waits_before_planning_and_does_not_replay_the_answer() {
+        let (base_url, requests, provider) = start_mock_llm().await;
+        for mode in ["auto", "work"] {
+            let database = TempDatabase::new();
+            let (server, token) = test_server(&database, &base_url);
+            let id = server.db.create_conversation("提问后再执行").unwrap().id;
+            let prompt = "给今天加个待办：复习英语，先问我选上午10点还是下午3点，等我回答后再提醒";
+            send_chat(
+                server.clone(),
+                &token,
+                json!({"conversation_id":id,"message":prompt,"workspace_mode":mode,"workflow_id":"research"}),
+            )
+            .await;
+            let before = crate::modules::automation::proactive::day::run(&server, None)
+                .await
+                .unwrap();
+            assert_eq!(json!(before)["plan"]["upcoming"], json!([]));
+            let inputs = server.db.pending_conversation_inputs(&id).unwrap();
+            assert_eq!(inputs.len(), 1, "{mode}");
+            let item = &inputs[0];
+            assert_eq!(item.request.options[1].label, "下午3点");
+            for status in [StatusCode::OK, StatusCode::CONFLICT] {
+                let answer=build_router(server.clone()).oneshot(Request::builder().method("POST")
+                  .uri(format!("/api/conversation-inputs/{}/answer",item.question_id))
+                  .header(CONTROL_SESSION_HEADER,&token).header(CONTENT_TYPE,"application/json")
+                  .body(Body::from(json!({"revision":item.revision,"option_id":item.request.options[1].id,"text":""}).to_string())).unwrap()).await.unwrap();
+                assert_eq!(answer.status(), status);
+                let _ = to_bytes(answer.into_body(), 1024 * 1024).await.unwrap();
+            }
+            let updated = crate::modules::automation::proactive::day::run(&server, None)
+                .await
+                .unwrap();
+            let view = json!(updated);
+            let saved = view["plan"]["upcoming"].as_array().unwrap();
+            assert_eq!(saved.len(), 1, "{mode}");
+            assert_eq!(saved[0]["title"], "复习英语");
+            assert_eq!(saved[0]["reminders"], json!([900]));
+            assert!(server
+                .db
+                .pending_conversation_inputs(&id)
+                .unwrap()
+                .is_empty());
+        }
+        assert!(requests.lock().await.is_empty());
+        provider.abort();
+    }
+
+    #[tokio::test]
+    async fn contextual_todo_carries_previous_row_without_duplicating_alarms() {
+        let (base_url, requests, provider) = start_mock_llm().await;
+        let date = chrono::Local::now().date_naive().succ_opt().unwrap();
+        for mode in ["auto", "work"] {
+            let database = TempDatabase::new();
+            let (server, token) = test_server(&database, &base_url);
+            let id = server.db.create_conversation("待办上下文").unwrap().id;
+            let source =
+                format!("产品设计\t项目评审\t{date}\t10:15~11:45\tB301\n记一下，明天的评审在B301");
+            let user = crate::db::MessageRow::from_chat_message(
+                &id,
+                &crate::integrations::llm::types::ChatMessage::user(source),
+                chrono::Utc::now().timestamp_millis(),
+            )
+            .unwrap();
+            server.db.add_message(&user).unwrap();
+            for _ in 0..2 {
+                send_chat(server.clone(),&token,json!({"conversation_id":id,"message":"同时记到待办事项去","workspace_mode":mode})).await;
+                let view = serde_json::to_value(
+                    crate::modules::automation::proactive::day::run(&server, None)
+                        .await
+                        .unwrap(),
+                )
+                .unwrap();
+                let tasks = view["plan"]["upcoming"].as_array().unwrap();
+                assert_eq!(tasks.len(), 1);
+                assert_eq!(tasks[0]["title"], "产品设计项目评审 · 10:15–11:45 · B301");
+                assert_eq!(tasks[0]["deadline"], date.to_string());
+                assert!(tasks[0]["reminders"].as_array().is_none_or(Vec::is_empty));
+            }
+        }
+        assert!(requests.lock().await.is_empty());
+        provider.abort();
+    }
+
+    #[tokio::test]
+    async fn local_todo_follows_the_user_across_turns_without_model_guessing() {
+        let (base_url, requests, provider) = start_mock_llm().await;
+        for mode in ["auto", "work"] {
+            let database = TempDatabase::new();
+            let (server, token) = test_server(&database, &base_url);
+            let id = server.db.create_conversation("正式待办联动").unwrap().id;
+            let mut previous = None;
+            for (step, text) in [
+                "加个日程，今天白天需要自检下工程实践，并把所有任务均完成下",
+                "上午10点和下午3点各提醒下",
+                "加入到待办事上面去啊",
+            ]
+            .iter()
+            .enumerate()
+            {
+                send_chat(
+                    server.clone(),
+                    &token,
+                    json!({"conversation_id":id,"message":text,"workspace_mode":mode}),
+                )
+                .await;
+                let view = serde_json::to_value(
+                    crate::modules::automation::proactive::day::run(&server, None)
+                        .await
+                        .unwrap(),
+                )
+                .unwrap();
+                let history = server.db.load_chat_messages(&id).unwrap();
+                let reply = history.last().unwrap().content.clone().unwrap_or_default();
+                let tasks = view["plan"]["upcoming"].as_array().unwrap();
+                assert_eq!(tasks.len(), 1, "{mode} {step} {reply}");
+                assert_eq!(tasks[0]["minutes"], 0);
+                assert_eq!(tasks[0]["date"], view["date"]);
+                assert_eq!(tasks[0]["title"], "自检工程实践，并完成所有任务");
+                assert!(tasks[0]["completed"].is_null());
+                if step > 0 {
+                    assert_eq!(tasks[0]["reminders"], json!([600, 900]));
+                    assert!(
+                        reply.contains("10:00") && reply.contains("15:00"),
+                        "{reply}"
+                    );
+                }
+                if step == 2 {
+                    assert_eq!(previous, Some(view["revision"].clone()));
+                }
+                previous = Some(view["revision"].clone());
+            }
+            assert!(requests.lock().await.is_empty());
+        }
+        provider.abort();
     }
 
     #[tokio::test]
@@ -2917,6 +4030,86 @@ mod tests {
             .contains("yilian-rich"));
     }
 
+    #[tokio::test]
+    async fn composite_reads_before_saving_and_rejects_a_partial_final_answer() {
+        async fn fixture(
+            State(requests): State<CapturedRequests>,
+            Json(body): Json<Value>,
+        ) -> impl IntoResponse {
+            let mut log = requests.lock().await;
+            let action = match log.len() {
+                0 => Some(("read_file", json!({"path":"Cargo.toml"}))),
+                1 => None, // The first proposed answer has no write receipt.
+                2 => Some((
+                    "save_memory",
+                    json!({"content":"后端包名为 yilian-backend","category":"fact","scope":"profile"}),
+                )),
+                _ => None,
+            };
+            let (delta, finish) = if let Some((name, args)) = action {
+                (
+                    json!({"tool_calls":[{"index":0,"id":format!("local-{}",log.len()),"type":"function","function":{"name":name,"arguments":args.to_string()}}]}),
+                    "tool_calls",
+                )
+            } else {
+                (json!({"content":"处理完毕。"}), "stop")
+            };
+            log.push(body);
+            (
+                [(CONTENT_TYPE, "text/event-stream")],
+                format!(
+                    "data: {}\n\ndata: [DONE]\n\n",
+                    json!({"id":"offline","choices":[{"index":0,"delta":delta,"finish_reason":finish}]})
+                ),
+            )
+        }
+        let requests = CapturedRequests::default();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/chat/completions", post(fixture))
+            .with_state(requests.clone());
+        let mock = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let db = TempDatabase::new();
+        let (server, token) = test_server(&db, &format!("http://{address}"));
+        let cid = server.db.create_conversation("离线协作").unwrap().id;
+        send_chat(
+            server.clone(),
+            &token,
+            json!({"conversation_id":cid,"message":"读取 Cargo.toml，记住其中的包名"}),
+        )
+        .await;
+        mock.abort();
+        let calls = requests.lock().await;
+        let offered = |i: usize, name: &str| {
+            calls[i]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["function"]["name"] == name)
+        };
+        assert!(offered(0, "read_file") && !offered(0, "save_memory"));
+        assert!(offered(1, "save_memory") && offered(2, "save_memory"));
+        let rows = server.db.load_chat_messages(&cid).unwrap();
+        let tools = rows
+            .iter()
+            .filter(|r| r.role == "tool")
+            .filter_map(|r| r.name.as_deref())
+            .collect::<Vec<_>>();
+        assert_eq!(tools, ["read_file", "save_memory"]);
+        let memories = server
+            .db
+            .list_memories(&crate::db::MemoryQuery {
+                category: None,
+                source: None,
+                q: None,
+                limit: None,
+                offset: None,
+            })
+            .unwrap();
+        assert_eq!(memories.len(), 1);
+        assert_eq!(memories[0].content, "后端包名为 yilian-backend");
+    }
     #[tokio::test]
     async fn complex_chat_batches_independent_reads_before_finishing_the_plan() {
         async fn comparison_model(

@@ -4,7 +4,7 @@ use crate::modules::resource::model::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use calamine::Reader;
-use quick_xml::events::Event;
+use quick_xml::{events::Event, XmlVersion};
 use std::{collections::BTreeMap, io::Cursor};
 
 fn image_block(
@@ -92,7 +92,7 @@ pub(crate) fn word(bytes: &[u8]) -> Result<Presentation, String> {
                         let a = a.map_err(|_| "图片关系无效")?;
                         if a.key.as_ref().ends_with(b":embed") {
                             let id = a
-                                .decode_and_unescape_value(r.decoder())
+                                .decoded_and_normalized_value(XmlVersion::Implicit1_0, r.decoder())
                                 .map_err(|_| "图片关系无效")?;
                             if let Some(image) = image_block(&entries, "word/document.xml", &id)? {
                                 result.blocks.push(image);
@@ -107,7 +107,7 @@ pub(crate) fn word(bytes: &[u8]) -> Result<Presentation, String> {
                     let a = a.map_err(|_| "图片关系无效")?;
                     if a.key.as_ref().ends_with(b":embed") {
                         let id = a
-                            .decode_and_unescape_value(r.decoder())
+                            .decoded_and_normalized_value(XmlVersion::Implicit1_0, r.decoder())
                             .map_err(|_| "图片关系无效")?;
                         if let Some(image) = image_block(&entries, "word/document.xml", &id)? {
                             result.blocks.push(image);
@@ -121,7 +121,7 @@ pub(crate) fn word(bytes: &[u8]) -> Result<Presentation, String> {
                         let a = a.map_err(|_| "段落样式无效")?;
                         if a.key.as_ref().ends_with(b":val") {
                             let value = a
-                                .decode_and_unescape_value(r.decoder())
+                                .decoded_and_normalized_value(XmlVersion::Implicit1_0, r.decoder())
                                 .map_err(|_| "段落样式无效")?;
                             if let Some(level) = match value.as_ref() {
                                 "Title" => Some(1),
@@ -281,7 +281,10 @@ pub(crate) fn slides(bytes: &[u8]) -> Result<Presentation, String> {
                         let attr = attr.map_err(|_| "图片关系无效")?;
                         if attr.key.as_ref().ends_with(b":embed") {
                             let id = attr
-                                .decode_and_unescape_value(reader.decoder())
+                                .decoded_and_normalized_value(
+                                    XmlVersion::Implicit1_0,
+                                    reader.decoder(),
+                                )
                                 .map_err(|_| "图片关系无效")?;
                             if let Some(image) = image_block(&entries, &slide.part, &id)? {
                                 blocks.push(image);

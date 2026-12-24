@@ -72,6 +72,7 @@ impl Drop for Apartment {
     }
 }
 mod helpers;
+mod hosted;
 mod patterns;
 mod search;
 pub(super) mod tray;
@@ -193,7 +194,7 @@ unsafe fn describe(
     element: &IUIAutomationElement,
     path: &[u32],
     nonce: &str,
-    pid: u32,
+    owner: &WindowIdentity,
     budget: &Budget,
     request: &IUIAutomationCacheRequest,
 ) -> Result<SoftwareControl, SoftwareError> {
@@ -205,7 +206,7 @@ unsafe fn describe(
     if cached
         .CachedProcessId()
         .map_err(|e| error("uia_provider_failed", e))? as u32
-        != pid
+        != owner.pid
     {
         return Err(error(
             "foreign_control",
@@ -302,7 +303,10 @@ unsafe fn describe(
     };
     let (selected, toggle_state, expand_state) = describe_patterns(element, role)?;
     let runtime = runtime_id(element, budget)?;
-    let fingerprint = format!("{:?}|{}|{}|{}", runtime, role.0, automation_id, name);
+    let fingerprint = format!(
+        "{}:{}:{}|{:?}|{}|{}|{}",
+        owner.hwnd, owner.pid, owner.process_started_at, runtime, role.0, automation_id, name
+    );
     let mut hasher = DefaultHasher::new();
     (nonce, path, &fingerprint).hash(&mut hasher);
     Ok(SoftwareControl {
@@ -353,12 +357,13 @@ pub(super) fn observe(
 ) -> Result<Vec<SoftwareControl>, SoftwareError> {
     let budget = Budget::new();
     let _apartment = Apartment::enter()?;
+    let owner = hosted::resolve(target)?;
     let automation = client(&budget)?;
     unsafe {
         let request = cache_request(&automation, &budget)?;
         budget.check("observe_root_element")?;
         let root = automation
-            .ElementFromHandle(identity::verify(target)?)
+            .ElementFromHandle(hosted::verify(target, &owner)?)
             .map_err(|e| error("uia_root_unavailable", e))?;
         budget.check("observe_tree_walker")?;
         let walker = automation
@@ -398,7 +403,7 @@ pub(super) fn observe(
                             stack.push(Work::Sibling(element.clone(), path.clone()));
                         }
                         let mut descriptor =
-                            match describe(&element, &path, nonce, target.pid, &budget, &request) {
+                            match describe(&element, &path, nonce, &owner, &budget, &request) {
                                 Ok(c) => c,
                                 Err(e)
                                     if matches!(
@@ -449,7 +454,7 @@ pub(super) fn observe(
             Err(e) => return Err(e),
             Ok(()) => {}
         }
-        identity::verify(target)?;
+        hosted::verify(target, &owner)?;
         stage("observe_complete");
         Ok(controls)
     }
@@ -482,12 +487,13 @@ pub(super) fn control(
         ));
     }
     let _apartment = Apartment::enter()?;
+    let owner = hosted::resolve(target)?;
     let automation = client(&budget)?;
     unsafe {
         budget.check("control_root_element")?;
         let request = cache_request(&automation, &budget)?;
         let mut element = automation
-            .ElementFromHandle(identity::verify(target)?)
+            .ElementFromHandle(hosted::verify(target, &owner)?)
             .map_err(|e| error("uia_root_unavailable", e))?;
         budget.check("control_tree_walker")?;
         let walker = automation
@@ -521,7 +527,7 @@ pub(super) fn control(
             &element,
             &expected.path,
             "recheck",
-            target.pid,
+            &owner,
             &budget,
             &request,
         )?;
@@ -531,16 +537,16 @@ pub(super) fn control(
                 "Control identity, content or availability changed; observe again",
             ));
         }
-        identity::verify(target)?;
+        hosted::verify(target, &owner)?;
         let revalidate = || -> Result<(), SoftwareError> {
             check_cancelled()?;
             budget.check("control_final_recheck")?;
-            identity::verify(target)?;
+            hosted::verify(target, &owner)?;
             let latest = describe(
                 &element,
                 &expected.path,
                 "dispatch",
-                target.pid,
+                &owner,
                 &budget,
                 &request,
             )?;
@@ -554,7 +560,7 @@ pub(super) fn control(
         };
         let check_window = || {
             check_cancelled()?;
-            identity::verify(target).map(|_| ())
+            hosted::verify(target, &owner).map(|_| ())
         };
         match action {
             "focus" | "focus_control" => {

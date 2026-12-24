@@ -139,7 +139,26 @@ impl Database {
             params![id, message.conversation_id, message.id, message.created_at],
         )
         .map_err(|e| e.to_string())?;
-        tx.execute("UPDATE conversations SET run_status='running',run_error=NULL,run_started_at=?2,run_finished_at=NULL,updated_at=?2 WHERE id=?1",params![message.conversation_id,message.created_at]).map_err(|e|e.to_string())?;
+        // Assign a placeholder title once, in the same transaction as the first user message.
+        let title = if message.content.trim().is_empty() {
+            "附件对话".to_string()
+        } else {
+            crate::utils::text::truncate_chars(message.content.trim(), 40)
+        };
+        tx.execute(
+            "UPDATE conversations SET run_status='running', run_error=NULL,
+             run_started_at=?2, run_finished_at=NULL, updated_at=?2,
+             title=CASE WHEN title IN ('', '新对话') AND NOT EXISTS (
+                 SELECT 1 FROM messages WHERE conversation_id=?1 AND role='user' AND id<>?3
+             ) THEN ?4 ELSE title END WHERE id=?1",
+            params![
+                message.conversation_id,
+                message.created_at,
+                message.id,
+                title
+            ],
+        )
+        .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         drop(conn);
         self.publish_goal_conversation_change(
@@ -193,6 +212,19 @@ impl Database {
         new_start: usize,
         updates: &[(Option<usize>, &str)],
     ) -> Result<(), String> {
+        self.persist_turn_batch(conversation, messages, new_start, updates, None)
+    }
+
+    /// A receipt and the restart cursor identifying it form one durable boundary.
+    /// A crash must expose either the previous complete batch or the new one.
+    pub(crate) fn persist_turn_batch(
+        &self,
+        conversation: &str,
+        messages: &[ChatMessage],
+        new_start: usize,
+        updates: &[(Option<usize>, &str)],
+        checkpoint: Option<(&str, bool, usize, Option<&str>)>,
+    ) -> Result<(), String> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let now = chrono::Utc::now().timestamp_millis();
@@ -228,6 +260,18 @@ impl Database {
             params![now, conversation],
         )
         .map_err(|e| e.to_string())?;
+        if let Some((turn, armed, calls, flow)) = checkpoint {
+            let changed = tx
+                .execute(
+                    "UPDATE chat_restart SET armed=?3,completed_calls=?4,options=json_set(json_remove(options,'$.pending_read'),'$.software_flow',json(?5))
+                     WHERE conversation_id=?1 AND turn_id=?2",
+                    params![conversation, turn, armed, calls,flow],
+                )
+                .map_err(|e| e.to_string())?;
+            if changed != 1 {
+                return Err("本轮续办检查点已失效".into());
+            }
+        }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }

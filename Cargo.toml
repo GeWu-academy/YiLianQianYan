@@ -31,7 +31,11 @@ codegen-units = 4
 # Split the backend test crate only: its combined runtime and fixture suite can
 # exceed the Windows compiler process memory budget in four large LLVM units.
 [profile.test.package.yilian-backend]
-codegen-units = 64
+codegen-units = 256
+
+# Keep the large backend's LLVM working set bounded during desktop packaging.
+[profile.release.package.yilian-backend]
+codegen-units = 256
 
 [patch.crates-io]
 # Same upstream version; avoid holding the parent-ID lock across native UI reparent.

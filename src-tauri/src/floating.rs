@@ -17,10 +17,13 @@ const PET_HEIGHT: f64 = 112.0;
 
 pub(crate) struct DesktopPetTrayItem(pub CheckMenuItem<tauri::Wry>);
 
+#[cfg(windows)]
+mod pet;
+#[cfg(windows)]
+use pet::PetState;
+
 #[derive(Default)]
-pub(crate) struct DesktopPetFullscreen(
-    std::sync::Mutex<Option<tokio_util::sync::CancellationToken>>,
-);
+pub(crate) struct DesktopPetFullscreen(#[cfg(windows)] std::sync::Mutex<PetState>);
 
 fn notify_desktop_pet_open(app: &AppHandle, open: bool) {
     if let Some(item) = app.try_state::<DesktopPetTrayItem>() {
@@ -63,11 +66,17 @@ pub fn save_desktop_pet_state(app: &AppHandle, open: bool) {
     };
     let save = || -> Result<(), Box<dyn std::error::Error>> {
         let position = window.outer_position()?;
-        let state = DesktopPetState {
+        let mut state = DesktopPetState {
             position: (position.x, position.y),
             topmost: window.is_always_on_top()?,
             open,
         };
+        #[cfg(windows)]
+        if let Some((home, topmost)) = app.state::<DesktopPetFullscreen>().0.lock().unwrap().home()
+        {
+            state.position = home;
+            state.topmost = topmost;
+        }
         let path = desktop_pet_state_path(app)?;
         if let Some(directory) = path.parent() {
             fs::create_dir_all(directory)?;
@@ -127,6 +136,8 @@ fn open_desktop_pet(app: &AppHandle, saved: Option<DesktopPetState>) -> Result<(
             .join("main-webview"),
     );
     let window = builder.build().map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    pet::initialize(window.hwnd().map_err(|e| e.to_string())?)?;
 
     let position = saved.map(|state| state.position);
     let saved_monitor = position.and_then(|(x, y)| {
@@ -162,15 +173,13 @@ fn open_desktop_pet(app: &AppHandle, saved: Option<DesktopPetState>) -> Result<(
     window.on_window_event(move |event| match event {
         WindowEvent::CloseRequested { .. } => save_desktop_pet_state(&handle, false),
         WindowEvent::Destroyed => {
-            if let Some(token) = handle
+            #[cfg(windows)]
+            handle
                 .state::<DesktopPetFullscreen>()
                 .0
                 .lock()
                 .unwrap()
-                .take()
-            {
-                token.cancel();
-            }
+                .stop();
             notify_desktop_pet_open(&handle, false);
         }
         _ => {}
@@ -181,12 +190,23 @@ fn open_desktop_pet(app: &AppHandle, saved: Option<DesktopPetState>) -> Result<(
 }
 
 #[tauri::command]
-pub(crate) async fn desktop_pet_resize(view: tauri::Webview, scale: f64) -> Result<(), String> {
+pub(crate) async fn desktop_pet_resize(
+    view: tauri::Webview,
+    scale: f64,
+    portrait: Option<bool>,
+) -> Result<(), String> {
     crate::trusted_desktop_pet(&view)?;
     let scale = scale.clamp(0.8, 2.5);
     let window = view.window();
     window
-        .set_size(LogicalSize::new(PET_WIDTH * scale, PET_HEIGHT * scale))
+        .set_size(LogicalSize::new(
+            PET_WIDTH * scale,
+            (if portrait == Some(true) {
+                165.0
+            } else {
+                PET_HEIGHT
+            }) * scale,
+        ))
         .map_err(|error| error.to_string())?;
     if let Some(monitor) = window
         .current_monitor()
@@ -215,57 +235,59 @@ pub(crate) async fn desktop_pet_resize(view: tauri::Webview, scale: f64) -> Resu
 pub(crate) async fn desktop_pet_fullscreen_policy(
     view: tauri::Webview,
     enabled: bool,
-    policy: tauri::State<'_, DesktopPetFullscreen>,
 ) -> Result<(), String> {
     crate::trusted_desktop_pet(&view)?;
-    let window = view.window();
-    let mut current = policy.0.lock().unwrap();
-    if let Some(token) = current.take() {
-        token.cancel();
-    }
-    if !enabled {
-        return window.show().map_err(|error| error.to_string());
-    }
     #[cfg(windows)]
-    {
-        let token = tokio_util::sync::CancellationToken::new();
-        *current = Some(token.clone());
-        tauri::async_runtime::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
-            let mut hidden = false;
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = token.cancelled() => break,
-                    _ = interval.tick() => {
-                        let Ok(hwnd) = window.hwnd() else { break; };
-                        let fullscreen = foreground_fills_monitor(hwnd);
-                        if fullscreen != hidden {
-                            let result = if fullscreen { window.hide() } else { window.show() };
-                            if result.is_ok() { hidden = fullscreen; }
-                        }
-                    }
-                }
-            }
-        });
-        Ok(())
-    }
+    pet::configure(view.window(), enabled).await?;
     #[cfg(not(windows))]
-    Err("当前平台不支持全屏检测".into())
+    let _ = enabled;
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_pet_regions(
+    view: tauri::Webview,
+    width: u16,
+    height: u16,
+    runs: Vec<[u16; 3]>,
+) -> Result<(), String> {
+    crate::trusted_desktop_pet(&view)?;
+    #[cfg(windows)]
+    pet::set_regions(view.window(), width, height, runs).await?;
+    #[cfg(not(windows))]
+    let _ = (width, height, runs);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_pet_reminder(view: tauri::Webview) -> Result<bool, String> {
+    crate::trusted_desktop_pet(&view)?;
+    #[cfg(windows)]
+    return pet::remind(view.window()).await;
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
 }
 
 #[cfg(windows)]
 pub(crate) fn foreground_fills_monitor(board: windows::Win32::Foundation::HWND) -> bool {
+    let foreground = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    window_fills_monitor(board, foreground)
+}
+
+#[cfg(windows)]
+pub(crate) fn window_fills_monitor(
+    board: windows::Win32::Foundation::HWND,
+    foreground: windows::Win32::Foundation::HWND,
+) -> bool {
     use windows::Win32::{
         Foundation::RECT,
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL},
-        UI::WindowsAndMessaging::{
-            GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowRect,
-        },
+        UI::WindowsAndMessaging::{GetClassNameW, GetDesktopWindow, GetShellWindow, GetWindowRect},
     };
     // Only compare window geometry and class; never read foreground window content.
     unsafe {
-        let foreground = GetForegroundWindow();
         if foreground.is_invalid()
             || [board, GetDesktopWindow(), GetShellWindow()].contains(&foreground)
         {
@@ -322,7 +344,15 @@ mod fullscreen_tests {
             right: 0,
             bottom: 1120,
         };
-        assert!(is_fullscreen_application(true, "Player", side, side));
+        for class in [
+            "Player",
+            "Chrome_WidgetWin_1",
+            "PPTFrameClass",
+            "GameWindow",
+            "UnknownApp",
+        ] {
+            assert!(is_fullscreen_application(true, class, side, side));
+        }
         let covers_edges = RECT {
             left: -1924,
             top: 36,

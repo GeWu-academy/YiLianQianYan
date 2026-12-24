@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "../../components/ui";
 import { useTheme } from "../../theme";
+import { Layers } from "lucide-react";
+import {getSnapshot, getWindowState, WORKBENCH_SIGNALS} from "./desktopWorkbenchApi";
+import {pageOnMonitor} from "./workbenchGrid";
+import {MotionWallControls} from "./MotionWall";
 
 type Provider = "wallpaper_engine" | "lively";
 type WallpaperPreset = "daylight" | "night";
@@ -13,6 +17,71 @@ interface WallpaperState { monitors: MonitorWallpaper[]; providers: ProviderStat
 const names = { wallpaper_engine: "Wallpaper Engine", lively: "Lively Wallpaper" } as const;
 const presets = { daylight: "白昼", night: "夜色" } as const;
 const LINK_THEME_KEY = "yilian:desktop-link-theme";
+
+interface WallpaperPages {
+  scope:string;
+  current:string|null;
+  pages:{id:string;name:string}[];
+  lowMemory:boolean;
+}
+
+function PageWallpaperSettings(){
+  const [data,setData]=useState<WallpaperPages>();
+  const [choice,select]=useState("");
+  const [error,setError]=useState("");
+  const [revision,retry]=useState(0);
+  useEffect(()=>{
+    let live=true, sequence=0;
+    async function read(){
+      const turn=++sequence;
+      try {
+        const [snapshot,info]=await Promise.all([getSnapshot(),getWindowState()]);
+        if(!live||sequence!==turn)return;
+        const onScreen=pageOnMonitor(snapshot.layout.pages,info.activeMonitorId,info.monitors.map(m=>m.id));
+        const pages=onScreen.map(({id,name})=>({id,name}));
+        const current=localStorage.getItem("yilian.desktop.page."+snapshot.scope);
+        setData({scope:snapshot.scope,pages,current,lowMemory:snapshot.low_memory});
+        setError("");
+      }catch{
+        if(!live||sequence!==turn)return;
+        setError("暂时无法读取布局。");
+      }
+    }
+    void read();
+    const channel=new BroadcastChannel(WORKBENCH_SIGNALS);
+    channel.onmessage=({data})=>{
+      if(data?.kind==="scope"){setData(undefined);select("");void read();}
+      else if(data?.kind==="saved")void read();
+    };
+    const change=(event:StorageEvent)=>{
+      if(event.key?.startsWith("yilian.desktop.page.")){select("");void read();}
+    };
+    window.addEventListener("focus",read);
+    window.addEventListener("storage",change);
+    return ()=>{
+      live=false;
+      channel.close();
+      window.removeEventListener("focus",read);
+      window.removeEventListener("storage",change);
+    };
+  },[revision]);
+  const selected=data?.pages.find(p=>p.id===choice)??data?.pages.find(p=>p.id===data.current)??data?.pages[0];
+  return <section className="mw-page-settings" aria-label="组件外观">
+    <div className="mw-page-title"><Layers size={16}/><h3 className="text-sm">组件外观</h3></div>
+    {error?<p role="alert">{error} <Button variant="ghost" size="sm" onClick={()=>{setError("");retry(n=>n+1);}}>重试</Button></p>
+      :!data?<p role="status">正在读取布局…</p>
+      :!selected?<p>先启用桌面组件，即可调整外观。</p>
+      :<>
+        <label className="mw-page-label">桌面布局
+          <select className="ui-input" value={selected.id} onChange={event=>select(event.target.value)}>
+            {data.pages.map(p=><option key={p.id} value={p.id}>{p.name}{p.id===data.current?" · 使用中":""}</option>)}
+          </select>
+        </label>
+        <MotionWallControls key={data.scope} scope={data.scope} pageId={selected.id} lowMemory={data.lowMemory}/>
+        {selected.id!==data.current&&<p>只更改所选布局。切换后即可查看。</p>}
+      </>}
+  </section>;
+}
 
 export default function DesktopThemeSettings() {
   const theme = useTheme();
@@ -83,6 +152,7 @@ export default function DesktopThemeSettings() {
   const externalRunning = state?.providers.some(provider => provider.running);
   return (
     <div className="space-y-4">
+      <PageWallpaperSettings/>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Windows 壁纸</h3>
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => void refresh()}>刷新状态</Button>

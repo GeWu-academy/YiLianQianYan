@@ -36,6 +36,7 @@ struct AgentItem {
     name: String,
     plugin_id: Option<String>,
     allowed_tools: Vec<String>,
+    inherits_tool_groups: bool,
 }
 
 #[derive(Serialize)]
@@ -58,6 +59,10 @@ async fn catalog(server: &AppServer) -> Result<Catalog, String> {
             id: tool.name,
         })
         .collect::<Vec<_>>();
+    tools.push(Item {
+        id: "schedule_todo".into(),
+        name: "schedule_todo".into(),
+    });
     tools.push(Item {
         id: "update_memory".into(),
         name: "update_memory".into(),
@@ -117,6 +122,7 @@ async fn catalog(server: &AppServer) -> Result<Catalog, String> {
         .into_iter()
         .filter(|item| item.enabled && !inactive.contains(item.id.as_str()))
         .map(|item| AgentItem {
+            inherits_tool_groups: harness::chat_agent_tools(&item).is_none(),
             plugin_id: owners.get(item.id.as_str()).cloned(),
             id: item.id.to_string(),
             name: item.name,

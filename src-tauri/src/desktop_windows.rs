@@ -185,6 +185,13 @@ fn queue(app: &AppHandle, label: &str, nav: Navigation) {
     let _ = app.emit_to(label, "desktop-windows:navigate", ());
 }
 
+#[cfg(windows)]
+pub(crate) fn show_calendar_task(app: &AppHandle, route: String) -> Result<(), String> {
+    crate::show_main(app)?;
+    queue(app, "main", Navigation { route, state: None });
+    Ok(())
+}
+
 pub(crate) fn show_desktop_panel(app: &AppHandle, panel: &str) -> Result<(), String> {
     let route = match panel {
         "software" => "/software".to_owned(),

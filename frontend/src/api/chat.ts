@@ -52,10 +52,19 @@ export interface AgentEvent {
   mode?: WorkspaceMode;
   automatic?: boolean;
   exchange?: "chat" | "work" | "mixed" | "uncertain";
+  available_tools?: string[];
+  unavailable_tool_reasons?: Record<string, string>;
+  role_label?: string;
+  workflow_id?: string;
+  workflow_label?: string;
+  workflow_source?: "manual" | "auto";
+  skill_rule?: string|null;
+  reasons?: string[];
   scope?: "conversation" | "read" | "work" | "wechat_draft" | "software_read" | "software_control";
   agent_id?: string | null;
 }
 
+export type TurnTools = Pick<AgentEvent,"agent_id"|"exchange"|"scope"|"available_tools"|"unavailable_tool_reasons"|"role_label"|"workflow_id"|"workflow_label"|"workflow_source"|"skill_rule"|"reasons">;
 export type EventHandler = (event: AgentEvent) => void;
 
 export async function sendChatTaskCommand(conversationId: string, message: string): Promise<string | null> {
@@ -140,7 +149,7 @@ export function streamChatRequest(path:string,body:unknown,onEvent:EventHandler,
       }
 
       const reader = res.body?.getReader();
-      if (!reader) return;
+      if (!reader) throw new Error("没有收到对话响应，正在核对本轮状态。");
 
       const decoder = new TextDecoder();
       let buffer = "";

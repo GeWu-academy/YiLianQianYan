@@ -33,6 +33,8 @@ export interface SoftwareMonitorStatus {
  content_state?: "checking" | "watching" | "permission_required" | "unavailable" | "paused" | "reconnect_required";
  reading_chat?: boolean;
  latest: SoftwareMonitorAlert | null;
+ latest_notification?: SoftwareMonitorAlert | null;
+ latest_content?: SoftwareMonitorAlert | null;
 }
 export type SoftwareDimension = "discover_launch" | "display" | "perceive" | "operate" | "background_run" | "background_interaction";
 export interface SoftwareCapabilityEntry {

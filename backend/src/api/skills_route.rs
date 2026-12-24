@@ -13,16 +13,31 @@ use std::sync::Arc;
 use crate::app::state::AppServer;
 
 /// GET /api/skills — list all discovered skills
-pub async fn list_skills(State(server): State<Arc<AppServer>>) -> Json<Vec<serde_json::Value>> {
+pub async fn list_skills(
+    State(server): State<Arc<AppServer>>,
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
+    use crate::tools::skill::triggers::{self, Binding};
     let _runtime = server.build_agent_tool_registry().await;
+    let rules = triggers::rules(&server.db).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let managed = server.managed_skill_store();
     let sd = server.skill_discovery.read();
     let skills: Vec<serde_json::Value> = sd
         .all()
         .iter()
         .map(|s| {
+            let selected=Binding::for_skill(s);
+            let mut scenes=triggers::SCENES.map(|(id,label)|serde_json::json!({"id":id,"label":label,
+                "active":rules.get(id)==Some(&selected),"current":rules.get(id).map(|rule|&rule.name)})).to_vec();
+            for (key,binding) in &rules {
+                if binding==&selected {
+                    if let Some(word)=key.strip_prefix(triggers::KEYWORD_PREFIX){
+                        scenes.push(serde_json::json!({"id":key,"label":triggers::label(key),"keyword":word,"active":true,"current":binding.name}));
+                    }
+                }
+            }
             serde_json::json!({
                 "name": s.name,
+                "triggers":scenes,
                 "description": s.description,
                 "path": s.path.to_string_lossy(),
                 "root_dir": s.root_dir.to_string_lossy(),
@@ -32,12 +47,13 @@ pub async fn list_skills(State(server): State<Arc<AppServer>>) -> Json<Vec<serde
                 "source_kind": s.source_kind,
                 "source_root": s.source_root.to_string_lossy(),
                 "compatibility":s.compatibility,
+                "verification":managed.as_ref().filter(|store|store.is_editable(&s.path)).and_then(|_|crate::tools::skill::install::verification(&s.root_dir)),
                 "is_bundled": s.source_kind == "bundled",
                 "editable": s.source_kind != "bundled" && managed.as_ref().is_some_and(|store| store.is_editable(&s.path)),
             })
         })
         .collect();
-    Json(skills)
+    Ok(Json(skills))
 }
 
 /// GET /api/skills/:name — load a specific skill's content
@@ -61,6 +77,7 @@ pub async fn load_skill(
                     "source_kind": skill.source_kind,
                     "source_root": skill.source_root.to_string_lossy(),
                     "compatibility":skill.compatibility,
+                    "verification":managed.as_ref().filter(|store|store.is_editable(&skill.path)).and_then(|_|crate::tools::skill::install::verification(&skill.root_dir)),
                     "editable": skill.source_kind != "bundled" && managed.as_ref().is_some_and(|store| store.is_editable(&skill.path)),
                 }))
             }
@@ -272,7 +289,7 @@ mod tests {
         .await
         .unwrap();
 
-        let Json(listed) = list_skills(State(server.clone())).await;
+        let Json(listed) = list_skills(State(server.clone())).await.unwrap();
         let demo = listed.iter().find(|skill| skill["name"] == "demo").unwrap();
         assert_eq!(demo["editable"], true);
         assert_eq!(demo["source_kind"], "configured");

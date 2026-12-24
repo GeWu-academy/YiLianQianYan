@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, History, MessageSquare, Trash2 } from "lucide-react";
+import { ArrowUpRight, History, MessageSquare, Sparkles, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { createMemory, deleteMemoryActivity, listMemoryActivity, type MemoryActivity } from "../../api/memory";
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Input, Modal, Select, Textarea } from "../../components/ui";
@@ -7,7 +7,7 @@ import { useMemoryStore } from "../../stores/memoryStore";
 import { MEMORY_CATEGORY_OPTIONS } from "./memoryCenterModel";
 import ActivityRevisionEditor from "./ActivityRevisionEditor";
 import ActivityMap from "./ActivityMap";
-import { stageCompanionFeedback } from "./memoryCandidateApi";
+import { consolidateRecent, stageCompanionFeedback } from "./memoryCandidateApi";
 const activityTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 
 const actionLabel: Record<MemoryActivity["kind"], string> = {
@@ -37,7 +37,20 @@ export default function MemoryActivityView({ recent, onPromoted, onPurged, onRev
   const [query, setQuery] = useState("");
   const [feedback, setFeedback] = useState<{ id: string; message: string; error: boolean } | null>(null);
   const [stagingFeedback, setStagingFeedback] = useState(false);
+  const [organizing,setOrganizing] = useState(false);
+  const [result,setResult] = useState<{count:number}|{error:string}>();
   const request = useRef(0);
+
+  async function organize() {
+    if(organizing)return;
+    setOrganizing(true);
+    setResult(undefined);
+    try {
+      setResult({count:(await consolidateRecent()).length});
+    } catch(cause) {
+      setResult({error:cause instanceof Error?cause.message:"未能读取近期记忆，请重试。"});
+    } finally {setOrganizing(false);}
+  }
 
   const load = useCallback(async (offset = 0) => {
     const id = ++request.current;
@@ -122,13 +135,20 @@ export default function MemoryActivityView({ recent, onPromoted, onPurged, onRev
   }
 
   return <section className="memory-layer-scroll" aria-label={recent ? "近期记忆" : "底层记忆"}>
-    <div className="memory-reference-toolbar"><Input aria-label="搜索记忆记录" placeholder="搜索记录正文…" value={query} onChange={event => setQuery(event.target.value)} /></div>
+    <div className="memory-reference-toolbar"><Input aria-label="搜索记忆记录" placeholder="搜索记录正文…" value={query} onChange={event => setQuery(event.target.value)} />
+      {recent && <Button size="sm" onClick={()=>void organize()} disabled={organizing} loading={organizing}><Sparkles size={15}/>提炼长期记忆</Button>}
+    </div>
     {!recent && <div className="management-status-tabs" aria-label="底层记忆视图">
       {(["list","2d","3d"] as const).map((id,i)=><button key={id} type="button" aria-pressed={plot===id} onClick={()=>setPlot(id)}>{["记录列表","二维轨迹","三维版本"][i]}</button>)}
     </div>}
     <p className="memory-layer-intro">{recent
-      ? "最近 30 天仍可定位的对话消息。可以整理为长期记忆。"
+      ? "本地整理最近 30 天内最多 500 条用户消息，合并重复的事实和偏好。每次最多提出 24 条建议，确认后才保存。"
       : "保留的消息摘录与记忆变更记录。此处的消息摘录不会进入记忆检索。"}</p>
+    {recent&&result&&("error" in result?<p role="alert" className="memory-layer-hint">{result.error}</p>:
+      <div className="memory-review-notice">
+        <span role="status">{result.count?`新增 ${result.count} 条待审阅建议`:"没有新的建议，已保存和已忽略的内容不会重复列出。"}</span>
+        <Button size="sm" variant="secondary" onClick={onReview}>查看待审阅</Button>
+      </div>)}
     {error && <ErrorState title="读取记忆记录失败" description={error} onRetry={() => void load()} />}
     {pending && !entries.length && <p className="memory-layer-hint" role="status">正在读取记忆记录…</p>}
     {!pending && !error && !entries.length && <EmptyState icon={<History size={26} />} title={query.trim() ? "没有匹配的记忆记录" : recent ? "暂无近期对话记录" : "暂无底层记录"} />}

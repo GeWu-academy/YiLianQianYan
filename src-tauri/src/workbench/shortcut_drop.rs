@@ -191,10 +191,6 @@ impl Registration {
             .contains(&hit)
             .then(|| self.target.as_ref().unwrap().clone())
     }
-    #[cfg(test)]
-    pub(super) fn target(&self) -> &IDropTarget {
-        self.target.as_ref().unwrap()
-    }
     pub(super) unsafe fn refresh(&mut self) {
         unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> BOOL {
             (*(data.0 as *mut Vec<HWND>)).push(hwnd);

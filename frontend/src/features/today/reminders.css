@@ -1,0 +1,24 @@
+.td-reminder-times {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:2px 10px;
+  font-size:var(--font-size-meta);
+  color:var(--day-ink);
+  font-variant-numeric:tabular-nums;
+}
+.td-reminder-times span {display:inline-flex;align-items:center;gap:4px;}
+.td-future .td-due .td-reminder-times time {font-weight:600;}
+.td-list .td-reminder-help,.day-form .td-reminder-help {
+  margin:6px 0;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+  color:var(--text-secondary);
+}
+.td-reminder-editor {margin:0;padding:0;border:0;}
+.td-reminder-editor legend {font-weight:500;margin-bottom:6px;}
+.td-reminder-options {display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;}
+.td-reminder-input {display:flex;align-items:center;gap:3px;min-width:0;max-width:100%;}
+.td-reminder-input>div {min-width:0;}
+.td-reminder-input input {min-width:0;font-variant-numeric:tabular-nums;}
+.td-reminder-input button {flex:none;}

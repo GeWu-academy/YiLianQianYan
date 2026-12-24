@@ -99,6 +99,8 @@ export default function ApprovalCard({
   const [voiceProofUnavailable, setVoiceProofUnavailable] = useState(false);
   const isCritical = approval.risk_level === "critical";
   const isSend = approval.tool_name === wechatSend;
+  const bundle = approval.tool_name === "install_skill" ? approval.arguments?.package as {files:string[];bytes:number} | undefined : undefined;
+  const plan = approval.arguments?.setup as {dependencies:string[]; networks:string[]; steps:{program:string;args:string[];label:string;kind:string;cwd:string}[];notes:string[]} | undefined;
   const incomplete = isSend && !wechatMessage(approval.arguments || {});
   const target = targetFromArgs(approval.arguments || {});
   const maskedArgs = JSON.stringify(maskArgs(approval.arguments || {}), null, 2);
@@ -270,6 +272,35 @@ export default function ApprovalCard({
             <p className="mt-0.5 break-all font-mono text-[var(--text-secondary)]">
               {target}
             </p>
+          </div>
+        )}
+        {approval.tool_name === "set_skill_trigger" && <div className="space-y-1 break-words leading-6">
+          <strong>{String(approval.arguments.label)}时{approval.arguments.enabled ? "自动加载" : "不再自动加载"}「{String(approval.arguments.name)}」</strong>
+          {approval.arguments.enabled===true && (approval.arguments.previous as {name?:string}|null)?.name && <p>当前技能 · {String((approval.arguments.previous as {name:string}).name)}</p>}
+          <p>{String(approval.arguments.scope)}</p>
+          <p className="break-all text-[var(--text-secondary)]">技能来源 · {String((approval.arguments.skill as {path?:string})?.path)}</p>
+        </div>}
+        {approval.tool_name === "install_skill" && typeof approval.arguments?.url === "string" && (
+          <div className="space-y-1">
+            <span className="text-[var(--text-faint)]">技能来源</span>
+            <p className="break-all font-mono text-[var(--text-secondary)]">{approval.arguments.url}</p>
+            {bundle && plan ? <div className="space-y-2 leading-5">
+              <p>新建技能目录，包含 {bundle.files.length} 个文件，共 {(bundle.bytes / 1024).toFixed(1)} KiB。</p>
+              {plan.dependencies.length>0 && <p className="break-all">安装依赖 · {plan.dependencies.join("、")}</p>}
+              {plan.networks.length>0 && <p className="break-all">依赖源 · {plan.networks.join("、")}</p>}
+              {plan.steps.length>0 && <p className="text-[var(--warning-fg)]">批准后会启动本机进程。请先核对文件来源和命令。</p>}
+              {plan.steps.filter(step=>step.kind==="smoke"||step.kind==="entry").map(step=><p key={step.args[0]} className="break-all">{step.kind==="smoke"?"运行自检":"检查入口"} · {step.args.join(" ")}</p>)}
+              <details>
+                <summary className="cursor-pointer">查看文件与执行命令</summary>
+                <div className="space-y-2 break-all py-2">
+                  {plan.steps.map((step,index)=><div key={index}><strong>{step.label}</strong><p>{step.cwd}</p>
+                    <code className="whitespace-pre-wrap">{[step.program,...step.args].map(value=>JSON.stringify(value)).join(" ")}</code></div>)}
+                  <p className="whitespace-pre-wrap font-mono">{bundle.files.join("\n")}</p>
+                </div>
+              </details>
+              {plan.notes.map(note=><p key={note}>{note}</p>)}
+            </div> : <p className="leading-5">只新建 SKILL.md，已有同名技能会保留。不会运行仓库脚本。</p>}
+            {typeof approval.arguments.sha256 === "string" && <p className="break-all font-mono text-[var(--text-secondary)]">SHA-256 {approval.arguments.sha256}</p>}
           </div>
         )}
         {approval.reason && (

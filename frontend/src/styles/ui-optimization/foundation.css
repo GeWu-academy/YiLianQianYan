@@ -38,6 +38,23 @@
 
 .shared-dialog > div:nth-child(3) { overscroll-behavior: contain; }
 .shared-dialog-footer > .ui-button { min-width: 0; overflow-wrap: anywhere; }
+.shared-dialog .ui-dialog-close {
+  width: max(36px, 2rem);
+  height: max(36px, 2rem);
+  border-radius: 10px;
+}
+.shared-dialog .ui-dialog-close:enabled:hover {
+  color: var(--text-primary);
+  background-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+.shared-dialog .ui-dialog-close:focus { box-shadow: none; }
+.shared-dialog .ui-dialog-close:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .shared-dialog .ui-dialog-close:focus-visible { outline-color: Highlight; }
+}
 
 :is(.ui-input, .ui-textarea, .ui-select, .settings-text-input, .settings-textarea, .settings-select):focus,
 .message-branch-toolbar select:focus {

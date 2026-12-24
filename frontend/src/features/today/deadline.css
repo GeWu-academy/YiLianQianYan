@@ -1,0 +1,95 @@
+.ui-opt-chat .conversation-message-stack-assistant:has(.deadline-sheet),
+.ui-opt-chat .conversation-message-stack-assistant > .conversation-message-assistant:has(.deadline-sheet) {width:100%;}
+.deadline-sheet,.chat-plan-editor{
+  --ds-ink:color-mix(in srgb,var(--desk-accent,#7054d5) 78%,var(--text-primary));
+  --ds-wash:color-mix(in srgb,var(--desk-accent,#7054d5) 7%,var(--surface-solid));
+  --ds-done:color-mix(in srgb,#0da479 72%,var(--text-primary));
+  font-variant-numeric:tabular-nums;
+}
+.deadline-sheet {
+  container:deadline / inline-size;
+  margin:15px 0; background:var(--surface-solid); color:var(--text-primary);
+  border:1px solid var(--border-soft);border-radius:16px; overflow:clip;
+  font-size:var(--font-size-control);line-height:1.5;
+}
+.deadline-sheet header, .deadline-sheet header strong, .deadline-sheet button,.ds-buttons,.ds-task,.ds-review section>div:first-child {
+  display:flex;align-items:center;gap:7px;
+}
+.deadline-sheet header {padding:10px 14px;flex-wrap:wrap; background:var(--ds-wash);}
+.deadline-sheet header strong {font-weight:630;color:var(--text-primary);font-size:var(--font-size-body);}
+.deadline-sheet header svg,.ds-icon {color:var(--ds-ink);}
+.deadline-sheet header > span {font-size:var(--font-size-meta);color:var(--text-secondary);}
+.deadline-sheet button {min-height:32px;min-width:32px;justify-content:center;white-space:nowrap;
+  cursor:pointer; padding:4px 8px; border-radius:8px; color:var(--ds-ink);font-size:var(--font-size-meta); user-select:none;}
+.deadline-sheet button:disabled {opacity:.55;cursor:default;}
+.deadline-sheet .ds-original {margin-left:auto;color:var(--text-secondary);}
+.deadline-sheet .ds-add {font-weight:600;background:var(--surface-solid);border:1px solid var(--border-soft);padding-inline:11px;}
+.deadline-sheet button:enabled:hover {background:color-mix(in srgb,var(--ds-ink) 12%,var(--surface-solid));}
+.ds-row {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(82px,auto) 148px;align-items:center;
+  gap:14px;padding:13px 14px;border-top:1px solid var(--border-soft);
+}
+.ds-task {min-width:0;gap:11px;}
+.ds-task b {font-weight:560;overflow-wrap:anywhere;font-size:var(--font-size-body);}
+.ds-task small {display:block;color:var(--text-secondary);font-size:var(--font-size-meta);margin-top:3px;overflow-wrap:anywhere;}
+.ds-task em {font-style:normal;color:var(--warning-fg);}
+.ds-icon {display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:var(--ds-wash);}
+.ds-icon[data-saved=true],.ds-row[data-done=true] .ds-icon,.ds-row[data-done=true] .ds-count {
+  color:var(--ds-done);background:color-mix(in srgb,var(--ds-done) 10%,transparent);
+}
+.ds-row[data-done=true] b {text-decoration:line-through;color:var(--text-secondary);}
+.ds-count {font-size:var(--font-size-meta);border-radius:7px;white-space:nowrap;justify-self:start;color:var(--ds-ink);background:var(--ds-wash);padding:3px 8px;}
+.ds-remaining {justify-self:start;}
+.ds-buttons {justify-content:flex-end;gap:3px;}
+.ds-buttons button:first-child:not(:only-child){color:var(--text-secondary);}
+.deadline-sheet .ds-buttons button:last-child {border:1px solid var(--border-soft); min-width:65px;gap:3px;}
+.deadline-sheet .table-scroll-container {margin:0;}
+.deadline-sheet .table-scroll-container table {border:0;}
+.deadline-sheet .table-scroll-container :is(td,th) {min-width:5em;}
+.shared-dialog.chat-plan-editor[data-layout=compact] {--dialog-panel-width:690px;}
+.chat-plan-editor .shared-dialog-footer {padding-block:12px;}
+.chat-plan-editor > :nth-child(3){padding-block:12px;}
+.ds-review {display:grid;gap:10px;}
+.ds-review p,.ds-review small {color:var(--text-secondary);line-height:1.55;font-size:var(--font-size-meta);}
+.ds-review section {display:grid;gap:6px;min-width:0;border-radius:13px;background:var(--ds-wash);padding:10px 12px;}
+.ds-review input:not([type=checkbox]) {min-width:0; width:100%; padding:5px 9px; min-height:34px;background:var(--surface-solid); color:var(--text-primary);border-radius:8px;border:1px solid var(--border-soft);font-size:var(--font-size-control);}
+.ds-review input[type=checkbox] {flex:none;width:18px;height:18px;accent-color:var(--ds-ink);cursor:pointer;}
+.ds-review input:disabled {opacity:.6;}
+.ds-review small {overflow-wrap:anywhere;}
+.ds-review fieldset {display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;}
+.ds-review .ds-schedule {justify-self:start;align-self:end;min-height:34px;color:var(--ds-ink);font-weight:550;font-size:var(--font-size-control);border-radius:9px;padding:4px 10px;}
+.ds-review .ds-schedule:hover {background:var(--surface-solid);}
+.ds-review .ds-schedule:disabled {opacity:.55;}
+.ds-review label {display:grid;gap:3px;min-width:0;color:var(--text-secondary);font-size:var(--font-size-meta);}
+.ds-error {display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:var(--danger-fg);font-size:var(--font-size-meta);margin-right:auto;overflow-wrap:anywhere;}
+.deadline-sheet>.ds-error {padding:10px 14px;}
+.ds-error button {color:var(--ds-ink);text-decoration:underline;}
+@container deadline (max-width:585px){
+  .ds-row {grid-template-columns:minmax(0,1fr) auto;row-gap:7px;padding:11px;}
+  .ds-task {grid-column:1/-1;}
+  .ds-task b {text-wrap:pretty;}
+  .ds-count,.ds-remaining {margin-left:41px;}
+  .deadline-sheet header {padding:8px 10px;}
+  .deadline-sheet .ds-buttons button:last-child {min-width:60px;}
+}
+@container deadline (max-width:395px){
+  .deadline-sheet header {gap:4px;}
+  .deadline-sheet header>span,.ds-original svg {display:none;}
+  .deadline-sheet header strong {font-size:14px;}
+  .deadline-sheet header button {font-size:13px;}
+  .deadline-sheet header strong svg {display:none;}
+  .deadline-sheet button {padding-inline:6px;}
+  .deadline-sheet .ds-add {padding-inline:7px;}
+  .ds-count,.ds-remaining {margin-left:0;}
+  .ds-row {gap:6px;}
+  .ds-icon {display:none;}
+}
+@media(max-width:610px) {
+  .ds-review fieldset {grid-template-columns:1fr; gap:7px;}
+  .ds-review label {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .ds-review fieldset input:not([type=checkbox]) {width: min(170px,65%);}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .deadline-sheet button,.ds-row {transition:background-color var(--motion-fast);}
+  .ds-row:hover {background:color-mix(in srgb,var(--ds-ink) 3%,transparent);}
+}

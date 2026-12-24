@@ -11,6 +11,7 @@ import RelationshipFields from "./RelationshipFields";
 import { canSaveMemoryRelationship, relationshipKinds, relationshipMemory, type RelationshipKind } from "./relationship";
 
 function sourceLabel(candidate: MemoryCandidate) {
+  if(candidate.recent)return `近期提炼 · ${candidate.recent.sources.length} 条依据`;
   if (candidate.source_kind === "memory_version") return "来自已保存记忆";
   if (candidate.source_kind === "related_memory_correction") return "关联记忆纠正";
   if (candidate.relationship) return "AI 提议 · 来自用户消息";
@@ -79,8 +80,8 @@ export default function MemoryCandidateReview({ onViewRelationship }: { onViewRe
   function select(candidate: MemoryCandidate) {
     setActionError("");
     setSelected(candidate);
-    const scope = candidate.source_kind === "user_message" && candidate.category === "preference" && candidate.source_conversation_id
-      ? "conversation" : candidate.workspace_id ? "workspace" : candidate.source_conversation_id ? "conversation" : "profile";
+    const scope = candidate.recent?.scope ?? (candidate.source_kind === "user_message" && candidate.category === "preference" && candidate.source_conversation_id
+      ? "conversation" : candidate.workspace_id ? "workspace" : candidate.source_conversation_id ? "conversation" : "profile");
     setDraft({ content: candidate.content, category: candidate.category, scope, ...(candidate.relationship ? { relationship: candidate.relationship } : {}) });
   }
 
@@ -161,7 +162,14 @@ export default function MemoryCandidateReview({ onViewRelationship }: { onViewRe
               {selected.source_title && selected.source_title !== selected.source_excerpt && <p>{selected.source_title}</p>}
               {selected.source_excerpt && <blockquote className="whitespace-pre-wrap break-words border-l-2 border-[var(--border-soft)] pl-3">{selected.source_excerpt}</blockquote>}
             </>}
-        {selected.source_conversation_id && <Link to={`/chat/${encodeURIComponent(selected.source_conversation_id)}`}>打开来源对话 <ArrowUpRight size={13} /></Link>}
+        {selected.recent && !selected.source_removed && <div className="memory-evidence">
+          <strong>提炼依据</strong>
+          {selected.recent.sources.map((source,i)=><Link key={source.message_id}
+            to={`/chat/${encodeURIComponent(source.conversation_id)}?message=${encodeURIComponent(source.message_id)}`}>
+            第 {i+1} 条 · {formatMemoryTime(source.recorded_at)} <ArrowUpRight size={13}/>
+          </Link>)}
+        </div>}
+        {!selected.recent&&selected.source_conversation_id && <Link to={`/chat/${encodeURIComponent(selected.source_conversation_id)}`}>打开来源对话 <ArrowUpRight size={13} /></Link>}
         {selected.source_kind === "memory_version" && selected.source_memory_id && !selected.source_removed &&
           <Link to={`/memory?record=${encodeURIComponent(selected.source_memory_id)}`}>查阅来源记忆 · 版本 {selected.source_memory_revision} <ArrowUpRight size={13} /></Link>}
         {selected.source_task_id && selected.workspace_id && <Link to={`/workspaces/${encodeURIComponent(selected.workspace_id)}?tab=tasks`}>查看来源空间任务 <ArrowUpRight size={13} /></Link>}
@@ -178,8 +186,8 @@ export default function MemoryCandidateReview({ onViewRelationship }: { onViewRe
         {selected.source_kind === "memory_version" && !selected.source_removed && <p className="text-xs text-[var(--text-secondary)]">关系绑定来源记忆的这一版，沿用原记忆的适用范围。</p>}
         {!linkedCorrection && selected.source_kind !== "memory_version" && <Select label="适用范围" value={draft.scope} disabled={busy || selected.source_removed} options={[
           ...(selected.source_conversation_id ? [{ value: "conversation", label: "来源对话" }] : []),
-          ...(selected.workspace_id ? [{ value: "workspace", label: "来源空间" }] : []),
-          { value: "profile", label: "当前档案" },
+          ...(selected.workspace_id && selected.recent?.scope!=="conversation" ? [{ value: "workspace", label: "来源空间" }] : []),
+          ...(!selected.recent||selected.recent.scope==="profile" ? [{ value: "profile", label: "当前档案" }] : []),
         ]} onChange={event => setDraft({ ...draft, scope: event.target.value as CandidateScope })} />}
         {actionError && <p role="alert" className="text-[var(--danger)]">{actionError}</p>}
       </div>}

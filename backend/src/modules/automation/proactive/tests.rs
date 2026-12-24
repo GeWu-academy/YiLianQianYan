@@ -109,6 +109,49 @@ async fn discovered_goal_is_checked_again_before_speaking_and_repeated_scans_mer
     assert_eq!(worker::pick(&candidate, at + 4_000_000), None);
 }
 #[tokio::test]
+async fn follow_up_links_only_the_selected_message_in_its_own_space() {
+    let (_root, server) = fixture();
+    let chat = server.db.create_conversation("草稿讨论").unwrap();
+    let other = server.db.create_conversation("其他会话").unwrap();
+    let message_id = id();
+    server
+        .db
+        .add_message(&crate::db::MessageRow {
+            id: message_id.clone(),
+            conversation_id: chat.id.clone(),
+            role: "assistant".into(),
+            content: "原始正文不会作为委托内容保存".into(),
+            created_at: now(),
+            tool_calls: None,
+            tool_call_id: None,
+            tool_name: None,
+            tool_result: None,
+        })
+        .unwrap();
+    let make = |c: &str| json!({"action":"create","title":"周五复核报告","source":{"conversation_id":c,"message_id":message_id}});
+    let wrong = change(&server, serde_json::from_value(make(&other.id)).unwrap()).await;
+    assert!(wrong.is_err());
+    let workspace = server.db.ensure_default_workspace(".").unwrap();
+    server
+        .db
+        .set_conversation_workspace(&chat.id, Some(&workspace))
+        .unwrap();
+    let mismatched = change(&server, serde_json::from_value(make(&chat.id)).unwrap()).await;
+    assert!(mismatched.is_err());
+    let mut command = make(&chat.id);
+    command["workspace_id"] = json!(workspace);
+    let saved = run(&server, command).await;
+    let goal = &saved.goals[0];
+    assert_eq!(
+        goal.finding.route,
+        Some(format!("/chat/{}?message={message_id}", chat.id))
+    );
+    assert!(!serde_json::to_string(&saved).unwrap().contains("原始正文"));
+    assert!(!saved.settings.enabled);
+    assert!(goal.automation_id.is_none());
+}
+
+#[tokio::test]
 async fn project_delegate_pauses_resumes_and_stops_with_goal() {
     let (root, s) = fixture();
     let ws = Workspace::new(

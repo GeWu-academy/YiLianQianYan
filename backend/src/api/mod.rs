@@ -21,6 +21,7 @@ pub(crate) mod browser_sites;
 pub(crate) mod capabilities;
 pub(crate) mod channels;
 pub(crate) mod chat;
+pub(crate) mod chat_annotations;
 pub(crate) mod chat_presets;
 mod chat_stop;
 pub(crate) mod cloud;

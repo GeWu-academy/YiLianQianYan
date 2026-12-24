@@ -224,6 +224,27 @@ fn private_desktop_icon_and_blank_have_distinct_hits() {
             wheel_enabled: Arc::new(AtomicBool::new(true)),
             icon_wheel_enabled: Arc::new(AtomicBool::new(true)),
         };
+        let exposed = screen(560, 400);
+        assert_ne!(
+            SetWindowRgn(board, Some(CreateRectRgn(0, 0, 0, 0)), true),
+            0
+        );
+        assert!(target(board, exposed).is_none());
+        super::set_empty_ready(board, true);
+        assert!(popup.press(exposed, false));
+        assert!(popup.release(exposed));
+        assert!(matches!(events.try_recv(), Ok(Work::Open(_))));
+        popup.middle_button(blank, true, true);
+        popup.middle_button(blank, false, true);
+        assert!(matches!(events.try_recv(), Ok(Work::MiddleClick { .. })));
+        assert!(inspector.blank_click(board, blank, blank));
+        assert!(!inspector.blank_click(board, icon, icon));
+        super::set_empty_ready(board, false);
+        assert!(target(board, blank).is_none());
+        assert_ne!(
+            SetWindowRgn(board, Some(CreateRectRgn(225, 210, 270, 245)), true),
+            0
+        );
         popup.drag_source.press(board, icon);
         popup.drag_source.moved(icon, &popup.work);
         assert!(

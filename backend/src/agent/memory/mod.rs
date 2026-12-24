@@ -12,7 +12,10 @@
 // raw embedding vectors are ever surfaced.
 // ============================================================
 
+pub(crate) mod annotation_pack;
+pub(crate) mod annotation_templates;
 pub mod candidate;
+pub(crate) mod consolidation;
 pub mod context;
 pub mod policy;
 pub mod reflection;

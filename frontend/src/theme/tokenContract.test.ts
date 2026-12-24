@@ -180,6 +180,11 @@ describe("Theme token contract and single source of truth", () => {
     const srcDir = resolve(currentFilePath, "../..");
     const sourceFiles = getAllSourceFiles(srcDir);
     const tsxUsages = new Set<string>();
+    // Dashboard charts use local data-series colors. Verify them against their
+    // own stylesheet without adding them to the global theme contract.
+    const monitorDir = join(srcDir,"features","monitor");
+    const monitorCss: string = readFileSync(join(monitorDir,"dashboard.css"),"utf8");
+    const chartTokens = new Set(Array.from(monitorCss.matchAll(/(--md-[a-z0-9-]+)\s*:/g), m => m[1]));
     const invalidGradientUsages: string[] = [];
 
     const declaredTokens = new Set([
@@ -271,6 +276,9 @@ describe("Theme token contract and single source of truth", () => {
         invalidGradientUsages.push(file);
       }
       for (const match of content.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
+        if (file.startsWith(monitorDir + "/") || file.startsWith(monitorDir + "\\")) {
+          if (chartTokens.has(match[1])) continue;
+        }
         tsxUsages.add(match[1]);
       }
     }

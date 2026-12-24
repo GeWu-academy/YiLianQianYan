@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { moveFavorite, readFavorites, recentConversations, recentWorkspaces } from "./desktopHomeModel";
+import { desktopHistory, moveFavorite, readFavorites, recentConversations, recentWorkspaces } from "./desktopHomeModel";
 
 describe("desktop favorites", () => {
-  const available = ["chat", "workspaces", "knowledge", "memory", "agents"];
+  const available = ["chat", "workspaces", "knowledge", "memory", "agents", "connectors", "capabilities","browser"];
   it("keeps an intentionally empty desktop and restores saved order against today's catalog", () => {
-    expect(readFavorites(null, available)).toEqual(["chat", "workspaces", "knowledge", "memory"]);
+    expect(readFavorites(null, available)).toEqual(["chat", "workspaces", "knowledge", "memory", "connectors", "agents", "capabilities"]);
     expect(readFavorites("[]", available)).toEqual([]);
     expect(readFavorites('["agents","retired","chat","agents"]', available)).toEqual(["agents", "chat"]);
+  });
+
+  it("moves across several shortcuts without swapping the intervening items", () => {
+    const items = ["chat","workspaces","memory","connectors","agents"];
+    expect(moveFavorite(items,"chat",3)).toEqual(["workspaces","memory","connectors","chat","agents"]);
+    expect(moveFavorite(items,"agents",-4)).toEqual(["agents","chat","workspaces","memory","connectors"]);
+    expect(moveFavorite(items,"agents",1)).toBe(items);
   });
 
   it("moves one pinned application without mutating the saved order", () => {
@@ -18,6 +25,12 @@ describe("desktop favorites", () => {
 });
 
 describe("resume from desktop", () => {
+  it("keeps pending conversations outside the four most recent entries and opens their review panel",()=>{
+    const items=desktopHistory([...Array.from({length:6},(_,i)=>({id:String(i),title:"最近",updated_at:10+i})),
+      {id:"review",title:"核对操作",updated_at:1,run_status:"waiting_approval"},
+      {id:"question",title:"待回答",updated_at:2,run_status:"waiting_input"}]);
+    expect(items.filter(row=>row.waiting).map(row=>row.to)).toEqual(["/chat/question","/chat/review?review=1"]);
+  });
   it("opens the latest four conversations by update time, including a branch", () => {
     const history = [1, 7, 3, 9, 5].map(n => ({id: "chat/" + n, title: "会话 " + n, updated_at: n}));
     expect(recentConversations(history).map(row => row.to)).toEqual([

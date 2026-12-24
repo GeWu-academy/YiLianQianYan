@@ -16,6 +16,8 @@ pub enum SideEffectKind {
     ExternalService,
     AgentDelegation,
     MemoryMutation,
+    SkillConfiguration,
+    PlanMutation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -179,6 +181,10 @@ fn builtin_descriptor_profile(
             RiskLevel::Low,
             vec![],
         ),
+        "install_skill" => {
+            let (permissions, effects) = skill_permissions(&descriptor.resources)?;
+            profile(permissions, RiskLevel::High, effects)
+        }
         "write_file" | "edit_file" if single_file => profile(
             vec![permission(
                 PermissionId::FilesystemWrite,
@@ -228,9 +234,27 @@ fn builtin_descriptor_profile(
             ),
             _ => return Err(invalid_resources()),
         },
-        "http_request" => match descriptor.resources.as_slice() {
+        "download_image" => {
+            let Some((ResourceDescriptor::File { path }, targets)) =
+                descriptor.resources.split_last()
+            else {
+                return Err(invalid_resources());
+            };
+            if path.trim().is_empty() || !(1..=2).contains(&targets.len()) || !targets.iter().all(|t|matches!(t,ResourceDescriptor::Network{url,method} if method=="GET" && !url.trim().is_empty())) {return Err(invalid_resources());}
+            profile(
+                vec![
+                    permission(PermissionId::NetworkRequest, ResourceScope::NetworkTarget),
+                    permission(PermissionId::FilesystemWrite, ResourceScope::Workspace),
+                ],
+                RiskLevel::Medium,
+                vec![SideEffectKind::NetworkEgress, SideEffectKind::FileMutation],
+            )
+        }
+        "http_request" | "web_fetch" => match descriptor.resources.as_slice() {
             [ResourceDescriptor::Network { url, method }]
-                if !url.trim().is_empty() && !method.trim().is_empty() =>
+                if !url.trim().is_empty()
+                    && !method.trim().is_empty()
+                    && (tool_name != "web_fetch" || method == "GET") =>
             {
                 let minimum_risk = match method.as_str() {
                     "GET" | "HEAD" | "OPTIONS" => RiskLevel::Medium,
@@ -248,16 +272,19 @@ fn builtin_descriptor_profile(
             _ => return Err(invalid_resources()),
         },
         "ai_search" => match descriptor.resources.as_slice() {
-            [ResourceDescriptor::Network { url, method }]
-                if matches!(
-                    (url.as_str(), method.as_str()),
-                    ("https://api.anysearch.com/v1/search", "POST")
-                        | ("https://api.deepseek.com/v1/tools/search", "POST")
-                        | ("https://api.tavily.com/search", "POST")
-                        | ("https://api.search.brave.com/res/v1/web/search", "GET")
-                        | ("https://api.bochaai.com/v1/web-search", "POST")
-                        | ("https://api.bocha.cn/v1/web-search", "POST")
-                ) =>
+            targets
+                if (1..=5).contains(&targets.len())
+                    && targets.iter().all(|target| {
+                        matches!(target,ResourceDescriptor::Network{url,method} if matches!(
+                            (url.as_str(), method.as_str()),
+                            ("https://api.anysearch.com/v1/search", "POST")
+                                | ("https://api.deepseek.com/v1/tools/search", "POST")
+                                | ("https://api.tavily.com/search", "POST")
+                                | ("https://api.search.brave.com/res/v1/web/search", "GET")
+                                | ("https://api.bochaai.com/v1/web-search", "POST")
+                                | ("https://api.bocha.cn/v1/web-search", "POST")
+                        ))
+                    }) =>
             {
                 profile(
                     vec![permission(
@@ -513,7 +540,18 @@ fn builtin_descriptor_profile(
             ),
             _ => return Err(invalid_resources()),
         },
-        "load_skill" => match descriptor.resources.as_slice() {
+        "set_skill_trigger" => match descriptor.resources.as_slice() {
+            [ResourceDescriptor::Skill { name }] if !name.trim().is_empty() => profile(
+                vec![permission(
+                    PermissionId::SkillConfigure,
+                    ResourceScope::DiscoveredSkill,
+                )],
+                RiskLevel::High,
+                vec![SideEffectKind::SkillConfiguration],
+            ),
+            _ => return Err(invalid_resources()),
+        },
+        "load_skill" | "list_skills" => match descriptor.resources.as_slice() {
             [ResourceDescriptor::Skill { name }] if !name.trim().is_empty() => profile(
                 vec![permission(
                     PermissionId::SkillLoad,
@@ -535,6 +573,28 @@ fn builtin_descriptor_profile(
                     vec![],
                 )
             }
+            _ => return Err(invalid_resources()),
+        },
+        "create_document" => match descriptor.resources.as_slice() {
+            [ResourceDescriptor::Agent { action }] if action == &descriptor.tool_name => profile(
+                vec![permission(
+                    PermissionId::AgentOutputWrite,
+                    ResourceScope::AgentInternal,
+                )],
+                RiskLevel::Medium,
+                vec![SideEffectKind::FileMutation],
+            ),
+            _ => return Err(invalid_resources()),
+        },
+        "schedule_todo" => match descriptor.resources.as_slice() {
+            [ResourceDescriptor::Agent { action }] if action == &descriptor.tool_name => profile(
+                vec![permission(
+                    PermissionId::AgentPlan,
+                    ResourceScope::AgentInternal,
+                )],
+                RiskLevel::Medium,
+                vec![SideEffectKind::PlanMutation],
+            ),
             _ => return Err(invalid_resources()),
         },
         "write_todos" | "ask_user" => match descriptor.resources.as_slice() {
@@ -730,6 +790,61 @@ fn permission(permission: PermissionId, scope: ResourceScope) -> RequestedPermis
     permission.in_scope(scope)
 }
 
+fn skill_permissions(
+    resources: &[ResourceDescriptor],
+) -> Result<(Vec<RequestedPermission>, Vec<SideEffectKind>), DescriptorError> {
+    let mut requested = vec![permission(
+        PermissionId::FilesystemWrite,
+        ResourceScope::Workspace,
+    )];
+    let mut effects = vec![SideEffectKind::FileMutation];
+    if !matches!(resources.first(), Some(ResourceDescriptor::File{path}) if !path.is_empty()) {
+        return Err(DescriptorError::InvalidDescriptor(
+            "技能缺少目标文件".into(),
+        ));
+    }
+    for resource in resources {
+        match resource {
+            ResourceDescriptor::File { path } if !path.is_empty() => {}
+            ResourceDescriptor::Shell {
+                command,
+                working_directory: Some(dir),
+            } if !command.is_empty() && !dir.is_empty() => {
+                if !effects.contains(&SideEffectKind::ProcessMutation) {
+                    requested.push(permission(
+                        PermissionId::ShellExecute,
+                        ResourceScope::ShellCommand,
+                    ));
+                    effects.push(SideEffectKind::ProcessMutation)
+                }
+            }
+            ResourceDescriptor::Network { url, method }
+                if method == "GET"
+                    && matches!(
+                        url.as_str(),
+                        "https://pypi.org/simple"
+                            | "https://files.pythonhosted.org/"
+                            | "https://registry.npmjs.org/"
+                    ) =>
+            {
+                if !effects.contains(&SideEffectKind::NetworkEgress) {
+                    requested.push(permission(
+                        PermissionId::NetworkRequest,
+                        ResourceScope::NetworkTarget,
+                    ));
+                    effects.push(SideEffectKind::NetworkEgress)
+                }
+            }
+            _ => {
+                return Err(DescriptorError::InvalidDescriptor(
+                    "技能安装资源无效".into(),
+                ))
+            }
+        }
+    }
+    Ok((requested, effects))
+}
+
 fn finish(descriptor: ToolSecurityDescriptor) -> Result<ToolSecurityDescriptor, DescriptorError> {
     descriptor.validate()?;
     Ok(descriptor)
@@ -752,6 +867,54 @@ pub fn describe_builtin_tool(
             default_risk: RiskLevel::Low,
             side_effects: vec![],
         },
+        "install_skill" => {
+            let path = required_string(tool_name, args, "path")?;
+            let root = std::path::Path::new(&path)
+                .parent()
+                .ok_or_else(|| DescriptorError::InvalidDescriptor("缺少技能目录".into()))?;
+            let mut resources = vec![ResourceDescriptor::File { path: path.clone() }];
+            if let Some(files) = args["package"]["files"].as_array() {
+                for name in files
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|n| *n != "SKILL.md")
+                {
+                    let file = crate::modules::capability::imports::normalize_skill_path(name)
+                        .map_err(DescriptorError::InvalidDescriptor)?;
+                    resources.push(ResourceDescriptor::File {
+                        path: root.join(file).to_string_lossy().into_owned(),
+                    });
+                }
+            }
+            if let Some(steps) = args["setup"]["steps"].as_array() {
+                for step in steps {
+                    resources.push(ResourceDescriptor::Shell {
+                        command: format!(
+                            "{} {}",
+                            required_string(tool_name, step, "program")?,
+                            step["args"]
+                        ),
+                        working_directory: Some(required_string(tool_name, step, "cwd")?),
+                    });
+                }
+            }
+            if let Some(hosts) = args["setup"]["networks"].as_array() {
+                for url in hosts.iter().filter_map(Value::as_str) {
+                    resources.push(ResourceDescriptor::Network {
+                        url: url.into(),
+                        method: "GET".into(),
+                    });
+                }
+            }
+            let (requested_permissions, side_effects) = skill_permissions(&resources)?;
+            ToolSecurityDescriptor {
+                tool_name: tool_name.into(),
+                requested_permissions,
+                resources,
+                default_risk: RiskLevel::High,
+                side_effects,
+            }
+        }
         "write_file" | "edit_file" => ToolSecurityDescriptor {
             tool_name: tool_name.to_string(),
             requested_permissions: vec![permission(
@@ -818,12 +981,42 @@ pub fn describe_builtin_tool(
                 side_effects: effects,
             }
         }
-        "http_request" => {
-            let method = args
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or("GET")
-                .to_ascii_uppercase();
+        "download_image" => {
+            let url = required_string(tool_name, args, "url")?;
+            let pixiv = url == "https://www.pixiv.net/";
+            let mut resources = vec![ResourceDescriptor::Network {
+                url,
+                method: "GET".into(),
+            }];
+            if pixiv {
+                resources.push(ResourceDescriptor::Network {
+                    url: "https://s.pximg.net/special/login-illusts/".into(),
+                    method: "GET".into(),
+                });
+            }
+            resources.push(ResourceDescriptor::File {
+                path: required_string(tool_name, args, "path")?,
+            });
+            ToolSecurityDescriptor {
+                tool_name: tool_name.to_string(),
+                requested_permissions: vec![
+                    permission(PermissionId::NetworkRequest, ResourceScope::NetworkTarget),
+                    permission(PermissionId::FilesystemWrite, ResourceScope::Workspace),
+                ],
+                resources,
+                default_risk: RiskLevel::Medium,
+                side_effects: vec![SideEffectKind::NetworkEgress, SideEffectKind::FileMutation],
+            }
+        }
+        "http_request" | "web_fetch" => {
+            let method = if tool_name == "web_fetch" {
+                "GET".to_owned()
+            } else {
+                args.get("method")
+                    .and_then(Value::as_str)
+                    .unwrap_or("GET")
+                    .to_ascii_uppercase()
+            };
             let risk = match method.as_str() {
                 "GET" | "HEAD" | "OPTIONS" => RiskLevel::Medium,
                 _ => RiskLevel::High,
@@ -993,17 +1186,57 @@ pub fn describe_builtin_tool(
                 side_effects: vec![SideEffectKind::DesktopMutation],
             }
         }
-        "load_skill" => ToolSecurityDescriptor {
+        "set_skill_trigger" => ToolSecurityDescriptor {
+            tool_name: tool_name.to_owned(),
+            requested_permissions: vec![permission(
+                PermissionId::SkillConfigure,
+                ResourceScope::DiscoveredSkill,
+            )],
+            resources: vec![ResourceDescriptor::Skill {
+                name: required_string(tool_name, args, "name")?,
+            }],
+            default_risk: RiskLevel::High,
+            side_effects: vec![SideEffectKind::SkillConfiguration],
+        },
+        "load_skill" | "list_skills" => ToolSecurityDescriptor {
             tool_name: tool_name.to_string(),
             requested_permissions: vec![permission(
                 PermissionId::SkillLoad,
                 ResourceScope::DiscoveredSkill,
             )],
             resources: vec![ResourceDescriptor::Skill {
-                name: required_string(tool_name, args, "name")?,
+                name: if tool_name == "list_skills" {
+                    "catalog".into()
+                } else {
+                    required_string(tool_name, args, "name")?
+                },
             }],
             default_risk: RiskLevel::Low,
             side_effects: vec![],
+        },
+        "create_document" => ToolSecurityDescriptor {
+            tool_name: tool_name.into(),
+            requested_permissions: vec![permission(
+                PermissionId::AgentOutputWrite,
+                ResourceScope::AgentInternal,
+            )],
+            resources: vec![ResourceDescriptor::Agent {
+                action: tool_name.into(),
+            }],
+            default_risk: RiskLevel::Medium,
+            side_effects: vec![SideEffectKind::FileMutation],
+        },
+        "schedule_todo" => ToolSecurityDescriptor {
+            tool_name: tool_name.to_owned(),
+            requested_permissions: vec![permission(
+                PermissionId::AgentPlan,
+                ResourceScope::AgentInternal,
+            )],
+            resources: vec![ResourceDescriptor::Agent {
+                action: tool_name.to_owned(),
+            }],
+            default_risk: RiskLevel::Medium,
+            side_effects: vec![SideEffectKind::PlanMutation],
         },
         "write_todos" | "ask_user" => ToolSecurityDescriptor {
             tool_name: tool_name.to_string(),

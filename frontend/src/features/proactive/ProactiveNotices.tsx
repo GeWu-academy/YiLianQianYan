@@ -1,4 +1,4 @@
-import {addIncoming} from "../notifications/inbox";
+import {addIncoming,openInboxEvent} from "../notifications/inbox";
 import {deliver,eventNotice} from "../notifications/local";
 import {useEffect, useRef} from "react";
 import {relayProactiveNotice} from "../../surfaces/desktop/desktopPetChat";
@@ -23,7 +23,7 @@ export function acceptProactiveNotice(event: ProductEvent, seen: Set<string>): N
   const heading = Array.from(title.trim().replace(/\s+/g," "));
   return {
     conversation,
-    message: "小涟有新进展 · " + heading.slice(0, 44).join("") + (heading.length > 44 ? "…" : ""),
+    message: "小涟跟进 · " + heading.slice(0, 28).join("") + (heading.length > 28 ? "…" : ""),
     path: "/chat/" + encodeURIComponent(conversation),
   };
 }
@@ -56,16 +56,18 @@ export default function ProactiveNotices() {
         });
         return;
       }
-      if (document.fullscreenElement || (!document.hidden && path === "/proactive")) return;
+      if (document.fullscreenElement || document.querySelector(".notice-editor") || (!document.hidden && path === "/proactive")) return;
       if (relayProactiveNotice(notice.conversation) || document.hidden) return;
       toast = showToast(notice.message, "info", 6500, {
         label: "继续聊", onClick: () => go.current(notice.path),
       });
     });
     document.addEventListener("visibilitychange", dismiss);
+    window.addEventListener(openInboxEvent, dismiss);
     return () => {
       subscription.abort();
       document.removeEventListener("visibilitychange", dismiss);
+      window.removeEventListener(openInboxEvent, dismiss);
       dismiss();
     };
   }, []);

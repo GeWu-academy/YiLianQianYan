@@ -12,7 +12,7 @@ mod dock;
 #[cfg(windows)]
 mod geometry;
 #[cfg(windows)]
-mod identity;
+pub(crate) mod identity;
 #[cfg(windows)]
 mod isolation;
 #[cfg(windows)]
@@ -21,20 +21,12 @@ mod monitor;
 mod mount;
 #[cfg(windows)]
 mod notifications;
-pub(crate) mod programs;
 #[cfg(windows)]
 mod recovery;
 #[cfg(windows)]
 mod unread;
 #[cfg(windows)]
 pub use mount::NativeSoftwareHost;
-
-#[cfg(all(windows, debug_assertions, feature = "native-browser-fixture"))]
-pub fn fixture_candidate(
-    hwnd: usize,
-) -> Result<yilian_backend::software::WindowCandidate, yilian_backend::software::SoftwareError> {
-    identity::candidate(windows::Win32::Foundation::HWND(hwnd as *mut _))
-}
 
 #[cfg(not(windows))]
 pub struct NativeSoftwareHost;

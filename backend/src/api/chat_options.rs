@@ -20,6 +20,9 @@ pub struct ChatRequestOptions {
     pub model_profile_id: Option<String>,
     #[serde(default)]
     pub thinking_mode: ThinkingMode,
+    /// The client selected a suggested depth, not a manual override.
+    #[serde(default)]
+    pub automatic_thinking: bool,
 }
 impl ChatRequestOptions {
     pub fn apply(
@@ -65,6 +68,33 @@ impl ChatRequestOptions {
     }
 }
 impl Database {
+    /// Resolve successive short retries to the original user instruction.
+    /// Stop at the first different message so an unrelated turn is never skipped.
+    pub(crate) fn previous_chat_request(
+        &self,
+        conversation: &str,
+        message: &str,
+    ) -> Result<Option<(String, String)>, String> {
+        use crate::interaction::chat_understanding::retry_only;
+        if !retry_only(message) {
+            return self.last_user_message(conversation);
+        }
+        let conn = self.conn();
+        let mut statement=conn.prepare("SELECT id,substr(content,1,600) FROM messages WHERE conversation_id=?1 AND role='user' ORDER BY created_at DESC,rowid DESC LIMIT 8").map_err(|e|e.to_string())?;
+        let rows = statement
+            .query_map([conversation], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let item = row.map_err(|e| e.to_string())?;
+            if !retry_only(&item.1) {
+                return Ok(Some(item));
+            }
+        }
+        Ok(None)
+    }
+
     pub(crate) fn last_user_message(
         &self,
         conversation: &str,
@@ -183,6 +213,7 @@ mod tests {
             workspace_mode: None,
             agent_id: None,
             user_selected_agent: false,
+            automatic_thinking: false,
             model_profile_id: Some("chosen-profile".into()),
             thinking_mode: ThinkingMode::Thinking,
         };

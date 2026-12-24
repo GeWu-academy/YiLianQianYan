@@ -4,3 +4,23 @@
 .interactive-preview-video {background:#161616}
 .interactive-preview-note {margin-bottom:.5rem;color:var(--text-muted);font-size:.85rem}
 .reply-code-heading {display:flex;align-items:center;justify-content:space-between;gap:.5rem;color:var(--text-muted);font-size:.75rem}
+.reply-code-heading>div{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.3rem}
+.reply-code-heading>div .reply-preview-action{margin:0;white-space:nowrap}
+.reply-code-heading>div .reply-preview-action[aria-pressed=true]{background:var(--accent-soft)}
+.reply-code-heading+.interactive-preview-frame{margin-top:.55rem;height:clamp(12rem,43dvh,32rem)}
+.interactive-preview-audio{display:block;width:100%;margin-block:1rem}
+.interactive-preview-note:empty{display:none}
+.online-preview-source{font-size:.88rem;margin-bottom:.6rem;overflow-wrap:anywhere}
+.online-preview-source details{margin-block:.3rem;color:var(--text-secondary)}
+.online-preview-source p{max-height:12dvh;overflow:auto;padding-right:.4rem}
+.online-preview-source summary,.reply-sources-list summary{cursor:pointer}
+.reply-sources-list{margin-block:.7rem .2rem;font-size:.84rem;max-width:100%;min-width:0;color:var(--text-secondary)}
+.reply-sources-list summary{display:flex;align-items:center;gap:.4rem;list-style:none;width:fit-content;padding:.22rem .45rem;border-radius:8px}
+.reply-sources-list summary:hover,.reply-sources-list button:hover{background:var(--accent-soft);color:var(--accent-soft-fg)}
+.reply-sources-list[open] summary svg:last-child{rotate:180deg}
+.reply-sources-list>div{display:grid;gap:.2rem;margin-top:.3rem;max-height:min(20rem,38dvh);overflow:auto;border-block:1px solid var(--border-soft);padding-block:.38rem}
+.reply-sources-list button{display:grid;grid-template-columns:1.8rem minmax(0,1fr);text-align:left;gap:.08rem .45rem;align-items:center;padding:.45rem;border-radius:.6rem;min-width:0}
+.reply-sources-list button span{grid-row:1 / 3;text-align:center;color:var(--accent-soft-fg);font-variant-numeric:tabular-nums}
+.reply-sources-list button b,.reply-sources-list button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.reply-sources-list button b{color:var(--text-primary)}
+.reply-sources-list :is(summary,button):focus-visible{outline:2px solid var(--accent-primary);outline-offset:-2px}

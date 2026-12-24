@@ -127,11 +127,30 @@ fn system_matches(group: &str, name: &str) -> bool {
                 || name.starts_with("software_")
         }
         "system-browser" => {
-            name == "open_url" || name.starts_with("visible_browser_") || name == "http_request"
+            name == "open_url"
+                || name.starts_with("visible_browser_")
+                || matches!(name, "http_request" | "web_fetch" | "download_image")
         }
-        "system-files" => ["read_file", "write_file", "edit_file", "glob", "grep"].contains(&name),
+        "system-files" => [
+            "read_file",
+            "write_file",
+            "create_document",
+            "edit_file",
+            "glob",
+            "grep",
+            "install_skill",
+        ]
+        .contains(&name),
         "system-memory" => name.ends_with("_memory") || name.ends_with("_memories"),
-        "system-planning" => ["ask_user", "write_todos", "load_skill"].contains(&name),
+        "system-planning" => [
+            "ask_user",
+            "write_todos",
+            "schedule_todo",
+            "load_skill",
+            "list_skills",
+            "set_skill_trigger",
+        ]
+        .contains(&name),
         _ => false,
     }
 }
@@ -380,6 +399,15 @@ pub(crate) fn available_skills(server: &AppServer) -> Result<Vec<AvailableSkill>
     let mut skills = discovered_skills(server, true)?;
     skills.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     Ok(skills)
+}
+
+/// The built-in General preset uses the chosen tool groups without a second
+/// allowlist. An empty list on any other agent grants no tools.
+pub(crate) fn chat_agent_tools(agent: &crate::modules::task::AgentDefinition) -> Option<&[String]> {
+    let inherit = agent.source == crate::modules::task::AgentSource::Builtin
+        && agent.id.as_str() == crate::interaction::chat_understanding::Role::General.agent_id()
+        && agent.allowed_tools.is_empty();
+    (!inherit).then_some(agent.allowed_tools.as_slice())
 }
 
 pub struct ToolScope {

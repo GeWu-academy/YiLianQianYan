@@ -5,8 +5,13 @@
 .workspace-tab-count { display: inline-block; min-width: 3ch; text-align: end; }
 .workspace-overview-content { display: flex; flex-direction: column; gap: 16px; width: min(100%, 1260px); margin: 0 auto; }
 .workspace-overview-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 18px; }
-.workspace-overview-tools { display: flex; align-items: center; gap: 12px; flex: 0 1 430px; min-width: 0; }
-.workspace-overview-tools > :first-child { flex: 1; min-width: 0; }
+.workspace-overview-tools { display: flex; align-items: center; gap: 10px; flex: 0 1 490px; min-width: 0; flex-wrap: wrap; }
+.workspace-overview-tools > :first-child { flex: 0 0 8.5em; min-width: 0; }
+.workspace-overview-tools > :nth-child(2) { flex: 1 1 9em; min-width: 0; }
+@media (max-width: 540px) {
+  .workspace-overview-tools > :first-child { flex-basis: 7.5em; }
+  .workspace-overview-tools > :nth-child(2) { flex-basis: 7em; }
+}
 .workspace-search { min-height: 44px; background: var(--surface-solid); }
 .workspace-global-outputs { flex-shrink: 0; color: var(--accent-primary); font-size: 13px; }
 .workspace-global-outputs:hover { text-decoration: underline; }

@@ -1,5 +1,6 @@
 import { API_BASE } from "./transport";
 import { controlSessionHeaders } from "./controlSession";
+import type { ResourcePreview } from "./resources";
 
 export interface OutputOrigin {
   kind: string; id: string; source_workspace_id: string | null; destination_workspace_id: string | null;
@@ -15,7 +16,7 @@ export interface OutputRef {
 export interface OutputCatalogue { outputs: OutputRef[]; issues?: Array<{ kind: string; id: string; error: string }>; limit: number; truncated: boolean }
 export interface OutputPreview {
   output: OutputRef; text: string | null; truncated: boolean;
-  resource_preview?: { status: string; kind: string; mime_type: string; text: string | null; truncated: boolean; error?: string | null };
+  resource_preview?: ResourcePreview;
 }
 async function read<T>(path: string): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, { headers: controlSessionHeaders() });
@@ -35,11 +36,11 @@ export function previewOutput(output: OutputRef, workspaceId?: string): Promise<
   if (workspaceId) query.set("workspace_id", workspaceId);
   return read(`/api/outputs/${output.kind}/${encodeURIComponent(output.id)}/preview?${query}`);
 }
-export async function downloadOutput(output: OutputRef, workspaceId?: string): Promise<Blob> {
+export async function downloadOutput(output: OutputRef, workspaceId?: string, signal?: AbortSignal): Promise<Blob> {
   const query = new URLSearchParams();
   if (output.kind === "conversation") query.set("source_id", output.source.conversation_id || "");
   if (workspaceId) query.set("workspace_id", workspaceId);
-  const response = await fetch(`${API_BASE}/api/outputs/${output.kind}/${encodeURIComponent(output.id)}/download?${query}`, { headers: controlSessionHeaders() });
+  const response = await fetch(`${API_BASE}/api/outputs/${output.kind}/${encodeURIComponent(output.id)}/download?${query}`, { headers: controlSessionHeaders(), signal });
   if (!response.ok) { const body = await response.json().catch(() => null) as { message?: string } | null; throw new Error(body?.message || "成果下载失败"); }
   return response.blob();
 }

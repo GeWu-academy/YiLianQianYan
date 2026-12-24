@@ -1,12 +1,24 @@
-import {groupActivity,references} from "./feedGroups";
+import {groupActivity,references,type FeedGroup} from "./feedGroups";
 import {useRef,useState} from "react";
-import {Heart,MessageCircle,Plus,Trash2,ChevronRight} from "lucide-react";
+import {Heart,MessageCircle,Plus,Trash2,ChevronRight,Sun,CloudRain,CloudMoon,Wind,Rainbow} from "lucide-react";
 import {Button} from "../../components/ui";
 import type {Activity,Goal} from "../../api/proactive";
 import {when} from "./presentation";
 import "./feed.css";
 
-type Note={id:string;text:string;at:number};
+const moods = {
+  开心: {icon: Sun, hint:"今天是哪件小事让你开心了？"},
+  平静: {icon: Wind, hint:"写下一个想记住的安静瞬间…"},
+  期待: {icon: Rainbow, hint:"最近有什么让你期待的事？"},
+  疲惫: {icon: CloudMoon, hint:"今天辛苦了。想从哪件事说起？"},
+  低落: {icon: CloudRain, hint:"把不开心的事留在这里也可以。"},
+};
+type Mood=keyof typeof moods;
+type Note={id:string;text:string;at:number;mood?:Mood};
+function MoodMark({mood}:{mood:Mood}){
+  const Icon=moods[mood].icon;
+  return <span className="life-mood" data-mood={mood}><Icon size={17} aria-hidden="true"/>{mood}</span>;
+}
 type FeedData={posts:Note[];likes:string[];comments:Record<string,Note[]>};
 const storage="yilian.activity.private.v1";
 function initial():FeedData{
@@ -15,21 +27,28 @@ function initial():FeedData{
 }
 export default function ActivityFeed({events,goals,search,open}:{events:Activity[];goals:Goal[];search:string;open:(id:string)=>void}){
  const [data,set]=useState(initial),[text,change]=useState(""),[reply,select]=useState(""),[comment,write]=useState(""),[error,fail]=useState("");
+ const [mood,chooseMood] = useState<Mood>();
  const editor=useRef<HTMLTextAreaElement>(null);
  const note=(value:string)=>({id:crypto.randomUUID(),text:value.trim(),at:Date.now()});
  function save(next:FeedData){
    try{localStorage.setItem(storage,JSON.stringify(next));set(next);fail("");return true}
    catch{fail("本机存储空间不足，请保留草稿并清理旧记录。");return false}
  }
- const rows=[...groupActivity(events,new Set(goals.filter(g=>g.kind==="software").map(g=>g.id))),...data.posts.map(n=>({id:n.id,ids:[n.id],times:[n.at],kind:"post",summary:n.text,title:"",at:n.at,goal_id:"",own:true}))]
-   .filter(e=>[e.summary,e.title].join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).sort((a,b)=>b.at-a.at);
+ const records: (FeedGroup & {mood?:Mood})[]=[...groupActivity(events,new Set(goals.filter(g=>g.kind==="software").map(g=>g.id))),...data.posts.map(n=>({id:n.id,ids:[n.id],times:[n.at],kind:"post",summary:n.text,title:"",mood:n.mood,at:n.at,goal_id:"",own:true}))]
+ const rows=records.filter(e=>[e.summary,e.title,e.mood].join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).sort((a,b)=>b.at-a.at);
  function remove(id:string){
   const comments={...data.comments};delete comments[id];
   save({posts:data.posts.filter(n=>n.id!==id),likes:data.likes.filter(v=>v!==id),comments});
  }
  return <div className="life-feed">
-  <form className="life-post" onSubmit={e=>{e.preventDefault();if(!text.trim())return;if(save({...data,posts:[note(text),...data.posts]})){change("");editor.current?.focus()}}}>
-   <span className="life-avatar">我</span><textarea ref={editor} rows={2} aria-label="写点动态" value={text} maxLength={1000} placeholder="分享今天的心情…" onChange={e=>change(e.target.value)}/>
+  <form className="life-post" onSubmit={e=>{e.preventDefault();if(!text.trim())return;if(save({...data,posts:[{...note(text),mood},...data.posts]})){change("");chooseMood(undefined);editor.current?.focus()}}}>
+   <span className="life-avatar">我</span><textarea ref={editor} rows={2} aria-label="写点动态" value={text} maxLength={1000} placeholder={mood?moods[mood].hint:"分享今天的心情…"} onChange={e=>change(e.target.value)}/>
+   <div className="life-moods" role="group" aria-label="给动态添加心情">
+     {(Object.keys(moods) as Mood[]).map(key=><button key={key} type="button" aria-pressed={mood===key}
+       onClick={()=>{chooseMood(mood===key?undefined:key);editor.current?.focus();}}>
+       <MoodMark mood={key}/>
+     </button>)}
+   </div>
    <div><small>仅自己可见 · 保存在本机</small><Button type="submit" size="sm" disabled={!text.trim()}><Plus size={14}/>发布动态</Button></div>
   </form>
   {error&&<p role="alert">{error}</p>}
@@ -42,7 +61,7 @@ export default function ActivityFeed({events,goals,search,open}:{events:Activity
    return <article className="life-card" key={r.id}>
     {r.own?<span className="life-avatar">我</span>:<img src="/favicon.png" className="life-avatar" alt=""/>}
     <div className="life-copy">
-     <div className="life-head"><b>{r.own?"我":"小涟"}</b><time title={new Date(r.at).toLocaleString()}>{when(r.at)}</time></div>
+     <div className="life-head"><b>{r.own?"我":"小涟"}</b>{r.mood && <MoodMark mood={r.mood}/>}<time title={new Date(r.at).toLocaleString()}>{when(r.at)}</time></div>
      {r.title&&<strong>{r.title.replace(/^(.{1,30}) · \1(?=当前会话|窗口|收到)/,"$1 · ")}</strong>}
      <p>{r.times.length>1&&r.kind==="updated"?"已合并到同一项跟进，以下为更新记录。":r.summary}</p>
      {r.times.length>1&&<details className="life-changes"><summary>共 {r.times.length} 次更新 · 查看记录</summary>

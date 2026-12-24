@@ -173,6 +173,39 @@ async fn shared_runtime_loader_loads_discovered_external_skill_and_references() 
         .await;
     assert!(reference.ok);
     assert!(reference.content.contains("actual reference steps"));
+    for part in [
+        "references/steps.md",
+        "./references/steps.md",
+        "steps.md",
+        "references\\steps.md",
+    ] {
+        let loaded = tool
+            .execute(serde_json::json!({"name":"external-only","part":part}))
+            .await;
+        assert!(
+            loaded.ok && loaded.content.contains("actual reference steps"),
+            "{part}"
+        );
+    }
+    std::fs::create_dir(root.join("references/style")).unwrap();
+    std::fs::write(root.join("references/style/中文.md"), "nested").unwrap();
+    let loaded = tool
+        .execute(serde_json::json!({"name":"external-only","part":"references/style/中文.md"}))
+        .await;
+    assert!(loaded.ok && loaded.content.contains("nested"));
+    for part in [
+        "../SKILL.md",
+        "references/../SKILL.md",
+        "/other.md",
+        "C:/other.md",
+    ] {
+        assert!(
+            !tool
+                .execute(serde_json::json!({"name":"external-only","part":part}))
+                .await
+                .ok
+        );
+    }
     let reference_root = PathBuf::from(
         reference
             .content

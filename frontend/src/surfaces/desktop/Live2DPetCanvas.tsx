@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Application } from "pixi.js";
 import type { Cubism4InternalModel, Live2DModel } from "pixi-live2d-display/cubism4";
 import { loadCubismCore, type PetModelPackage } from "./petModel";
-import type { DesktopPetPreferences } from "./petPreferences";
+import {poseRatio,type DesktopPetPreferences} from "./petPreferences";
 import { SPEECH_MOUTH_ACTIVE, SPEECH_MOUTH_CHANNEL } from "../../features/voice/speechMouth";
 
 type Model = Live2DModel<Cubism4InternalModel>;
@@ -69,7 +69,7 @@ export default function Live2DPetCanvas(props: Props) {
       model = new Live2DModel<Cubism4InternalModel>(options);
       await Live2DFactory.setupLive2DModel(model, settings, options);
       if (released) return;
-      app = new Application({ view: canvas, backgroundAlpha: 0, autoStart: false, antialias: true });
+      app = new Application({ view: canvas, backgroundAlpha: 0, autoStart: false, antialias: true, preserveDrawingBuffer:true });
       app.stage.addChild(model);
       model.anchor.set(0.5);
       runtime.current = { app, model };
@@ -79,8 +79,10 @@ export default function Live2DPetCanvas(props: Props) {
         const height = canvas.parentElement.clientHeight;
         app.renderer.resize(width, height);
         const bounds = model.getLocalBounds();
-        model.scale.set(Math.min(width / Math.max(1, bounds.width), height / Math.max(1, bounds.height)));
-        model.position.set(width / 2, height / 2);
+        const fraction=poseRatio[latest.current.preferences.pose ?? "full"];
+        const scale=Math.min(width / Math.max(1, bounds.width), height / Math.max(1, bounds.height*fraction));
+        model.scale.set(scale);
+        model.position.set(width / 2, height / 2 + bounds.height*scale*(1-fraction)/2);
       };
       const reduced = matchMedia("(prefers-reduced-motion: reduce)");
       const activity = () => {

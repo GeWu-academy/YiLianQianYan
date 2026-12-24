@@ -1,0 +1,23 @@
+.yl-workflows{container-type:inline-size;display:grid;gap:14px;padding:clamp(14px,2.2vw,24px);background:var(--surface-solid);border:1px solid var(--border-soft);border-radius:var(--radius-lg);min-width:0}
+.yl-workflows header>div,.yl-workflow-choices,.yl-workflow-choices button,.yl-workflow-owner,.yl-workflows li,.yl-workflows ol{display:flex;align-items:center;gap:8px}
+.yl-workflows header>div,.yl-workflow-choices,.yl-workflows ol{flex-wrap:wrap}
+.yl-workflows h2{font-size:19px;font-weight:650;line-height:1.5;margin:0}
+.yl-workflows header span,.yl-workflow-choices button[aria-pressed=true]{color:var(--accent-soft-fg);background:var(--accent-soft)}
+.yl-workflows header span{font-size:12px;border-radius:7px;padding:2px 7px}
+.yl-workflows p{font-size:13px;color:var(--text-secondary);line-height:1.65;margin:4px 0 0}
+.yl-workflow-choices button{font-size:14px;justify-content:center;padding:8px 12px;min-width:116px;border-radius:10px;border:1px solid var(--border-soft);color:var(--text-secondary)}
+.yl-workflow-choices button[aria-pressed=true]{border-color:var(--accent-border)}
+.yl-workflows button:focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+.yl-workflow-body{background:linear-gradient(115deg,var(--accent-soft),var(--surface-muted));border-radius:14px;padding:15px 17px}
+.yl-workflow-owner{gap:13px}.yl-workflow-owner .yl-portrait{width:60px}.yl-workflow-owner .yl-start{margin-left:auto;flex:none;font-size:14px;padding:9px 14px}
+.yl-workflows ol{padding:12px 0 0;margin:12px 0 0;border-top:1px solid var(--border-soft);list-style:none}
+.yl-workflows li{font-size:13px;gap:6px;flex:1;white-space:nowrap}
+.yl-workflows li span{display:grid;place-items:center;width:21px;height:21px;background:var(--surface-solid);color:var(--accent-soft-fg);border-radius:50%;font-variant-numeric:tabular-nums}
+.yl-workflows li svg{margin-left:auto;color:var(--text-secondary)}
+@media(hover:hover){.yl-workflow-choices button:hover{background:var(--surface-hover)}}
+@container(max-width:570px){
+ .yl-workflow-owner{display:grid;grid-template-columns:auto 1fr}.yl-workflow-owner .yl-start{grid-column:1/-1;width:100%}
+ .yl-workflow-choices button{min-width:auto;padding:7px 9px;flex:1 0 auto}
+ .yl-workflows li{flex-basis:43%}.yl-workflows li svg{display:none}
+}
+@container(max-width:310px){.yl-workflows li{flex-basis:100%}.yl-workflow-owner .yl-portrait{width:40px}}

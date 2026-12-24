@@ -201,14 +201,14 @@ impl StreamAccumulator {
                 let acc = &mut self.tool_calls[tc.index as usize];
                 acc.index = tc.index;
 
-                if let Some(id) = &tc.id {
+                if let Some(id) = tc.id.as_ref().filter(|id| !id.is_empty()) {
                     acc.id = id.clone();
                 }
                 if let Some(ct) = &tc.call_type {
                     acc.call_type = ct.clone();
                 }
                 if let Some(func) = &tc.function {
-                    if let Some(name) = &func.name {
+                    if let Some(name) = func.name.as_ref().filter(|name| !name.is_empty()) {
                         acc.function_name = name.clone();
                     }
                     if let Some(args) = &func.arguments {
@@ -227,7 +227,6 @@ impl StreamAccumulator {
         Some(
             self.tool_calls
                 .iter()
-                .filter(|tc| !tc.id.is_empty())
                 .map(|tc| ToolCall {
                     id: tc.id.clone(),
                     call_type: if tc.call_type.is_empty() {
@@ -245,6 +244,30 @@ impl StreamAccumulator {
     }
 
     pub fn has_tool_calls(&self) -> bool {
-        self.tool_calls.iter().any(|tc| !tc.id.is_empty())
+        !self.tool_calls.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tool_delta_tests {
+    use super::*;
+    #[test]
+    fn empty_continuation_fields_preserve_the_original_call_and_incomplete_batches_reach_validation(
+    ) {
+        let mut stream = StreamAccumulator::new();
+        for fragment in [
+            serde_json::json!({"index":0,"id":"a","function":{"name":"read_file","arguments":"{"}}),
+            serde_json::json!({"index":0,"id":"","function":{"name":"","arguments":"}"}}),
+            serde_json::json!({"index":1,"function":{"name":"write_file","arguments":"{}"}}),
+        ] {
+            let delta =
+                serde_json::from_value(serde_json::json!({"tool_calls":[fragment]})).unwrap();
+            stream.apply_delta(&delta);
+        }
+        let calls = stream.to_tool_calls().unwrap();
+        assert_eq!(calls[0].id, "a");
+        assert_eq!(calls[0].function.name, "read_file");
+        assert_eq!(calls[0].function.arguments, "{}");
+        assert!(calls[1].id.is_empty());
     }
 }

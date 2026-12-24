@@ -6,6 +6,19 @@ async function invoke<T>(command: string, args?: Record<string,unknown>): Promis
  catch (cause) { if (cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string") throw new Error(cause.message); throw cause; }
 }
 export function nativeBrowserAvailable(): boolean { return "__TAURI_INTERNALS__" in window; }
+export type InlineAction="probe"|"place"|"hide"|"play"|"pause"|"back"|"forward"|"reload"|"status"|"expand"|"close";
+export interface PageFrame {x:number;y:number;width:number;height:number}
+export type PlayState="ready"|"hidden"|"unavailable"|"active"|"playing"|"paused"|"waiting"|"ended";
+export interface InlineStatus {
+  expandedTab?:string;
+  pendingRequests?:("popup"|"download"|"permission")[];
+  playback?:PlayState; position?:number;duration?:number|null;muted?:boolean;
+  back?:boolean;forward?:boolean;origin?:string;title?:string;loading?:boolean;
+}
+export function inlinePage(conversation:string,call:string,lease:string,action:InlineAction,frame?:PageFrame){
+  return invoke<InlineStatus|null>("chat_web_page",{conversation,call,lease,action,frame});
+}
+
 export async function browserTabs(): Promise<BrowserTab[]> { return invoke("native_browser_tabs"); }
 export function targetOf(tab: BrowserTab) { return { session_id: tab.session_id, tab_id: tab.tab_id, navigation_id: tab.navigation_id }; }
 export async function browserExecute(action: string, payload: Record<string, unknown> = {}, tab?: BrowserTab): Promise<BrowserReply> {

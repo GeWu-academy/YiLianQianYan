@@ -2,9 +2,17 @@
 use std::net::IpAddr;
 
 pub fn normalize_package_path(path: &str) -> Result<String, String> {
+    if !path.is_ascii() {
+        return Err("unsafe_package_path".into());
+    }
+    normalize_skill_path(path)
+}
+
+/// Skill resources may contain localized file names. Preserve the Windows
+/// path checks, while the legacy plugin archive contract remains ASCII-only.
+pub(crate) fn normalize_skill_path(path: &str) -> Result<String, String> {
     if path.is_empty()
         || path.len() > 240
-        || !path.is_ascii()
         || path.chars().any(|c| {
             c.is_control()
                 || matches!(

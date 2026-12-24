@@ -18,6 +18,7 @@ export function applyThemeToDom(
   root.classList.toggle("theme-mono", theme.monoTitles);
   root.dataset.theme = "cyrene-ripple";
   root.dataset.colorScheme = scheme;
+  root.dataset.layoutDensity = theme.layoutDensity;
   root.classList.toggle("dark", scheme === "dark");
   root.classList.toggle("light", scheme === "light");
 }

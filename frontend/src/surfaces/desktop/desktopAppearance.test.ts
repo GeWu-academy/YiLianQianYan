@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { appearanceStyle, parseAppearance } from "./desktopAppearance";
 
 describe("desktop icon detail defaults", () => {
+  it("enables liquid glass for existing palettes without replacing an explicit frosted choice",()=>{
+    const previous={mode:"mint",strength:71,motion:false,radius:20,backgrounds:{work:"night"}};
+    const legacy=parseAppearance(JSON.stringify(previous));
+    expect(legacy.material??"liquid").toBe("liquid");
+    expect(parseAppearance(JSON.stringify({...previous,material:"frosted"}))).toMatchObject({...previous,material:"frosted"});
+    expect(appearanceStyle({...legacy,strength:48})).toMatchObject({"--liquid-density":0});
+    expect(appearanceStyle({...legacy,strength:100})).toMatchObject({"--liquid-density":1});
+  });
+
   it("preserves the density preset until the user sets a spacing", () => {
     const custom = parseAppearance(JSON.stringify({ version: 2, gap: 12 }));
     expect(appearanceStyle(custom)).toMatchObject({ "--dw-gap": "12px" });

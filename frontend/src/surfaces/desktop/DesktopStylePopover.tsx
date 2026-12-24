@@ -1,10 +1,25 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Check, Palette, RotateCcw, X } from "lucide-react";
-import { defaultAppearance, finishes, pageBackdrops, type Appearance, type PageBackdrop } from "./desktopAppearance";
+import MinuteClock from "./MinuteClock";
+import {GlassLens,useGlassSurface} from "./LiquidGlass";
+import { Check, Droplets, Layers, Palette, RotateCcw, X } from "lucide-react";
+import { appearanceStyle, defaultAppearance, finishes, pageBackdrops, type Appearance, type PageBackdrop } from "./desktopAppearance";
 import "./desktopStylePopover.css";
 
 type Props = { value: Appearance; onChange: (value: Appearance) => void; disabled?: boolean; backgroundPage?: string; presetGap?: number };
+
+function MaterialSample({value,backgroundPage}:Pick<Props,"value"|"backgroundPage">){
+  const liquid=value.material!=="frosted";
+  const background=(backgroundPage && value.backgrounds[backgroundPage]) || (value.mode==="dark"||value.mode==="airy"?"night":"daylight");
+  const url=pageBackdrops[background].url;
+  const demo=useGlassSurface<HTMLDivElement>(liquid,value.motion,url);
+  return <div ref={demo} className="dw-material-demo" aria-hidden="true" data-appearance={value.mode}
+    data-material={liquid?"liquid":"frosted"} data-motion={value.motion}
+    style={{...appearanceStyle(value),backgroundImage:"url("+url+")"}}>
+    <div className="dw-material-sample dw-sample-time"><GlassLens/><MinuteClock visible/></div>
+    {value.tiles&&<div className="dw-material-sample dw-sample-icon"><GlassLens/><img alt="" src="/favicon.png"/></div>}
+  </div>;
+}
 
 export function AppearanceControls({ value, onChange, backgroundPage, presetGap = 6 }: Props) {
   function changeBackdrop(choice?: PageBackdrop) {
@@ -15,6 +30,12 @@ export function AppearanceControls({ value, onChange, backgroundPage, presetGap 
     onChange({ ...value, backgrounds });
   }
   return <>
+    <div role="group" className="dw-material-choice" data-motion={value.motion} aria-label="桌面材质">
+      {([["liquid","液态玻璃",Droplets],["frosted","磨砂玻璃",Layers]] as const).map(([material,label,Icon])=>
+        <button key={material} type="button" aria-pressed={(value.material??"liquid")===material}
+          onClick={()=>onChange({...value,material})}><Icon size={15}/>{label}</button>)}
+    </div>
+    <MaterialSample value={value} backgroundPage={backgroundPage}/>
     <div className="dw-finishes" role="group" aria-label="玻璃配色">
       {finishes.map(finish => (
         <button key={finish.id} type="button" aria-pressed={value.mode === finish.id}
@@ -67,8 +88,8 @@ export function AppearanceControls({ value, onChange, backgroundPage, presetGap 
       )}
     </div>
     {backgroundPage && <fieldset className="dw-backdrop-options">
-      <legend>本页背景</legend>
-      <button type="button" aria-pressed={!value.backgrounds[backgroundPage]} onClick={()=>changeBackdrop()}>系统壁纸</button>
+      <legend>组件底图</legend>
+      <button type="button" aria-pressed={!value.backgrounds[backgroundPage]} onClick={()=>changeBackdrop()}>默认</button>
       {(Object.keys(pageBackdrops) as PageBackdrop[]).map(choice=>
         <button type="button" key={choice} aria-pressed={value.backgrounds[backgroundPage] === choice} onClick={()=>changeBackdrop(choice)}>
           <span data-wall={choice}/>{pageBackdrops[choice].name}

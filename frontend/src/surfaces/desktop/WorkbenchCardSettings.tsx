@@ -1,8 +1,9 @@
+import {monthOnly,widgetLabel} from "./deskWidgets";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Minus, Plus, Settings2, Trash2, X } from "lucide-react";
 import type { Card, CardDisplay, DesktopPage } from "./desktopWorkbenchApi";
 import type { Point } from "./WorkbenchMenu";
-import { commitScreenPlacement, MAX_CARD_WIDTH, MAX_ROWS, projectCards, widgets } from "./workbenchGrid";
+import { commitScreenPlacement, isMediaCard, maxCardWidth, mediaSizeIssue, MAX_ROWS, projectCards, widgets } from "./workbenchGrid";
 
 const options = [
   ["compact", "精简显示", false], ["no_glow", "显示光效", true],
@@ -86,8 +87,11 @@ export default function WorkbenchCardSettings({ card, page, columns, point, onUp
   const shown = projectCards(page.cards.filter(c=>(c.group_id ?? null)===(card.group_id ?? null)), columns).find(c=>c.id===card.id) ?? card;
   function resize(axis:"w"|"h", size:number) {
     const next = {...shown,[axis]:size};
+    if(monthOnly(card)&&(next.w<3||next.h<4)){setIssue("月历至少需要 3 × 4 格。");return;}
     const savedWidth = axis === "h" ? card.w : next.w;
-    if ((card.shortcuts?.length ?? 0) > savedWidth*next.h) {setIssue("格子里还有快捷方式，请先减少内容。");return;}
+    const sizeIssue=mediaSizeIssue(next,columns);
+    if(sizeIssue){setIssue(sizeIssue);return;}
+    if (card.kind==="grid"&&(card.shortcuts?.length ?? 0) > savedWidth*next.h) {setIssue("格子里还有快捷方式，请先减少内容。");return;}
     next.x = Math.min(next.x, columns-next.w);
     next.y = Math.min(next.y, MAX_ROWS-next.h);
     const changed = commitScreenPlacement(page, next, columns, axis === "h" && card.w !== shown.w);
@@ -101,8 +105,8 @@ export default function WorkbenchCardSettings({ card, page, columns, point, onUp
   }
   return <div ref={popup} className="dw-context dw-card-settings" role="dialog" aria-label="组件设置" tabIndex={-1}
     data-desktop-region="" data-card-settings="" onContextMenu={e=>e.preventDefault()}>
-    <header><strong>{widgets[card.kind].name}</strong><button type="button" aria-label="关闭组件设置" onClick={onClose}><X size={14}/></button></header>
-    <Dimension label="宽度" value={shown.w} max={Math.min(MAX_CARD_WIDTH,columns)} update={n=>resize("w",n)}/>
+    <header><strong>{card.kind==="clock"?widgetLabel(card):card.kind==="grid"&&card.id.startsWith("collection-")?"应用容器":widgets[card.kind].name}</strong><button type="button" aria-label="关闭组件设置" onClick={onClose}><X size={14}/></button></header>
+    <Dimension label="宽度" value={shown.w} max={Math.min(maxCardWidth(card.kind),columns)} update={n=>resize("w",n)}/>
     <Dimension label="高度" value={shown.h} max={MAX_ROWS} update={n=>resize("h",n)}/>
     {!!(card.display?.offset_x || card.display?.offset_y) && <button type="button" className="dw-menu-item"
       onClick={()=>setDisplay({offset_x:0,offset_y:0})}>对齐到网格</button>}
@@ -113,12 +117,13 @@ export default function WorkbenchCardSettings({ card, page, columns, point, onUp
         aria-pressed={Object.entries(preset).every(([key,value]) => Boolean(card.display?.[key as keyof CardDisplay]) === value)}
         onClick={() => setDisplay(preset)}>{label}</button>)}
     </div>}
-    {options.map(([flag,label,inverse])=><label className="dw-quick-check" key={flag}>
+    {options.filter(([flag])=>!(flag==="compact"&&(monthOnly(card)||isMediaCard(card.kind)))).map(([flag,label,inverse])=><label className="dw-quick-check" key={flag}>
       {flag === "compact" && card.kind === "clock" ? "只显示时间" : label}
       <input type="checkbox" checked={inverse ? !card.display?.[flag] : !!card.display?.[flag]} onChange={()=>setDisplay({[flag]:!card.display?.[flag]})}/>
     </label>)}
     <hr/>
-    <button type="button" className="dw-menu-item" onClick={onContents}><Settings2 size={15}/>{card.kind==="clock" ? "大小和分组" : "设置内容"}</button>
+    <button type="button" className="dw-menu-item" onClick={onContents}><Settings2 size={15}/>{isMediaCard(card.kind)||card.kind==="clock" || card.kind==="agenda" ? "大小和分组" : "设置内容"}</button>
+    {isMediaCard(card.kind)&&<small>移除并保存后会清除该组件的本地副本，原文件保留。</small>}
     <button type="button" className="dw-menu-item" onClick={onRemove}><Trash2 size={15}/>移除组件</button>
   </div>;
 }

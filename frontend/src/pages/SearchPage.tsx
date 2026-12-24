@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { BookOpenCheck, ExternalLink, ListTodo, MessageSquareText, Save, Search, Settings2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { getSearchConfig, runSearch, updateSearchConfig, type SearchConfig, type SearchResponse, type SearchResult } from "../api/cloud";
+import { searchProviderName, searchOrder, getSearchConfig, runSearch, updateSearchConfig, type SearchConfig, type SearchResponse, type SearchResult } from "../api/cloud";
 import { createMemory } from "../api/memory";
 import { createTask } from "../api/tasks";
 import { createWorkspace, listWorkspaces } from "../api/workspaces";
@@ -27,7 +27,7 @@ export default function SearchPage() {
   const search = async (event: FormEvent) => {
     event.preventDefault();
     if (!query.trim()) return;
-    setLoading(true); setError(""); setNotice("");
+    setLoading(true); setError(""); setNotice(""); setResponse(null);
     const result = await runSearch({ query: query.trim(), max_results: 10, zone, language: "zh-CN" });
     if (result.ok) setResponse(result.data); else setError(result.error);
     setLoading(false);
@@ -69,7 +69,7 @@ export default function SearchPage() {
     <PageShell
       variant="workspace"
       title="AI 搜索"
-      description="统一检索入口。AnySearch 是首个 Provider，凭据仍保存在本机。"
+      description={config ? searchOrder(config).map(searchProviderName).join(" → ") : "查询公开信息并核对来源"}
       className="cloud-page search-page page-canvas flex h-full min-h-0 flex-col"
       contentClassName="p-0 flex flex-col flex-1 min-h-0 overflow-hidden"
       actions={<Badge tone={config?.configured ? "success" : "default"}>{config?.configured ? "本机 BYOK" : "匿名模式"}</Badge>}
@@ -81,11 +81,11 @@ export default function SearchPage() {
         <select aria-label="搜索区域" value={zone} onChange={(event) => setZone(event.target.value as "cn" | "intl")}><option value="cn">中国区</option><option value="intl">国际区</option></select>
         <Button type="submit" disabled={loading || !query.trim()}>{loading ? "搜索中…" : "搜索"}</Button>
       </form>
-      <details className="search-config cloud-card"><summary><Settings2 />搜索服务配置</summary><div className="search-config-grid"><Input label="AnySearch API 地址" value={configDraft.base_url} onChange={(event) => setConfigDraft({ ...configDraft, base_url: event.target.value })} /><Input label="API Key（可选）" type="password" value={configDraft.api_key} onChange={(event) => setConfigDraft({ ...configDraft, api_key: event.target.value })} hint={config?.configured ? "已配置本机密钥；留空表示保留。" : "留空使用匿名额度。"} /></div><Button size="sm" variant="secondary" disabled={saving} onClick={() => void saveConfig()}><Save />{saving ? "保存中…" : "保存配置"}</Button></details>
+      <details className="search-config cloud-card"><summary><Settings2 />搜索服务配置</summary><div className="search-config-grid"><Input label={(config ? searchProviderName(config.provider) : "搜索服务")+" API 地址"} value={configDraft.base_url} onChange={(event) => setConfigDraft({ ...configDraft, base_url: event.target.value })} /><Input label="API Key（可选）" type="password" value={configDraft.api_key} onChange={(event) => setConfigDraft({ ...configDraft, api_key: event.target.value })} hint={config?.configured ? "已配置本机密钥；留空表示保留。" : "留空使用匿名额度。"} /></div><Button size="sm" variant="secondary" disabled={saving} onClick={() => void saveConfig()}><Save />{saving ? "保存中…" : "保存配置"}</Button></details>
       {error ? <p className="cloud-error" role="alert">{error}</p> : null}
       {notice ? <p className="cloud-notice" role="status">{notice}</p> : null}
       {!response && !loading ? <EmptyState icon={<Search />} title="从一个问题开始" description="结果会显示标题、摘要和来源，并可以继续交给小涟、任务或知识流程。" /> : null}
-      {response ? <section className="search-results" aria-label="搜索结果"><div className="search-results-meta"><span>{response.total_results} 条结果 · {response.search_time_ms} ms</span><code>{response.request_id}</code></div>{response.results.map((result, index) => <article className="search-result-card" key={`${result.url}-${index}`}><div className="search-result-index">{String(index + 1).padStart(2, "0")}</div><div className="search-result-content"><h2>{result.title || result.url}</h2><p>{result.snippet || result.content || "该来源没有提供摘要。"}</p><button type="button" className="search-source" onClick={() => void openExternalUrl(result.url)}>{result.url}<ExternalLink /></button><div className="search-result-actions"><Button size="sm" onClick={() => sendToChat(result)}><MessageSquareText />让小涟总结</Button><Button size="sm" variant="secondary" onClick={() => void addTask(result)}><ListTodo />加入任务</Button><Button size="sm" variant="secondary" onClick={() => void saveKnowledge(result)}><BookOpenCheck />保存为知识</Button></div></div></article>)}</section> : null}
+      {response ? <section className="search-results" aria-label="搜索结果"><div className="search-results-meta"><span>{response.total_results} 条结果 · {response.search_time_ms} ms</span>{response.provider && <span>{(response.attempts?.length??0)>1?"自动切换至 ":""}{searchProviderName(response.provider)}</span>}</div>{response.results.map((result, index) => <article className="search-result-card" key={`${result.url}-${index}`}><div className="search-result-index">{String(index + 1).padStart(2, "0")}</div><div className="search-result-content"><h2>{result.title || result.url}</h2><p>{result.snippet || result.content || "该来源没有提供摘要。"}</p><button type="button" className="search-source" onClick={() => void openExternalUrl(result.url)}>{result.url}<ExternalLink /></button><div className="search-result-actions"><Button size="sm" onClick={() => sendToChat(result)}><MessageSquareText />让小涟总结</Button><Button size="sm" variant="secondary" onClick={() => void addTask(result)}><ListTodo />加入任务</Button><Button size="sm" variant="secondary" onClick={() => void saveKnowledge(result)}><BookOpenCheck />保存为知识</Button></div></div></article>)}</section> : null}
       </div>
     </PageShell>
   );

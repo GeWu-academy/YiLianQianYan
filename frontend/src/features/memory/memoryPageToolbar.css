@@ -182,6 +182,10 @@
 .memory-layer-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 6px 18px 2px; }
 .memory-layer-hint { padding: 16px 8px; color: var(--text-secondary); }
 .memory-layer-intro { margin-bottom: 10px; color: var(--text-secondary); font-size: var(--font-size-caption); }
+.memory-review-notice { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-block:8px 14px; padding:10px 14px; color:var(--text-primary); background:var(--accent-soft); border-radius:12px; }
+.memory-evidence { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; max-height:8rem; overflow-y:auto; font-size:var(--font-size-caption); }
+.memory-evidence strong { flex-basis:100%; }
+@media (max-width:560px) { .memory-layer-scroll .memory-reference-toolbar {grid-template-columns:minmax(0,1fr);gap:8px;} }
 .memory-category-select { width: 128px; }
 .memory-relationship-fields { display: grid; gap: 12px; }
 .memory-activity-timeline { position: relative; display: grid; gap: 12px; max-width: 960px; margin: 8px auto 20px; list-style: none; }

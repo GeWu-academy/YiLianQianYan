@@ -146,12 +146,16 @@ export interface RuntimeHealth {
   policy_version: string;
 }
 
-export async function healthCheck(): Promise<RuntimeHealth | null> {
+export async function healthCheck(includeDegraded = false): Promise<RuntimeHealth | null> {
   try {
     const response = await fetch(`${API_BASE}/api/health`, {
       method: "GET",
       headers: { Accept: "application/json" },
     });
+    if (includeDegraded && response.status === 503) {
+      const status = await response.json() as RuntimeHealth;
+      return status.status === "degraded" ? status : null;
+    }
     if (!response.ok) {
       console.error(`API GET /api/health: ${response.status}`);
       return null;

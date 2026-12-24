@@ -142,6 +142,42 @@ fn wallpaper() -> Result<IDesktopWallpaper, String> {
     unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_LOCAL_SERVER) }.map_err(stringify)
 }
 
+// Resolve the system-selected source internally. The component cannot pass a
+// path, and neither filenames nor full-resolution images leave the native side.
+pub(crate) async fn glass_source(
+    view: tauri::Webview,
+    center: (i32, i32),
+) -> Result<
+    (
+        PathBuf,
+        windows::Win32::UI::Shell::DESKTOP_WALLPAPER_POSITION,
+    ),
+    String,
+> {
+    on_main_thread(view, move |_| {
+        let desktop = wallpaper()?;
+        unsafe {
+            let position = desktop.GetPosition().map_err(stringify)?;
+            for i in 0..desktop.GetMonitorDevicePathCount().map_err(stringify)? {
+                let id =
+                    webview2_com::take_pwstr(desktop.GetMonitorDevicePathAt(i).map_err(stringify)?);
+                let monitor = HSTRING::from(&id);
+                let bounds = desktop.GetMonitorRECT(&monitor).map_err(stringify)?;
+                if (bounds.left..bounds.right).contains(&center.0)
+                    && (bounds.top..bounds.bottom).contains(&center.1)
+                {
+                    let source = webview2_com::take_pwstr(
+                        desktop.GetWallpaper(&monitor).map_err(stringify)?,
+                    );
+                    return Ok((PathBuf::from(source), position));
+                }
+            }
+        }
+        Err("当前显示器没有壁纸".into())
+    })
+    .await
+}
+
 fn monitor_wallpaper(
     desktop: &IDesktopWallpaper,
     index: u32,

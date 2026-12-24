@@ -47,6 +47,7 @@ impl SkillDiscovery {
         )
     }
     /// Explicit environment roots keep fixtures independent of installed user skills.
+    #[cfg(test)]
     pub(super) fn discover_with_roots(
         directories: &[String],
         workspace: &Path,
@@ -196,7 +197,7 @@ impl SkillDiscovery {
         visited: &mut HashSet<PathBuf>,
         seen_files: &mut HashSet<PathBuf>,
     ) -> Result<(), String> {
-        if depth > MAX_SKILL_DEPTH {
+        if depth > MAX_SKILL_DEPTH || dir.join(".yilian-preparing").is_file() {
             return Ok(());
         }
         let canonical = dir
@@ -297,15 +298,27 @@ impl SkillDiscovery {
         let mut section = String::from(
             "## Available Skills\n\n你可以使用 `load_skill` 工具按需加载以下技能的完整内容：\n\n",
         );
-        for skill in self
+        let mut ready = self
             .skills
             .values()
             .filter(|skill| skill.compatibility.runtime_ready)
-        {
-            section.push_str(&format!(
-                "- **{}**: {} (来源: {})\n",
-                skill.name, skill.description, skill.source
-            ));
+            .collect::<Vec<_>>();
+        ready.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        let mut remaining = 1600;
+        for skill in ready {
+            let line = format!(
+                "- **{}**: {}\n",
+                skill.name,
+                crate::utils::text::truncate_chars(&skill.description, 100)
+            );
+            let cost = line.chars().count();
+            if cost > remaining {
+                section
+                    .push_str("此处只展示部分技能。其他技能通过 list_skills 按名称或用途查找。\n");
+                break;
+            }
+            remaining -= cost;
+            section.push_str(&line);
         }
         section.push_str("\n使用 `load_skill(name=\"<名称>\")` 加载技能的完整指引。加载结果包含实际技能根目录，供解析 scripts/ 和 references/。");
         section

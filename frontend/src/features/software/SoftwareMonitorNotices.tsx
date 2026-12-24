@@ -1,48 +1,58 @@
-import {addIncoming} from "../notifications/inbox";
-import {deliver,eventNotice} from "../notifications/local";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { subscribeToEvents } from "../../api/events";
 import { showToast, toastManager } from "../../components/ui/CyreneToast";
+import { addIncoming, noticePath, openInboxEvent } from "../notifications/inbox";
+import { deliver, eventNotice, softwareInterval } from "../notifications/local";
 
-/** Deliver software alerts even when the workbench route is closed. */
+/** An explanation enriches the selected event in the detail view. It isn't a second notification. */
 export default function SoftwareMonitorNotices() {
+  const navigate = useNavigate();
+  const go = useRef(navigate);
+  go.current = navigate;
   useEffect(() => {
-    const seen = new Set<string>();
-    const pending = new Map<string, string>();
-    const shown = new Map<string, string>();
-    const announce = (id: string, message: string) => {
-      const previous = shown.get(id);
-      if (previous) toastManager.dismiss(previous);
-      shown.set(id, showToast(message, "info"));
+    const shown = new Map<string, number>();
+    let toast: string | undefined;
+    const dismiss = () => {
+      if (toast) toastManager.dismiss(toast);
+      toast = undefined;
     };
     const subscription = subscribeToEvents(event => {
-      if (event.type !== "software.monitor.alert" && event.type !== "software.monitor.explained") return;
+      if (event.type !== "software.monitor.alert") return;
       const { registration_id: id, software_name: name, alert } = event.payload;
       if (typeof id !== "string" || typeof name !== "string" || !alert || typeof alert !== "object") return;
-      const { summary, explanation } = alert as { summary?: unknown; explanation?: unknown };
-      if (typeof summary !== "string") return;
-      const alertId=(alert as {id?:string}).id||event.id;
-      const key=event.type+"/"+id+"/"+alertId;
-      if(seen.has(key))return;
-      seen.add(key);
-      if(seen.size>256)seen.delete(seen.values().next().value!);
-      addIncoming(event);
-      void deliver(eventNotice(event));
-      const hasExplanation = typeof explanation === "string" && explanation.length > 0;
-      if (event.type === "software.monitor.explained" && !hasExplanation) return;
-      const message = `${name} · ${summary}${hasExplanation ? `。AI 解释：${explanation}` : ""}`;
-      if (document.hidden) pending.set(id, message);
-      else announce(id, message);
+      const { kind } = alert as { kind?: string };
+      const item = addIncoming(event);
+      const status = kind === "process_exited" ? "已退出" : kind === "window_closed" ? "窗口已关闭" : "";
+      if (!item && !status) return;
+      const source = id + "/" + kind;
+      const now = Date.now();
+      const last = shown.get(source);
+      if (last !== undefined && now - last < softwareInterval) return;
+      if (document.hidden || !document.hasFocus()) {
+        if (item) void deliver(eventNotice(event));
+        return;
+      }
+      const app = "/desktop/apps/" + encodeURIComponent(id);
+      if (document.fullscreenElement || document.querySelector(".notice-editor") ||
+          window.location.pathname === app || window.location.pathname.startsWith(app + "/notifications/")) return;
+      shown.set(source, now);
+      const shortName = Array.from(name.trim());
+      const label = shortName.length > 14 ? shortName.slice(0, 13).join("") + "…" : name;
+      const message = item?.topic === "wechat_messages_received" ? item.title
+        : label + " · " + (item?.title ?? status);
+      dismiss();
+      toast = showToast(message, "info", 4200, item ? {
+        label: "查看", onClick: () => go.current(noticePath(item)),
+      } : undefined);
     });
-    const onVisible = () => {
-      if (document.hidden) return;
-      for (const [id, message] of pending) announce(id, message);
-      pending.clear();
-    };
-    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(openInboxEvent, dismiss);
+    document.addEventListener("visibilitychange", dismiss);
     return () => {
+      window.removeEventListener(openInboxEvent, dismiss);
+      document.removeEventListener("visibilitychange", dismiss);
       subscription.abort();
-      document.removeEventListener("visibilitychange", onVisible);
+      dismiss();
     };
   }, []);
   return null;

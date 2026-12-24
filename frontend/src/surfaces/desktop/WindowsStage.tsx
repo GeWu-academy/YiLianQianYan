@@ -1,13 +1,25 @@
 import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {AppWindow, ChevronLeft, Layers, Minus, Pin, PinOff, X} from "lucide-react";
 import {invoke} from "@tauri-apps/api/core";
+import {appearanceStyle,defaultAppearance,parseAppearance,type Appearance} from "./desktopAppearance";
 import "./stage.css";
 
 const pref="yilian.windows.stage";
 type Task={id:string; title:string; app:string; minimized:boolean; icon?:string};
 const surface=(action:string,args:Record<string,unknown>={})=>invoke<string[]>("stage_surface",{action,...args});
 
-export function useWindowsStage(visible:boolean,notice:(message:string)=>void) {
+const stageStyle="yilian.windows.stage.style";
+
+export function useWindowsStage(visible:boolean,notice:(message:string)=>void,style:Appearance,liquid:boolean) {
+  const {mode,motion,strength,radius}=style;
+  useEffect(()=>{
+    if(!window.__TAURI_INTERNALS__)return;
+    const channel=new BroadcastChannel(stageStyle);
+    const send=()=>channel.postMessage({mode,motion,strength,radius,material:liquid?"liquid":"frosted"});
+    channel.onmessage=event=>{if(event.data==="ready")send();};
+    send();
+    return ()=>channel.close();
+  },[mode,motion,strength,radius,liquid]);
   const resumed=useRef(false);
   useEffect(()=>{
     if(!visible || resumed.current)return;
@@ -29,6 +41,16 @@ export function stageGroups(tasks:Task[],group:string[]) {
 }
 
 export default function WindowsStage(){
+  const [appearance,change]=useState(defaultAppearance);
+  useEffect(()=>{
+    const channel=new BroadcastChannel(stageStyle);
+    channel.onmessage=event=>{
+      if(event.data?.mode)change(parseAppearance(JSON.stringify(event.data)));
+    };
+    channel.postMessage("ready");
+    return ()=>channel.close();
+  },[]);
+  const material={"data-material":appearance.material??"liquid","data-motion":appearance.motion,style:appearanceStyle(appearance)};
   const [open,setOpen]=useState(()=>location.search.includes("open=1"));
   const [pinned,pin]=useState(()=>localStorage.getItem(pref+".pinned")!=="false");
   const [tasks,setTasks]=useState<Task[]>([]);
@@ -98,9 +120,9 @@ export default function WindowsStage(){
     }catch(e){setError(String(e));}
     finally{setPending(false);}
   }
-  if(!open)return <button className="mac-edge" aria-label="展开 Windows 台前调度" title="台前调度"
+  if(!open)return <button {...material} className="mac-edge" aria-label="展开 Windows 台前调度" title="台前调度"
     onPointerEnter={()=>{stay();timer.current=window.setTimeout(()=>setOpen(true),180);}} onPointerLeave={stay} onClick={()=>setOpen(true)}/>;
-  return <aside className="mac-rail" aria-label="Windows 台前调度" onMouseEnter={stay} onMouseLeave={leave}>
+  return <aside {...material} className="mac-rail" aria-label="Windows 台前调度" onMouseEnter={stay} onMouseLeave={leave}>
     <header><button title="收起到桌面边缘" aria-label="收起到桌面边缘" onClick={()=>setOpen(false)}><ChevronLeft size={18}/></button>
       <button aria-label="固定台前调度" aria-pressed={pinned} title={pinned?"取消固定":"固定在左侧"} onClick={()=>{pin(!pinned);localStorage.setItem(pref+".pinned",String(!pinned));}}>{pinned?<PinOff size={15}/>:<Pin size={15}/>}</button>
       <button title="关闭桌面入口" aria-label="关闭桌面入口" onClick={()=>{localStorage.removeItem(pref);void surface("close");}}><X size={16}/></button>

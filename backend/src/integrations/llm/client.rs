@@ -757,28 +757,6 @@ impl LlmClient {
         )
         .await
     }
-    pub(super) async fn stream_single_with_callbacks_max_tokens<F>(
-        &self,
-        messages: &[ChatMessage],
-        tools: &[serde_json::Value],
-        max_tokens: u32,
-        mut on_token: F,
-    ) -> Result<StreamAccumulator, LlmError>
-    where
-        F: FnMut(&str) + Send,
-    {
-        self.stream_single_with_reasoning_max_tokens(
-            messages,
-            tools,
-            max_tokens,
-            |token| {
-                on_token(token);
-                std::future::ready(())
-            },
-            |_| {},
-        )
-        .await
-    }
     pub(super) async fn stream_single_with_reasoning_max_tokens<F, R, TokenFuture>(
         &self,
         messages: &[ChatMessage],

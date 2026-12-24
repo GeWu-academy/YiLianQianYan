@@ -342,7 +342,15 @@ impl RevocationService {
 
 pub async fn retry_registered_profile_revocations(
     app_data_dir: &std::path::Path,
-    secret_store: std::sync::Arc<dyn crate::integrations::secret::SecretStore>,
+    secret_store: Arc<dyn SecretStore>,
+) -> Result<usize, super::session::CloudSessionError> {
+    retry_profiles(app_data_dir, secret_store, None).await
+}
+
+pub(crate) async fn retry_profiles(
+    app_data_dir: &std::path::Path,
+    secret_store: Arc<dyn SecretStore>,
+    active: Option<(&std::path::Path, &Database)>,
 ) -> Result<usize, super::session::CloudSessionError> {
     let registry =
         match crate::modules::cloud::profile::ProfileManager::load_or_initialize(app_data_dir) {
@@ -362,12 +370,17 @@ pub async fn retry_registered_profile_revocations(
             tracing::warn!(profile_id = %entry.profile_id, "profile database missing, skipping revocation retry");
             continue;
         }
-        let db = match Database::new(&db_path) {
-            Ok(db) => db,
-            Err(e) => {
-                tracing::warn!(profile_id = %entry.profile_id, %e, "failed to open profile database for revocation retry");
-                continue;
-            }
+        // Opening the live database again would run bootstrap writes while the
+        // user is editing. Only reuse the handle for this exact profile path.
+        let db = match active.filter(|(path, _)| *path == db_path.as_path()) {
+            Some((_, db)) => db.clone_connection(),
+            None => match Database::new(&db_path) {
+                Ok(db) => db,
+                Err(e) => {
+                    tracing::warn!(profile_id = %entry.profile_id, %e, "failed to open profile database for revocation retry");
+                    continue;
+                }
+            },
         };
         let service = RevocationService::new(db, Arc::clone(&secret_store));
         match service.retry_pending_revocations(now).await {
@@ -424,6 +437,16 @@ pub async fn run_registered_profile_revocation_retry_loop(
     interval: Duration,
     cancellation: tokio_util::sync::CancellationToken,
 ) {
+    run_profile_retries(app_data_dir, secret_store, interval, cancellation, None).await;
+}
+
+pub(crate) async fn run_profile_retries(
+    app_data_dir: std::path::PathBuf,
+    secret_store: Arc<dyn SecretStore>,
+    interval: Duration,
+    cancellation: tokio_util::sync::CancellationToken,
+    active: Option<(std::path::PathBuf, Database)>,
+) {
     loop {
         tokio::select! {
             _ = cancellation.cancelled() => break,
@@ -432,9 +455,10 @@ pub async fn run_registered_profile_revocation_retry_loop(
                     &app_data_dir,
                     Arc::clone(&secret_store),
                 ).await;
-                if let Err(error) = retry_registered_profile_revocations(
+                if let Err(error) = retry_profiles(
                     &app_data_dir,
                     Arc::clone(&secret_store),
+                    active.as_ref().map(|(path,db)|(path.as_path(),db))
                 ).await {
                     tracing::warn!(%error, "pending session revocation retry deferred");
                 }

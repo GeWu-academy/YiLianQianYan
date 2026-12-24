@@ -58,6 +58,20 @@ describe("Windows desktop arrangement", () => {
     }
   });
 
+  it("gives an explicit container priority over an imported tile and ignores repeated rows",()=>{
+    const layout:Layout={version:4,pages:[{...base.pages[0],cards:[
+      ...base.pages[0].cards,
+      {id:"win-app",resource_id:"app",kind:"application",x:0,y:1,w:1,h:1},
+      {id:"win-file",resource_id:"file",kind:"application",x:1,y:2,w:1,h:1},
+      {id:"win-old",resource_id:"old",kind:"application",x:2,y:2,w:1,h:1},
+    ]}]};
+    const next=arrangeSurface(layout,"home",[entry("app"),entry("file"),entry("added"),entry("added")],12,6,[]);
+    expect(next.pages[0].cards.map(c=>c.id)).toEqual(["clock","dock","win-file","win-added"]);
+    expect(next.pages[0].cards[2]).toMatchObject({x:1,y:2});
+    expect(next.pages[0].cards[1]).toEqual(base.pages[0].cards[1]);
+    expect(layout.pages[0].cards).toHaveLength(5);
+  });
+
   it("removes only the selected icon and never shifts its neighbors", () => {
     const next=removeIcon(base,"home","dock","app");
     expect(next.pages[0].cards[1]).toMatchObject({shortcuts:["note"],shortcut_slots:{note:3}});

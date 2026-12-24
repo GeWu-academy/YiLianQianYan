@@ -1,0 +1,51 @@
+.chat-selection-actions {
+  position: fixed;
+  z-index: 110;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 24px);
+  justify-content: center;
+  align-items: center;
+  padding: 4px;
+  gap: 3px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-float), 0 2px 6px rgb(35 26 70 / 9%);
+  user-select: none;
+}
+.chat-selection-actions button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: var(--font-size-control);
+  font-weight: 550;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.chat-selection-actions button:not([data-copy]) {
+  background: color-mix(in srgb, var(--desk-accent, #7256d8) 12%, var(--surface-solid));
+  color: color-mix(in srgb, var(--desk-accent, #7256d8) 70%, var(--text-primary));
+}
+.chat-selection-actions [data-copy] { min-width: calc(3em + 39px); }
+@media (max-width: 560px) {
+  .chat-selection-actions button { padding-inline: 7px; gap: 4px; }
+  .chat-selection-actions [data-copy] { min-width: 0; }
+}
+.chat-selection-actions [data-copy="copied"] { color: var(--success); }
+.chat-selection-actions [data-copy="failed"] { color: var(--danger); }
+.chat-selection-actions button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--desk-accent, #7256d8) 19%, var(--surface-solid));
+  color: var(--text-primary);
+}
+.chat-selection-actions button:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: -2px; }
+.conversation-message-actions, .reply-code-heading { user-select: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-selection-actions { animation: show-text-actions 120ms ease-out; }
+  .chat-selection-actions button { transition: background-color var(--motion-fast); }
+}
+@keyframes show-text-actions { from { opacity: 0; translate: 0 2px; } }

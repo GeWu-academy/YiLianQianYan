@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Move, X } from "lucide-react";
 import { closeFloatingSurface, pinFloatingSurface, resizeFloatingSurface, useFloatingDrag, useFloatingSubscriber } from "../voice/floatingSurface";
-import { UsageSummary, type MonitorProjection } from "./TokenUsagePanel";
+import { UsageSummary, type MonitorProjection } from "./MonitorDataHost";
 export default function MonitorOverlay() {
   const { state, error, send, expanded } = useFloatingSubscriber<MonitorProjection>("monitor"); const [pinned, setPinned] = useState(true); const [actionError, setActionError] = useState("");
   useEffect(() => { const timer = window.setInterval(() => { if (!document.hidden) void send("refresh"); }, 30000); return () => window.clearInterval(timer); }, []);

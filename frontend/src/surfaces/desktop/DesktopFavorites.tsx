@@ -1,14 +1,14 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Pin, Settings2 } from "lucide-react";
+import { ArrowDown, ArrowUp, LayoutGrid, SlidersHorizontal } from "lucide-react";
 import { Link } from "react-router-dom";
 import { DESKTOP_APPS } from "../../components/layout/desktopApps";
-import { Button, Modal } from "../../components/ui";
+import DesktopGlyph from "./DesktopGlyph";
+import { Button, Modal, showToast } from "../../components/ui";
 import WorkspaceIcon from "../../components/ui/WorkspaceIcon";
-import { moveFavorite, readFavorites } from "./desktopHomeModel";
+import { favoritesKey, moveFavorite, readFavorites } from "./desktopHomeModel";
 
 const apps = DESKTOP_APPS.filter(app => app.to !== "/desktop");
 const ids = apps.map(app => app.id);
-const favoritesKey = "yilian.desktop.favoriteApps.v1";
 
 function FavoriteEditor({ saved, onSave, onClose }: { saved: string[]; onSave: (ids: string[]) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(saved);
@@ -25,7 +25,7 @@ function FavoriteEditor({ saved, onSave, onClose }: { saved: string[]; onSave: (
   return <Modal open title="整理常用入口" onClose={onClose} footer={<>
     <Button variant="secondary" onClick={onClose}>取消</Button><Button onClick={save}>保存</Button>
   </>}>
-    <p className="desktop-favorite-help">勾选要放在桌面的应用，用箭头调整显示顺序。</p>
+    <p className="desktop-favorite-help">勾选常用应用，用箭头调整顺序，也可以直接在桌面拖动图标。</p>
     <ul className="desktop-favorite-options">{order.map(id => {
       const app = apps.find(item => item.id === id)!;
       const index = draft.indexOf(id);
@@ -46,17 +46,48 @@ function FavoriteEditor({ saved, onSave, onClose }: { saved: string[]; onSave: (
 export default function DesktopFavorites() {
   const [favorites, setFavorites] = useState(() => readFavorites(localStorage.getItem(favoritesKey), ids));
   const [editing, setEditing] = useState(false);
-  return <section aria-label="常用" className="desktop-favorites">
-    <div className="desktop-group-heading"><h2><Pin size={15} aria-hidden="true" />常用</h2>
-      <button type="button" className="desktop-group-action" aria-haspopup="dialog" onClick={() => setEditing(true)}><Settings2 size={13} />整理常用入口</button>
+  const [dragged,setDragged] = useState<string>();
+  const [target,setTarget] = useState<string>();
+  const finish = () => {setDragged(undefined);setTarget(undefined);};
+  const reorder = (id: string, to: number) => {
+    const next = moveFavorite(favorites,id,to-favorites.indexOf(id));
+    if (next === favorites) return;
+    try {
+      localStorage.setItem(favoritesKey,JSON.stringify(next));
+      setFavorites(next);
+      showToast("已移动"+apps.find(item=>item.id===id)!.label+"到第 "+(to+1)+" 位","success");
+    } catch { showToast("未能保存应用顺序","error"); }
+  };
+  return <section aria-label="常用" className="desk-panel desktop-favorites">
+    <div className="desktop-group-heading"><h2><LayoutGrid size={18} aria-hidden="true" />常用应用</h2>
+      <button type="button" className="desktop-group-action" aria-haspopup="dialog" aria-label="整理常用入口" title="添加或整理常用入口" onClick={() => setEditing(true)}><SlidersHorizontal size={15} />自定义</button>
     </div>
-    <div className="desktop-icons">{favorites.map(id => {
+    <div className="desktop-icons">{favorites.map((id,i) => {
       const app = apps.find(item => item.id === id)!;
-      return <Link key={id} to={app.to} className="desktop-app-icon" title={app.label}>
-        <span className="desktop-app-art">{id === "chat"
-          ? <img className="desktop-companion-icon" src="/favicon.png" width={44} height={44} alt="" draggable={false} />
-          : <WorkspaceIcon name={app.workspaceIcon} size={40} variant="color" />}</span>
-        <span>{id === "chat" ? "和小涟聊天" : app.label}</span>
+      return <Link key={id} to={app.to} className="desktop-app-icon" draggable
+        title={app.label+" · 拖动排序，也可用 Alt + ← / → 移动"}
+        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+        data-dragging={dragged===id} data-target={target===id && dragged!==id}
+        onKeyDown={event=>{
+          if(event.altKey && (event.key==="ArrowLeft" || event.key==="ArrowRight")){
+            event.preventDefault(); reorder(id, i+(event.key==="ArrowLeft"?-1:1));
+          }
+        }}
+        onDragStart={event=>{
+          event.dataTransfer.clearData();
+          event.dataTransfer.setData("application/x-yilian-favorite",id);
+          event.dataTransfer.effectAllowed="move"; setDragged(id);
+        }}
+        onDragOver={event=>{
+          if (!dragged) return;
+          event.preventDefault(); event.dataTransfer.dropEffect="move"; setTarget(id);
+        }}
+        onDrop={event=>{
+          if(!dragged) return;
+          event.preventDefault(); reorder(dragged,i); finish();
+        }} onDragEnd={finish}>
+        <span className="desktop-app-art"><DesktopGlyph id={id} fallback={app.workspaceIcon}/></span>
+        <span>{id==="chat"?"和小涟聊天":app.label}</span>
       </Link>;
     })}</div>
     {!favorites.length && <p className="desktop-feed-message">还没有固定入口。</p>}

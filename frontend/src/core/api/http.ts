@@ -20,12 +20,22 @@
 
 import { controlSessionHeaders } from "../../api/controlSession";
 
-export const API_BASE =
+export let API_BASE =
   (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") ||
   "http://127.0.0.1:9420";
 
 /** A request that could not be completed. `status` is 0 for a transport error. */
 export type ApiFailure = { ok: false; status: number; error: string; details?: Record<string, unknown> };
+
+// The native process may bind an ephemeral local port. Never derive it
+// from page parameters, history or a second running desktop instance.
+export async function bindDesktopBackend() {
+  if (typeof window === "undefined" || !window.__TAURI_INTERNALS__) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  const port = await invoke<number>("desktop_backend_port");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid desktop service port");
+  API_BASE = `http://127.0.0.1:${port}`;
+}
 
 export type ApiResult<T> = { ok: true; data: T } | ApiFailure;
 

@@ -1,0 +1,16 @@
+.dw-widget-library{padding:14px;border-radius:16px;border:1px solid var(--border-soft);container:widget-list/inline-size;display:grid;gap:12px}
+.dw-widget-library header,.dw-widget-library footer,.dw-widget-library button{display:flex;gap:6px;align-items:center;justify-content:space-between}
+.dw-widget-library header strong{flex:none}
+.dw-widget-library header span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;color:var(--text-secondary)}
+.dw-widget-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.dw-widget-library button{border-radius:10px;font-size:13px}
+.dw-widget-options button{background:color-mix(in srgb,var(--accent-primary) 7%,var(--surface-solid));color:var(--accent-soft-fg);min-height:48px;padding:7px}
+.dw-widget-options button:disabled{color:var(--text-secondary);background:var(--panel-hover)}
+.dw-widget-options button svg{flex:none}
+.dw-widget-library button:hover:enabled{background:var(--accent-soft)}
+.dw-widget-library button:focus-visible{outline:2px solid var(--accent-primary);outline-offset:1px}
+.dw-widget-library footer{flex-wrap:wrap;font-size:13px;color:var(--text-secondary)}
+.dw-widget-library footer button{padding:3px 5px}
+.dw-widget-library footer button:first-child{color:var(--accent-soft-fg)}
+@container widget-list (width < 620px){.dw-widget-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container widget-list (width < 293px){.dw-widget-options{grid-template-columns:minmax(0,1fr)}}

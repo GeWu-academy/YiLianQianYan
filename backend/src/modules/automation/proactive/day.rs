@@ -1,6 +1,8 @@
 //! Local daily plan. The goal and the step on today's plan have separate lifetimes.
 use super::*;
 use chrono::{Local, NaiveDate, Timelike};
+pub(crate) mod desktop;
+mod linked;
 mod schedule;
 mod study;
 pub(super) use study::investigate;
@@ -56,10 +58,27 @@ struct Item {
     started: Option<i64>,
     #[serde(default)]
     source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chat: Option<linked::Origin>,
+    // Keep the conversation scope even when no persisted source message exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    todo_conversation: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reminders: Vec<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deadline: Option<String>,
+    #[serde(default)]
+    deadline_only: bool,
+    #[serde(default)]
+    before: bool,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Plan {
     items: Vec<Item>,
+    #[serde(default)]
+    upcoming: Vec<Item>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    preserved: Vec<schedule::Slot>,
     light: bool,
     morning: Option<u16>,
 }
@@ -72,6 +91,8 @@ pub(super) struct Book {
     date: String,
     plan: Plan,
     undo: Option<Plan>,
+    #[serde(default)]
+    undo_anchor: Option<u16>,
     anchor: u16,
     greeted: String,
     #[serde(default)]
@@ -80,6 +101,8 @@ pub(super) struct Book {
     studies: Vec<study::Study>,
     #[serde(default)]
     revision: u64,
+    #[serde(default)]
+    completed_links: Vec<linked::Receipt>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Summary {
@@ -92,6 +115,8 @@ struct Summary {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Edit {
     action: String,
+    preview: bool,
+    keep_schedule: bool,
     id: String,
     title: String,
     minutes: u16,
@@ -102,6 +127,11 @@ pub(crate) struct Edit {
     urgent: bool,
     preferences: Option<Preferences>,
     revision: Option<u64>,
+    entries: Vec<linked::Entry>,
+    ids: Vec<String>,
+    planned: Option<String>,
+    deadline: Option<String>,
+    reminders: Option<Vec<u16>>,
 }
 #[derive(Serialize)]
 pub(crate) struct View {
@@ -121,6 +151,7 @@ pub(crate) struct View {
     revision: u64,
     history: Vec<Summary>,
     studies: Vec<study::Study>,
+    completed_links: Vec<linked::Receipt>,
 }
 fn validate_text(raw: &str, limit: usize) -> Result<(), String> {
     if raw.chars().count() > limit
@@ -132,6 +163,15 @@ fn validate_text(raw: &str, limit: usize) -> Result<(), String> {
     Ok(())
 }
 impl Book {
+    pub(super) fn companion_context(&self) -> (&str, usize) {
+        let done = if self.date == Local::now().date_naive().to_string() {
+            self.summary().done
+        } else {
+            0
+        };
+        (self.prefs.name.trim(), done)
+    }
+
     fn summary(&self) -> Summary {
         let done = self
             .plan
@@ -162,6 +202,7 @@ impl Book {
             self.daily.insert(0, self.summary());
             self.daily.truncate(31);
         }
+        self.rollover_links(&next);
         self.plan
             .items
             .retain(|i| i.completed.is_none() && i.at.is_none());
@@ -179,6 +220,7 @@ impl Book {
         }
         self.plan.light = false;
         self.plan.morning = None;
+        self.plan.preserved.clear();
         self.undo = None;
         self.date = next;
         self.anchor = minute;
@@ -248,7 +290,51 @@ impl Book {
         if c.revision != Some(self.revision) {
             return Err("计划已有变化，请刷新后再修改。".into());
         }
+        if c.reminders.as_ref().is_some_and(|times| !times.is_empty())
+            && (!matches!(c.action.as_str(), "deadline" | "reschedule")
+                || c.planned.as_ref().is_some_and(|value| !value.is_empty()))
+        {
+            return Err("只有仅记截止日的事项支持指定提醒时间。".into());
+        }
         let previous = self.plan.clone();
+        let previous_anchor = self.anchor;
+        let keep = c.keep_schedule && matches!(c.action.as_str(), "save" | "remove" | "reschedule");
+        let mut preserved = Vec::new();
+        if keep {
+            let unchanged = previous
+                .items
+                .iter()
+                .find(|task| task.id == c.id)
+                .is_some_and(|task| {
+                    c.action == "save"
+                        && task.minutes == c.minutes
+                        && task.at == c.at
+                        && task.due == c.due
+                        && task.after == c.after
+                        && task.split == c.split
+                        && task.urgent == c.urgent
+                });
+            preserved = schedule::build(self)
+                .0
+                .into_iter()
+                .filter(|slot| {
+                    (slot.id != c.id || unchanged)
+                        && previous
+                            .items
+                            .iter()
+                            .any(|task| task.id == slot.id && task.at.is_none() && !task.deferred)
+                })
+                .collect();
+            if let Some(start) = c.at.filter(|_| c.action == "save") {
+                if preserved.iter().any(|slot| {
+                    slot.start
+                        .zip(slot.end)
+                        .is_some_and(|(a, b)| a < start.saturating_add(c.minutes) && b > start)
+                }) {
+                    return Err("这个时段已有安排，请换个时间或允许自动调整其他事项。".into());
+                }
+            }
+        }
         let pos = || {
             previous
                 .items
@@ -258,6 +344,20 @@ impl Book {
         };
         let mut undoable = true;
         match c.action.as_str() {
+            "from_chat" => self.add_chat_items(c.entries)?,
+            "reschedule" | "deadline" => self.reschedule(&c)?,
+            "deadlines_only" => self.keep_deadlines(&c.ids)?,
+            "finish" if self.plan.upcoming.iter().any(|t| t.id == c.id) => {
+                let index = self.future_pos(&c.id)?;
+                let mut item = self.plan.upcoming.remove(index);
+                item.completed = Some(self.date.clone());
+                self.plan.items.push(item);
+                undoable = false;
+            }
+            "remove_upcoming" => {
+                let index = self.future_pos(&c.id)?;
+                self.plan.upcoming.remove(index);
+            }
             "settings" => {
                 let p = c.preferences.ok_or("请填写偏好")?;
                 validate_text(&p.name, 30)?;
@@ -283,6 +383,7 @@ impl Book {
             }
             "undo" => {
                 self.plan = self.undo.take().ok_or("没有可撤销的调整")?;
+                self.anchor = self.undo_anchor.take().unwrap_or(minute);
                 undoable = false;
             }
             "replan" => {
@@ -330,6 +431,9 @@ impl Book {
                 item.minutes = c.minutes;
                 item.at = c.at;
                 item.due = c.due;
+                if item.deadline.is_some() && c.deadline.is_some() {
+                    item.deadline = Some(linked::valid_date(c.deadline.as_deref().unwrap())?);
+                }
                 item.after = c.after;
                 item.split = c.split;
                 item.urgent = c.urgent;
@@ -393,8 +497,19 @@ impl Book {
             }
             _ => return Err("不支持的计划操作".into()),
         }
+        // Recording a deadline must not replan existing time slots.
+        let replan = match c.action.as_str() {
+            "deadlines_only" | "deadline" | "remove_upcoming" | "undo" => false,
+            "reschedule" | "from_chat" => self.plan.items.len() != previous.items.len(),
+            "finish" => self.plan.items.len() == previous.items.len(),
+            _ => true,
+        };
+        if replan {
+            self.anchor = minute;
+            self.plan.preserved = preserved;
+        }
+        self.undo_anchor = undoable.then_some(previous_anchor);
         self.undo = undoable.then_some(previous);
-        self.anchor = minute;
         Ok(())
     }
 }
@@ -410,6 +525,8 @@ fn category(title: &str) -> &'static str {
     }
 }
 
+pub(crate) use linked::{chat_candidates, correct_chat_todo, upsert_chat_todo};
+
 pub(crate) async fn run(server: &AppServer, input: Option<Edit>) -> Result<View, String> {
     let _guard = server.proactive.lock.lock().await;
     let mut state = State::read(server)?;
@@ -417,8 +534,22 @@ pub(crate) async fn run(server: &AppServer, input: Option<Edit>) -> Result<View,
     let minute = (now.hour() * 60 + now.minute()) as u16;
     let at = now.timestamp_millis();
     let enabled = state.settings.active();
+    let preview = input.as_ref().is_some_and(|c| c.preview);
+    if preview
+        && input.as_ref().is_some_and(|c| {
+            !matches!(
+                c.action.as_str(),
+                "save" | "deadline" | "reschedule" | "remove" | "remove_upcoming"
+            )
+        })
+    {
+        return Err("该操作不支持排期预览。".into());
+    }
     let claim = input.as_ref().is_some_and(|c| c.action == "greet");
     let mut changed = state.daily.rollover(now.date_naive(), minute);
+    if preview && changed {
+        return Err("日期已变化，请刷新计划后再调整。".into());
+    }
     if enabled && (changed || claim) && state.last_checked_at.is_none_or(|t| at - t > 120000) {
         worker::scan(server, &mut state, at)?;
         changed = true;
@@ -426,6 +557,9 @@ pub(crate) async fn run(server: &AppServer, input: Option<Edit>) -> Result<View,
     if enabled && state.daily.import(&state.goals, &state.settings) {
         state.daily.anchor = minute;
         changed = true;
+    }
+    if let Some(edit) = input.as_ref().filter(|e| e.action == "from_chat") {
+        linked::check_source(server, &edit.entries)?;
     }
     let book = &mut state.daily;
     let mut greeting = None;
@@ -458,7 +592,7 @@ pub(crate) async fn run(server: &AppServer, input: Option<Edit>) -> Result<View,
         book.apply(edit, minute, at, &state.goals)?;
         changed = true;
     }
-    if changed {
+    if changed && !preview {
         book.revision += 1;
         state.save(server)?;
     }
@@ -482,6 +616,7 @@ pub(crate) async fn run(server: &AppServer, input: Option<Edit>) -> Result<View,
         revision: book.revision,
         history,
         studies: book.studies.clone(),
+        completed_links: book.completed_links.clone(),
         samples: book.samples.clone(),
     })
 }

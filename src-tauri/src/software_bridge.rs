@@ -1,4 +1,6 @@
 //! Trusted desktop lifecycle only; website content never chooses the parent HWND.
+#[path = "software/programs.rs"]
+pub(crate) mod programs;
 use crate::software::NativeSoftwareHost;
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};

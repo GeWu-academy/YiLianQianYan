@@ -12,6 +12,8 @@ describe("memory timeline",()=>{
     expect(timelineDays(items).map(([,list])=>list.map(item=>item.id))).toEqual([["c","b"],["a"]]);
     expect(items[0].id).toBe("a");
     expect(promotionLabel(items[1])).toContain("重复偏好");
+    expect(promotionLabel({...items[1],metadata:JSON.stringify({promotion:"repeated_fact"})})).toContain("重复事实");
+    expect(promotionLabel({...items[1],source:"manual",metadata:JSON.stringify({promotion:"reviewed_recent"})})).toContain("近期提炼");
     expect(promotionLabel({...items[1],metadata:"bad"})).toBe("");
   });
   it("only links confirmed neighbours visible in the returned graph",()=>{

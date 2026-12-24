@@ -1,6 +1,6 @@
 {
   "identifier": "desktop-widget",
   "description": "Desktop workbench window lifecycle and scoped event subscriptions",
-  "webviews": ["desktop-widget"],
+  "webviews": ["desktop-widget", "taskbar-calendar"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

@@ -1,7 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod agenda_intent;
+pub(crate) mod composition;
+mod cooperation;
+pub(crate) mod public_lookup;
 mod scope;
-pub(crate) use scope::{allows_read_tool, explicit_read_only};
+mod tool_intent;
+pub(crate) mod tool_sets;
+pub(crate) use scope::{allows_read_tool, explicit_read_only, retry_only};
 pub(crate) use scope::{requests_wechat_draft, requests_wechat_send};
 
 use crate::{db::conversation_modes::WorkspaceMode, integrations::llm::types::ChatMessage};
@@ -61,6 +67,8 @@ pub use roles::Role;
 
 #[derive(Debug, Serialize)]
 pub struct Understanding {
+    #[serde(skip)]
+    pub(crate) composition: Option<composition::Plan>,
     pub exchange: Exchange,
     pub actions: Vec<Action>,
     pub domains: Vec<Domain>,
@@ -108,13 +116,34 @@ pub(crate) fn understand_with_software(
 ) -> Understanding {
     let text = text.trim().to_lowercase();
     let clauses = text.split(['，', ',', '。', '！', '!', '？', '?', '；', ';', '\n']);
-    let restriction = explicit_read_only(&text);
+    let intent = if !attachments
+        && !task_context
+        && matches!(mode, WorkspaceMode::Auto | WorkspaceMode::Work)
+    {
+        tool_intent::tool_intent(&text, previous_user)
+    } else {
+        None
+    };
+    let protect_inputs = tool_intent::protects_inputs(&text, intent);
+    let restriction = explicit_read_only(&text)
+        && !protect_inputs
+        && !(intent == Some("web_preview")
+            && text.contains("只预览")
+            && !explicit_read_only(&text.replace("只预览", "")));
+    let skill_install = scope::skill_install(&text, previous_user);
+    let desktop_launch =
+        !attachments && !task_context && !restriction && scope::desktop_launch(&text);
     let reference = has(
         &text,
         &["刚才", "那个", "上次", "它", "原来的", "接着", "继续"],
     );
-    let continuation = has(&text, &["接着", "继续", "按刚才", "按之前", "resume"]);
-    let uncertain_reference = reference && previous_user.is_none() && !task_context && !attachments;
+    let continuation = has(&text, &["接着", "继续", "按刚才", "按之前", "resume"])
+        || (skill_install && previous_user.is_some());
+    let uncertain_reference = reference
+        && previous_user.is_none()
+        && !task_context
+        && !attachments
+        && !(intent.is_some() && tool_intent::inline_subject(&text));
     let mut actions = Vec::new();
     let mut domains = Vec::new();
     let mut research = false;
@@ -202,6 +231,47 @@ pub(crate) fn understand_with_software(
             continue;
         }
 
+        // Follow-up requests can name an item from the inline page without a URL.
+        let web_action = [
+            "播放",
+            "暂停视频",
+            "暂停播放",
+            "继续播放",
+            "恢复播放",
+            "点击",
+            "点开",
+            "填写",
+            "滚动",
+            "向下滚",
+            "向上滚",
+        ]
+        .iter()
+        .any(|verb| clause.starts_with(verb))
+            || (has(
+                clause,
+                &[
+                    "请",
+                    "帮我",
+                    "给我",
+                    "替我",
+                    "网页上",
+                    "在当前网页",
+                    "在b站",
+                    "在哔哩哔哩",
+                ],
+            ) && has(clause, &["播放", "点击", "点开", "填写", "滚动"]))
+            || has(
+                clause,
+                &["在当前网页搜索", "在这个网页搜索", "在网页上搜索"],
+            );
+        if web_action
+            && !question
+            && !has(clause, &["怎么", "失败", "不了", "不能", "无法", "原因"])
+        {
+            execution = true;
+            add(&mut actions, Action::Execute);
+        }
+
         let lookup = has(
             clause,
             &[
@@ -219,6 +289,10 @@ pub(crate) fn understand_with_software(
                 "调查",
                 "找资料",
                 "读取",
+                "抓取",
+                "获取网页",
+                "获取链接",
+                "fetch ",
                 "look up",
                 "research",
                 "inspect",
@@ -241,6 +315,8 @@ pub(crate) fn understand_with_software(
             clause,
             &[
                 "写入",
+                "写文件",
+                "存到",
                 "保存到",
                 "保存为",
                 "落盘",
@@ -315,7 +391,11 @@ pub(crate) fn understand_with_software(
         if (perform || media_output)
             && !discussion
             && (action_requested
-                || (!question && has(clause, &["保存为", "保存到", "写入", "写到"])))
+                || (!question
+                    && has(
+                        clause,
+                        &["保存为", "保存到", "写入", "写到", "写文件", "存到"],
+                    )))
         {
             execution = true;
             add(&mut actions, Action::Execute);
@@ -339,6 +419,30 @@ pub(crate) fn understand_with_software(
                 && has(clause, &["改成", "更正", "纠正"])));
     }
 
+    if desktop_launch {
+        execution = true;
+        add(&mut actions, Action::Execute);
+    }
+    if skill_install {
+        execution = true;
+        add(&mut actions, Action::Execute);
+    } else if has(&text, &["github.com/", "raw.githubusercontent.com/"])
+        && !execution
+        && !has(
+            &text,
+            &[
+                "不要联网",
+                "别联网",
+                "不要访问",
+                "禁止联网",
+                "不用联网",
+                "离线",
+            ],
+        )
+    {
+        research = true;
+        add(&mut actions, Action::Ask);
+    }
     if social {
         add(&mut actions, Action::Share);
     }
@@ -355,7 +459,7 @@ pub(crate) fn understand_with_software(
         Some("task.resume") => add(&mut actions, Action::Continue),
         _ => {}
     }
-    let domains_text = if reference {
+    let domains_text = if reference || continuation {
         format!(
             "{text}\n{}",
             previous_user
@@ -384,7 +488,15 @@ pub(crate) fn understand_with_software(
         ),
         (
             Domain::Web,
-            &["网页", "网站", "链接", "http", "联网", "浏览器"][..],
+            &[
+                "网页",
+                "网站",
+                "链接",
+                "http",
+                "联网",
+                "浏览器",
+                "github.com",
+            ][..],
         ),
         (
             Domain::Image,
@@ -402,6 +514,17 @@ pub(crate) fn understand_with_software(
     }
 
     let software_scope = scope::mounted_scope(&text, previous_user, software_names);
+    let cooperation = if matches!(mode, WorkspaceMode::Auto | WorkspaceMode::Work)
+        && !desktop_launch
+        && !skill_install
+        && !memory_change
+        && !task_context
+    {
+        cooperation::route(&text, software_names, software_scope)
+    } else {
+        None
+    };
+    let software_scope = cooperation.map(|(scope, _)| scope).or(software_scope);
     let mounted_wechat = software_names.iter().any(|s| {
         s.contains("微信") || matches!(s.to_ascii_lowercase().as_str(), "weixin" | "wechat")
     });
@@ -411,9 +534,27 @@ pub(crate) fn understand_with_software(
             && requests_wechat_send(&text, Some("微信")));
     let draft = requests_wechat_draft(&text, previous_user);
     let wechat_status = scope::wechat_status_request(&text);
-    if send || draft || software_scope == Some(Scope::SoftwareControl) {
+    if send || draft || matches!(software_scope, Some(Scope::SoftwareControl | Scope::Work)) {
         execution = true;
         add(&mut actions, Action::Execute);
+    }
+    let focused = intent.filter(|_| {
+        !skill_install
+            && !desktop_launch
+            && !memory_change
+            && !send
+            && !draft
+            && !wechat_status
+            && software_scope.is_none()
+    });
+    if let Some(reason) = focused {
+        if tool_sets::by_reason(reason).is_some_and(|set| set.reads) {
+            research = true;
+            add(&mut actions, Action::Ask);
+        } else if !restriction {
+            execution = true;
+            add(&mut actions, Action::Execute);
+        }
     }
     let work = software_scope.is_some()
         || research
@@ -465,10 +606,19 @@ pub(crate) fn understand_with_software(
         Scope::SoftwareRead
     } else if let Some(scope) = software_scope {
         reasons.push("mounted_window_request");
+        if let Some((_, reason)) = cooperation {
+            reasons.push(reason);
+        }
         scope
     } else if restriction {
         reasons.push("explicit_read_only");
         Scope::Read
+    } else if desktop_launch && mode != WorkspaceMode::Create {
+        reasons.push("desktop_launch");
+        Scope::Work
+    } else if skill_install {
+        reasons.push("skill_install");
+        Scope::Work
     } else if uncertain_reference && execution {
         reasons.push("unresolved_reference");
         Scope::Conversation
@@ -485,6 +635,19 @@ pub(crate) fn understand_with_software(
         reasons.push("conversation_or_unspecified_action");
         Scope::Conversation
     };
+    if let Some(reason) = focused {
+        if scope == Scope::Work
+            || (scope == Scope::Read && tool_sets::by_reason(reason).is_some_and(|set| set.reads))
+        {
+            reasons.push(reason);
+        }
+    }
+    if protect_inputs && scope == Scope::Work {
+        reasons.push("preserve_inputs");
+    }
+    if public_lookup::offline(&text) {
+        reasons.push("offline");
+    }
     let constraints = if scope == Scope::WechatSend {
         vec!["one_message_approval"]
     } else if scope == Scope::WechatDraft {
@@ -495,6 +658,7 @@ pub(crate) fn understand_with_software(
         Vec::new()
     };
     Understanding {
+        composition: None,
         exchange,
         actions,
         domains,
@@ -516,9 +680,27 @@ pub struct SemanticLabels {
 }
 
 impl Understanding {
+    pub(crate) fn tool_set(&self) -> Option<&'static tool_sets::ToolSet> {
+        self.reasons
+            .iter()
+            .find_map(|reason| tool_sets::by_reason(reason))
+    }
+
     pub fn role(&self, mode: WorkspaceMode) -> Role {
-        if self.memory_change || mode == WorkspaceMode::Chat {
+        if self.composition.is_some()
+            || self.reasons.contains(&"agenda_write")
+            || self.reasons.contains(&"agenda_after_answer")
+            || self.tool_set().is_some()
+            || self.reasons.contains(&"multi_tool")
+            || self.reasons.contains(&"desktop_launch")
+            || self.reasons.contains(&"skill_trigger_change")
+            || self.reasons.contains(&"skill_only")
+        {
+            Role::General
+        } else if self.memory_change || mode == WorkspaceMode::Chat {
             Role::Daily
+        } else if self.reasons.contains(&"skill_install") {
+            Role::Development
         } else if matches!(
             self.scope,
             Scope::WechatDraft | Scope::WechatSend | Scope::SoftwareRead | Scope::SoftwareControl

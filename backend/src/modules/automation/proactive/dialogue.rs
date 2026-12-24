@@ -11,12 +11,12 @@ use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
-fn thread_id(workspace: Option<&str>) -> String {
+pub(super) fn thread_id(workspace: Option<&str>) -> String {
     let scope = workspace.map_or_else(|| "personal".to_string(), |id| format!("workspace:{id}"));
     format!("proactive-{}", sha256_hex(scope.as_bytes()))
 }
 
-fn excerpt(text: &str, limit: usize) -> String {
+pub(super) fn excerpt(text: &str, limit: usize) -> String {
     if contains_sensitive_content(text) {
         return "这段内容含敏感信息，请在原位置核对。".into();
     }
@@ -30,33 +30,32 @@ fn excerpt(text: &str, limit: usize) -> String {
 }
 
 fn compose(goal: &Goal, tone: &str) -> String {
-    let finding = &goal.finding;
-    let title = excerpt(&finding.title, 80);
-    let evidence = excerpt(&finding.evidence, 200);
-    let action = excerpt(&finding.action, 220);
-    let next = excerpt(&finding.next, 160);
+    let opening = super::initiative::opening(goal, tone);
+    let title = opening.subject;
     let lead = match tone {
         "brief" => title,
-        "companion" => format!("我留意到一件和你有关的事，想和你聊聊「{title}」。"),
-        _ => format!("我在跟进「{title}」。"),
+        "companion" => format!("刚才又想起你提过的「{title}」。"),
+        _ => format!("关于「{title}」"),
     };
-    let mut message = format!("**{lead}**\n\n{action}");
-    if !evidence.is_empty() {
-        message.push_str(&format!("\n\n依据　{evidence}"));
+    let mut parts = vec![format!("**{lead}**")];
+    if !opening.thought.is_empty() {
+        parts.push(opening.thought);
     }
-    if let Some(review) = goal
-        .review
-        .as_deref()
-        .filter(|text| !text.trim().is_empty())
-    {
-        message.push_str(&format!("\n\n复盘　{}", excerpt(review, 240)));
+    if tone != "brief" && goal.finding.kind != "manual" {
+        let evidence = excerpt(&goal.finding.evidence, 200);
+        if !evidence.is_empty() {
+            parts.push(evidence);
+        }
     }
-    if !next.is_empty() {
-        message.push_str(&format!("\n\n下一步　{next}"));
-    }
-    message
+    parts.push(opening.question);
+    parts.join("\n\n")
 }
 
+pub(super) fn post_id(thread: &str, goal: &Goal) -> Option<String> {
+    let key =
+        serde_json::to_vec(&(thread, &goal.id, &goal.finding.fingerprint, &goal.review)).ok()?;
+    Some(format!("proactive-message-{}", sha256_hex(&key)))
+}
 pub(super) fn deliver(
     server: &AppServer,
     goal: &Goal,
@@ -65,6 +64,31 @@ pub(super) fn deliver(
 ) -> Result<String, String> {
     let finding = &goal.finding;
     let scope = finding.workspace_id.as_deref();
+    let conversation = thread_id(scope);
+    let key = serde_json::to_vec(&(&conversation, &goal.id, &finding.fingerprint, &goal.review))
+        .map_err(|e| e.to_string())?;
+    post(server, scope, &key, &compose(goal, tone), now, Some(goal))
+}
+
+pub(super) fn greet(
+    server: &AppServer,
+    date: &str,
+    opening: &super::initiative::Invitation,
+    now: i64,
+) -> Result<String, String> {
+    let key = format!("daily-conversation:{date}");
+    let text = format!("**{}**\n\n{}", opening.subject, opening.question);
+    post(server, None, key.as_bytes(), &text, now, None)
+}
+
+fn post(
+    server: &AppServer,
+    scope: Option<&str>,
+    key: &[u8],
+    text: &str,
+    now: i64,
+    goal: Option<&Goal>,
+) -> Result<String, String> {
     let conversation = thread_id(scope);
     // Share the same per-conversation gate as normal turns and approval resumes.
     // Skip this opportunity rather than waiting inside a synchronous scheduler.
@@ -80,20 +104,12 @@ pub(super) fn deliver(
     if server.active_tasks.lock().contains_key(&conversation) {
         return Err("当前对话仍在运行".into());
     }
-    let key = serde_json::to_vec(&(&conversation, &goal.id, &finding.fingerprint, &goal.review))
-        .map_err(|e| e.to_string())?;
-    let id = format!("proactive-message-{}", sha256_hex(&key));
-    append(
-        &server.db,
-        scope,
-        &conversation,
-        &id,
-        &compose(goal, tone),
-        now,
-    )?;
+    let id = format!("proactive-message-{}", sha256_hex(key));
+    append_with_source(&server.db, scope, &conversation, &id, text, now, goal)?;
     Ok(conversation)
 }
 
+#[cfg(test)]
 fn append(
     db: &Database,
     scope: Option<&str>,
@@ -101,6 +117,17 @@ fn append(
     id: &str,
     text: &str,
     now: i64,
+) -> Result<(), String> {
+    append_with_source(db, scope, conversation, id, text, now, None)
+}
+fn append_with_source(
+    db: &Database,
+    scope: Option<&str>,
+    conversation: &str,
+    id: &str,
+    text: &str,
+    now: i64,
+    goal: Option<&Goal>,
 ) -> Result<(), String> {
     let mut conn = db.conn();
     let tx = conn
@@ -163,11 +190,55 @@ fn append(
             .map_err(err)?;
         }
     }
+    let mut body = text.to_owned();
+    let mut binding = None;
+    if let Some(g) = goal.filter(|g| {
+        matches!(
+            g.finding.kind.as_str(),
+            "conversation" | "research" | "manual"
+        ) && g
+            .finding
+            .route
+            .as_deref()
+            .is_some_and(|s| s.starts_with("/chat/"))
+    }) {
+        let ctx = super::continuity::for_post(&tx, g)
+            .map_err(err)?
+            .ok_or("无法核实原消息，请回到原对话重新选择。")?;
+        if g.finding.kind != "manual" {
+            if ctx.closed {
+                return Err("原对话已经结束这项跟进。".into());
+            }
+            if ctx.scheduled || ctx.plan.is_some() {
+                return Err("该事项已有待办，不再重复提醒。".into());
+            }
+            if !g.finding.evidence.starts_with(&ctx.narrative()) {
+                return Err("原对话已经变化，请刷新跟进。".into());
+            }
+            if ctx.request.is_some() {
+                let opening = super::initiative::opening(g, "balanced");
+                body = format!(
+                    "**关于「{}」**\n\n{}\n\n{}",
+                    opening.subject,
+                    ctx.narrative(),
+                    opening.question
+                );
+            } else if !body.contains(&excerpt(&ctx.original, 64)) {
+                body = format!("{}\n\n{}", ctx.narrative(), body);
+            }
+        }
+        if let Some((before, last)) = body.rsplit_once("\n\n") {
+            body = format!("{before}\n\n[查看原话]({})\n\n{last}", ctx.origin.url());
+        } else {
+            body.push_str(&format!("\n\n[查看原话]({})", ctx.origin.url()));
+        }
+        binding = Some((ctx.origin, g));
+    }
     let message = MessageRow {
         id: id.into(),
         conversation_id: conversation.into(),
         role: "assistant".into(),
-        content: text.into(),
+        content: body,
         tool_calls: None,
         tool_call_id: None,
         tool_name: None,
@@ -175,6 +246,10 @@ fn append(
         created_at: now,
     };
     insert_chat_message_on(&tx, &message, None)?;
+    if let Some((origin, g)) = binding {
+        tx.execute("INSERT INTO proactive_message_sources(post_id,goal_id,source_chat,cue_id,subject_id,kind) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![id,g.id,origin.chat,origin.cue,origin.subject,g.finding.kind]).map_err(err)?;
+    }
     tx.execute(
         "UPDATE conversations SET updated_at=max(updated_at,?2) WHERE id=?1",
         params![conversation, now],

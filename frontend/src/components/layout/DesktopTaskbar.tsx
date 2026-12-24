@@ -1,7 +1,9 @@
 import SystemNotifications from "../../features/notifications/SystemNotifications";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Sun, Sparkles, AppWindow, ChevronUp, LayoutGrid, Minus, Monitor, Search, X, PanelsLeftBottom, PanelTop, PanelBottom } from "lucide-react";
+import { AppWindow, ChevronDown, Ellipsis, Minus, Search, Settings, X, PanelsLeftBottom, PanelTop, PanelBottom } from "lucide-react";
 import { useLocation } from "react-router-dom";
+import PaperBoat from "../ui/PaperBoat";
+import { openCommandPalette } from "../ui/CommandPalette";
 import WorkspaceIcon from "../ui/WorkspaceIcon";
 import { useDialogFocusLifecycle } from "../ui/useDialogFocusLifecycle";
 import { DESKTOP_APPS, desktopAppFor, searchDesktopApps } from "./desktopApps";
@@ -23,15 +25,16 @@ interface Props {
 export default function DesktopTaskbar({ openRoute, localNavigate }: Props) {
   const location = useLocation();
   const [stage,setStage]=useState(false);
-  const stageButton=useRef<HTMLButtonElement>(null);
+  const moreButton=useRef<HTMLButtonElement>(null);
   const stagePanel=useRef<HTMLElement>(null);
   useEffect(()=>{
     if(!stage) return;
+    stagePanel.current?.focus();
     function dismiss(event:PointerEvent){
-      if(!stagePanel.current?.contains(event.target as Node) && !stageButton.current?.contains(event.target as Node)) setStage(false);
+      if(!stagePanel.current?.contains(event.target as Node)) setStage(false);
     }
     function escape(event:KeyboardEvent){
-      if(event.key==="Escape"){event.stopPropagation();setStage(false);stageButton.current?.focus();}
+      if(event.key==="Escape"){event.stopPropagation();setStage(false);moreButton.current?.focus();}
     }
     document.addEventListener("pointerdown",dismiss,true);
     document.addEventListener("keydown",escape,true);
@@ -39,23 +42,24 @@ export default function DesktopTaskbar({ openRoute, localNavigate }: Props) {
   },[stage]);
   useEffect(()=>{setStage(false);},[location.key]);
   const [top,setTop]=useState(()=>localStorage.getItem("yilian.desktop.bar")!=="bottom");
-  const [time,setTime]=useState(()=>new Date());
-  useEffect(()=>{
-    const timer=setInterval(()=>setTime(new Date()),15000);
-    return ()=>clearInterval(timer);
-  },[]);
   const { preferences } = useProductPreferences();
   const [menu, setMenu] = useState<"apps" | "windows" | null>(null);
+  const [time,setTime]=useState(()=>new Date());
+  useEffect(()=>{
+    if(menu!=="windows") return;
+    setTime(new Date());
+    const timer=setInterval(()=>setTime(new Date()),15000);
+    return ()=>clearInterval(timer);
+  },[menu]);
   const [query, setQuery] = useState("");
   const [windows, setWindows] = useState<DesktopWindowInfo[]>([]);
   const [local, setLocal] = useState<LocalTask[]>([]);
   const previousTask = useRef<string>();
   const search = useRef<HTMLInputElement>(null);
   const appsButton = useRef<HTMLButtonElement>(null);
-  const windowsButton = useRef<HTMLButtonElement>(null);
-  const bar = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const close = useCallback(() => setMenu(null), []);
-  const panel = useDialogFocusLifecycle({open:menu !== null,onClose:close});
+  const panel = useDialogFocusLifecycle({open:menu !== null,onClose:close,returnFocusRef:trigger});
   const active = desktopAppFor(location.pathname);
   const native = isNativeDesktop();
   const [service,setService] = useState<"connecting"|"healthy"|"offline">("connecting");
@@ -124,10 +128,14 @@ export default function DesktopTaskbar({ openRoute, localNavigate }: Props) {
   useEffect(() => {
     if (!menu) return;
     if (menu === "apps") search.current?.focus();
-    const outside = (event: PointerEvent) => {if (event.target instanceof Node && !bar.current?.contains(event.target)) close();};
+    else panel.current?.focus();
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!panel.current?.contains(target) && !moreButton.current?.contains(target) && !appsButton.current?.contains(target)) close();
+    };
     document.addEventListener("pointerdown",outside);
     return () => document.removeEventListener("pointerdown",outside);
-  }, [menu,close]);
+  }, [menu,close,panel]);
 
   const choose = (route:string) => {close();openRoute(route);};
   const command = (id:string, action:"focus"|"minimize"|"close") => {
@@ -148,56 +156,78 @@ export default function DesktopTaskbar({ openRoute, localNavigate }: Props) {
   }));
   const localTasks = local.filter(task => task.id!=="proactive" && task.id!=="today" && !windows.some(window => window.module === desktopWindowModule(task.route)));
   const windowCount = windows.length + localTasks.length;
-  const toggleMenu = (next:"apps"|"windows") => {setQuery("");setMenu(current => current === next ? null : next);};
+  const toggleMenu = (next:"apps"|"windows") => {
+    trigger.current = next === "apps" ? appsButton.current : moreButton.current;
+    setStage(false);
+    setQuery("");
+    setMenu(current => current === next ? null : next);
+  };
   const stageVisible=stage && windowCount>0;
   const placeBar=()=>{localStorage.setItem("yilian.desktop.bar",top?"bottom":"top");setTop(!top);close();};
   const positionLabel=top?"状态栏移到底部":"状态栏置顶";
-  return <><nav className="desktop-taskbar" data-placement={top?"top":"bottom"} aria-label="桌面任务栏" ref={bar}>
-    <button type="button" ref={appsButton} className="desk-apps-trigger" aria-expanded={menu==="apps"} aria-haspopup="dialog" onClick={()=>toggleMenu("apps")}><LayoutGrid size={19}/>应用</button>
-    <button type="button" className="desk-home-trigger" aria-label="显示管理台" title="显示管理台" aria-current={location.pathname==="/desktop"?"page":undefined} onClick={()=>{close();localNavigate("/desktop");}}><Monitor size={19}/><span>管理台</span></button>
-    <div className="desk-task-strip" aria-label="已打开的工作">
-      {windows.map(item=><button key={item.module} type="button" className="desk-task-button" aria-label={"切换到"+item.title} title={item.title} data-minimized={item.minimized||undefined} onClick={()=>command(item.module,"focus")}><AppWindow size={16}/><span>{item.title}</span></button>)}
-      {localTasks.map(task=><button key={task.id} type="button" className="desk-task-button" aria-current={active?.id === task.id?"page":undefined} aria-label={"切换到"+task.title} title={task.title} onClick={()=>restore(task)}><WorkspaceIcon name={desktopAppFor(task.route.split(/[?#]/)[0])?.workspaceIcon ?? "more"} size={17} variant="mono"/><span>{task.title}</span></button>)}
-    </div>
-    <button type="button" className="desk-initiative" aria-label="今日计划" title="今日计划" aria-current={location.pathname==="/today"?"page":undefined} onClick={()=>choose("/today")}><Sun size={17}/><span>今天</span></button>
-    <button type="button" className="desk-initiative" aria-label="小涟动态" title="小涟动态 · 查看主动跟进与日记"
-      aria-current={location.pathname==="/proactive"?"page":undefined} onClick={()=>{close();localNavigate("/proactive");}}>
-      <Sparkles size={17}/><span>动态</span>
+  return <><nav className="desktop-taskbar" data-placement={top?"top":"bottom"} aria-label="桌面任务栏">
+    <button type="button" className="desk-brand" aria-label="显示管理台" title="返回桌面"
+      aria-current={isDesktopHome(location.pathname)?"page":undefined} onClick={()=>{close();localNavigate("/desktop");}}>
+      <PaperBoat size={28}/><strong>忆涟千言</strong>
     </button>
-    <button type="button" className="desk-stage-toggle" aria-label="台前调度" title="台前调度" aria-pressed={stage}
-      ref={stageButton} aria-expanded={stage} onClick={()=>{setStage(!stage);close();}}>
-      <PanelsLeftBottom size={17}/><span>台前调度</span>
-    </button>
-    <button type="button" className="desk-bar-place" aria-label={positionLabel} title={positionLabel} onClick={placeBar}>
-      {top?<PanelBottom size={16}/>:<PanelTop size={16}/>}
+    <button type="button" className="desk-link" aria-label="今日计划" aria-current={location.pathname==="/today"?"page":undefined}
+      onClick={()=>choose("/today")}>今日<span>计划</span></button>
+    <button type="button" className="desk-link" aria-label="小涟动态" title="查看主动跟进与日记"
+      aria-current={location.pathname==="/proactive"?"page":undefined} onClick={()=>{close();localNavigate("/proactive");}}>动态</button>
+    <button type="button" ref={appsButton} aria-label="应用" className="desk-link desk-apps-trigger"
+      aria-expanded={menu==="apps"} aria-haspopup="dialog" onClick={()=>toggleMenu("apps")}>应用<ChevronDown size={14}/></button>
+    <button type="button" className="desk-search-trigger" title="搜索应用和命令 (Ctrl+K)" aria-label="搜索应用和命令"
+      aria-keyshortcuts="Control+k" aria-haspopup="dialog" onClick={()=>{setStage(false);openCommandPalette();}}>
+      <Search size={18}/>
     </button>
     <SystemNotifications/>
-    <button type="button" className="desk-service-status" title={"本地服务：" + serviceLabel} aria-label={"本地服务：" + serviceLabel} onClick={()=>choose("/system")}>
-      <span aria-hidden="true" data-service={service}/>
+    <button type="button" className="desk-settings" aria-label="设置" title="设置 (Ctrl+,)" aria-current={location.pathname==="/settings"?"page":undefined} onClick={()=>choose("/settings")}><Settings size={18}/></button>
+    <button type="button" ref={moreButton} className="desk-more" aria-label="更多"
+      title={service==="offline" ? "更多 · 本地服务未连接" : "更多 · 窗口与布局"} aria-expanded={menu==="windows"}
+      aria-haspopup="dialog" onClick={()=>toggleMenu("windows")}>
+      <Ellipsis size={20}/>
+      {service==="offline" && <span className="desk-offline" role="status"><span className="sr-only">本地服务未连接</span></span>}
     </button>
-    <button type="button" ref={windowsButton} className="desk-window-trigger" aria-label="窗口列表" title="窗口列表" aria-expanded={menu==="windows"} aria-haspopup="dialog" onClick={()=>toggleMenu("windows")}><AppWindow size={18}/><span>窗口</span><b>{windowCount}</b><ChevronUp size={14}/></button>
-    <time className="desk-bar-time" title={time.toLocaleDateString()}>{time.toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})}</time>
     {menu && <div className="desk-backdrop" aria-hidden="true" onClick={close}/>}
     {menu && <section className={"desk-popover desk-popover-"+menu} ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={menu==="apps"?"应用启动器":"窗口管理"}>
-      <header><h2>{menu==="apps"?"应用":"打开的窗口"}</h2><button type="button" aria-label="关闭面板" onClick={close}><X size={18}/></button></header>
+      <header><h2>{menu==="apps"?"应用":"打开的窗口"}</h2><button type="button" aria-label="关闭面板" onClick={close}><X size={17}/></button></header>
       {menu==="apps" ? <>
         <label className="desk-app-search"><Search size={16}/><input ref={search} type="search" aria-label="搜索应用" placeholder="搜索应用" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if (!e.nativeEvent.isComposing && e.key==="Enter" && apps[0]) {e.preventDefault();choose(apps[0].to);}}}/></label>
         <div className="desk-app-groups">{(["core","capability","system"] as const).map((group,i)=>{
           const items=apps.filter(app=>app.group===group);
           return items.length>0 && <section key={group}><h3>{["工作","工具","系统"][i]}</h3><div className="desk-app-grid">{items.map(app=><button key={app.id} type="button" onClick={()=>choose(app.to)}><WorkspaceIcon name={app.workspaceIcon} size={23}/><span>{app.label}</span></button>)}</div></section>;
         })}{apps.length===0 && <p role="status">没有找到匹配的应用</p>}</div>
-      </> : <div className="desk-window-list">
+      </> : <>
+      <div className="desk-window-list" role="group" aria-label="窗口列表">
         {windowCount===0 && <p>还没有打开的窗口</p>}
         {windows.map(item=><div key={item.module}><button className="desk-window-name" onClick={()=>command(item.module,"focus")}><AppWindow size={16}/>{item.title}{item.minimized && <small>已最小化</small>}</button>
           {!item.minimized && <button aria-label={"最小化"+item.title} title="最小化" onClick={()=>command(item.module,"minimize")}><Minus size={16}/></button>}
           <button aria-label={"关闭"+item.title} title="关闭窗口" onClick={()=>command(item.module,"close")}><X size={16}/></button></div>)}
-        {localTasks.map(task=><div key={task.id}><button className="desk-window-name" onClick={()=>restore(task)}><AppWindow size={16}/>{task.title}</button><button aria-label={"关闭"+task.title} onClick={()=>closeLocal(task)}><X size={16}/></button></div>)}
-      </div>}
+        {localTasks.map(task=><div key={task.id}>
+          <button type="button" className="desk-window-name" aria-current={task.id===active?.id?"page":undefined}
+            title={task.detail || task.title} onClick={()=>restore(task)}>
+            <WorkspaceIcon name={desktopAppFor(task.route.split(/[?#]/)[0])?.workspaceIcon ?? "more"} size={18} variant="color"/>
+            {task.title}
+          </button>
+          <button type="button" aria-label={"关闭"+task.title} title={"关闭"+task.title} onClick={()=>closeLocal(task)}><X size={16}/></button>
+        </div>)}
+      </div>
+      <div className="desk-layout-actions">
+        <button type="button" onClick={()=>{close();setStage(true);}}><PanelsLeftBottom size={16}/>台前调度</button>
+        <button type="button" onClick={placeBar}>{top?<PanelBottom size={16}/>:<PanelTop size={16}/>}{positionLabel}</button>
+      </div>
+      <footer>
+        <button type="button" className="desk-service-status" onClick={()=>choose("/system")}>
+          <span aria-hidden="true" data-service={service}/>本地服务{serviceLabel}
+        </button>
+        <time title={time.toLocaleDateString()}>{time.toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})}</time>
+      </footer>
+      </>}
     </section>}
   </nav>
-  {stage && <aside ref={stagePanel} className="desk-stage stage-panel" aria-label="台前调度窗口" data-top={top}>
+  {stage && <aside ref={stagePanel} tabIndex={-1} className="desk-stage stage-panel" aria-label="台前调度窗口" data-top={top}>
     <header><PanelsLeftBottom size={17}/><strong>台前</strong><small>{windowCount} 项</small>
-      <button type="button" aria-label="收起台前调度" onClick={()=>{setStage(false);stageButton.current?.focus();}}><X size={16}/></button>
+      <button type="button" aria-label="收起台前调度" onClick={()=>{setStage(false);moreButton.current?.focus();}}><X size={16}/></button>
     </header>
     <div className="stage-list">
     {!stageVisible && <p>最近访问的页面会留在这里。</p>}

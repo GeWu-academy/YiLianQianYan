@@ -3,10 +3,23 @@ import { ChevronLeft, ChevronRight, Download, Minus, Plus } from "lucide-react";
 import Modal from "../../components/ui/Modal";
 import { getResourceContent, getResourcePreview, type PreviewBlock, type ResourcePreview } from "../../api/resources";
 import { getWorkspaceFileContent, getWorkspaceFilePreview } from "../../api/workspaceFiles";
+import { downloadOutput, type OutputRef } from "../../api/outputs";
 import { OfflinePage, HtmlSourceToggle } from "./InteractivePreview";
 import "./resourceCards.css";
 
-export type PreviewSource = { kind: "resource"; id: string } | { kind: "workspace"; workspaceId: string; path: string };
+export type PreviewSource =
+  | { kind: "resource"; id: string }
+  | { kind: "workspace"; workspaceId: string; path: string }
+  | { kind: "output"; output: OutputRef; workspaceId?: string; preview: ResourcePreview };
+
+// Keep each source on its original, permission-checked read path.
+function readContent(source: PreviewSource, signal?: AbortSignal) {
+  switch (source.kind) {
+    case "resource": return getResourceContent(source.id, signal);
+    case "workspace": return getWorkspaceFileContent(source.workspaceId, source.path, signal);
+    case "output": return downloadOutput(source.output, source.workspaceId, signal);
+  }
+}
 
 function Table({ rows }: { rows: string[][] }) {
   return <div className="resource-preview-table-scroll"><table className="resource-preview-table"><tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>;
@@ -52,7 +65,8 @@ export function ResourcePreviewPane({ file, source, onMetadataChange }: PreviewP
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [showSource, setShowSource] = useState(false);
-  const html = /\.html?$/i.test(file.name);
+  const html = /\.html?$/i.test(file.name) || (source.kind === "output" && preview?.kind === "text" &&
+    /^\s*(?:<!doctype\s+html\b|<html[\s>])/i.test(fullText ?? ""));
   const [zoom, setZoom] = useState(100);
   const [actualPixels, setActualPixels] = useState(false);
   const [sheet, setSheet] = useState(0);
@@ -62,29 +76,37 @@ export function ResourcePreviewPane({ file, source, onMetadataChange }: PreviewP
   const contentRef = useRef<HTMLDivElement>(null);
   const [documentMatches, setDocumentMatches] = useState<Range[]>([]);
   const resourceId = source.kind === "resource" ? source.id : "";
-  const workspaceId = source.kind === "workspace" ? source.workspaceId : "";
+  const workspaceId = source.kind === "resource" ? "" : source.workspaceId;
   const workspacePath = source.kind === "workspace" ? source.path : "";
+  const projection = source.kind === "output" ? source.preview : null;
 
   useEffect(() => {
     const abort = new AbortController(); let objectUrl = "";
     void (async () => {
-      const result = source.kind === "resource" ? await getResourcePreview(resourceId, abort.signal) : await getWorkspaceFilePreview(workspaceId, workspacePath, abort.signal);
+      const result = source.kind === "output" ? source.preview : source.kind === "resource" ? await getResourcePreview(resourceId, abort.signal) : await getWorkspaceFilePreview(source.workspaceId, workspacePath, abort.signal);
       if (abort.signal.aborted) return;
       setPreview(result);
       if (result.status !== "ready") return;
       if (["image", "pdf", "audio", "video", "text"].includes(result.kind)) {
-        const bytes = source.kind === "resource" ? await getResourceContent(resourceId, abort.signal) : await getWorkspaceFileContent(workspaceId, workspacePath, abort.signal);
+        const bytes = await readContent(source, abort.signal);
         if (abort.signal.aborted) return;
-        if (result.kind === "text") setFullText(await bytes.text());
-        else { objectUrl = URL.createObjectURL(bytes); setUrl(objectUrl); }
+        if (result.kind === "text") {
+          const text = await bytes.text();
+          if (!abort.signal.aborted) setFullText(text);
+        } else {
+          const media = result.kind === "pdf" || result.kind === "audio" || result.kind === "video";
+          objectUrl = URL.createObjectURL(media && result.mime_type !== bytes.type
+            ? bytes.slice(0,bytes.size,result.mime_type) : bytes);
+          setUrl(objectUrl);
+        }
       }
     })().catch(cause => { if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : "无法读取预览"); });
     return () => { abort.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [source.kind, resourceId, workspaceId, workspacePath]);
+  }, [source.kind, resourceId, workspaceId, workspacePath, projection]);
 
   async function download() {
     setDownloading(true);
-    try { const bytes = source.kind === "resource" ? await getResourceContent(resourceId) : await getWorkspaceFileContent(workspaceId, workspacePath); const href = URL.createObjectURL(bytes); const link = document.createElement("a"); link.href = href; link.download = file.name; link.click(); window.setTimeout(() => URL.revokeObjectURL(href), 1000); }
+    try { const bytes = await readContent(source); const href = URL.createObjectURL(bytes); const link = document.createElement("a"); link.href = href; link.download = file.name; link.click(); window.setTimeout(() => URL.revokeObjectURL(href), 1000); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "下载失败"); }
     finally { setDownloading(false); }
   }
@@ -169,7 +191,7 @@ export function ResourcePreviewPane({ file, source, onMetadataChange }: PreviewP
 }
 
 export default function ResourcePreviewDialog({ file, source, onClose }: PreviewProps & { onClose: () => void }) {
-  const identity = source.kind === "resource" ? `resource:${source.id}` : `workspace:${source.workspaceId}:${source.path}`;
+  const identity = source.kind === "resource" ? `resource:${source.id}` : source.kind === "output" ? `output:${source.output.id}` : `workspace:${source.workspaceId}:${source.path}`;
   return <Modal open layout="viewer" onClose={onClose} title={file.name} size="xl" className="resource-preview-dialog">
     <ResourcePreviewPane key={identity} file={file} source={source}/>
   </Modal>;

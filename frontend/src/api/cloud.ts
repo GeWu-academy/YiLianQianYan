@@ -76,13 +76,33 @@ export interface CloudSyncResponse {
   sync: CloudSyncStatus;
 }
 
-export interface SearchConfig {
-  provider: "anysearch";
+export interface SavedSearchProvider {
+  provider: string;
+  provider_account_id: string | null;
+  official?: boolean;
   base_url: string;
   configured: boolean;
   credential_state: "anonymous" | "local_only";
 }
 
+export interface SearchConfig extends SavedSearchProvider {
+  auto_switch: boolean;
+  providers: SavedSearchProvider[];
+}
+
+export const searchProviders = [
+  { value:"anysearch",label:"AnySearch",baseUrl:"https://api.anysearch.com" },
+  { value:"tavily",label:"Tavily",baseUrl:"https://api.tavily.com" },
+  { value:"brave",label:"Brave Search",baseUrl:"https://api.search.brave.com" },
+  { value:"bocha",label:"博查",baseUrl:"https://api.bochaai.com" },
+  { value:"deepseek",label:"DeepSeek 搜索",baseUrl:"https://api.deepseek.com/v1" },
+];
+export function searchProviderName(id:string){
+  return searchProviders.find(p=>p.value===id)?.label ?? id;
+}
+export function searchOrder(config:SearchConfig) {
+  return [config.provider,...(config.auto_switch ? (config.providers??[]).filter(p=>p.configured && p.provider!==config.provider).map(p=>p.provider):[])];
+}
 export interface SearchResult {
   title: string;
   url: string;
@@ -91,6 +111,8 @@ export interface SearchResult {
 }
 
 export interface SearchResponse {
+  provider?:string;
+  attempts?:string[];
   request_id: string;
   results: SearchResult[];
   total_results: number;

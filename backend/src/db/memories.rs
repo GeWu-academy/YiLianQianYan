@@ -23,6 +23,24 @@ pub struct Memory {
     pub updated_at: i64,
 }
 
+impl Memory {
+    pub(crate) fn is_annotation(&self) -> bool {
+        self.category == "note"
+            && self
+                .metadata
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                .is_some_and(|v| {
+                    v["annotation_id"].is_string() && v["source_message_id"].is_string()
+                })
+    }
+}
+
+mod annotations;
+pub(crate) use annotations::{
+    annotation_request, note_query, skip_annotations, AnnotationRequest, NoteScope,
+};
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateMemoryRequest {
     pub content: String,
@@ -313,11 +331,27 @@ impl Database {
         req: &CreateMemoryRequest,
         scope: MemoryScope,
     ) -> Result<Memory, String> {
+        self.save_memory_with_receipt(req, scope)
+            .map(|(memory, _)| memory)
+    }
+
+    /// Observe the existing duplicate check and the insert in the same transaction.
+    pub(crate) fn save_memory_with_receipt(
+        &self,
+        req: &CreateMemoryRequest,
+        scope: MemoryScope,
+    ) -> Result<(Memory, bool), String> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(|error| error.to_string())?;
+        let changes = || {
+            tx.query_row("SELECT total_changes()", [], |r| r.get::<_, i64>(0))
+                .map_err(|e| e.to_string())
+        };
+        let before = changes()?;
         let memory = Self::create_memory_on(&tx, req, scope, None)?;
+        let inserted = changes()? != before;
         tx.commit().map_err(|error| error.to_string())?;
-        Ok(memory)
+        Ok((memory, inserted))
     }
 
     pub(super) fn create_memory_on(
@@ -880,10 +914,25 @@ impl Database {
         let mut scored: Vec<ScoredMemory> = permitted
             .into_iter()
             .filter_map(|(mem, revision, memory_scope, fts_match)| {
-                let text_score =
+                let note = scope.include_conversation_pins
+                    && memory_scope == MemoryScope::Conversation
+                    && mem.is_annotation();
+                if note && skip_annotations(&query.q) {
+                    return None;
+                }
+                // Labels shared by every selection must not count as topic matches.
+                let text_score = if note {
+                    let raw = mem
+                        .content
+                        .trim_start_matches("摘录「")
+                        .replace("」\nAI 辅助注释　", " ")
+                        .replace("」\n个人注释　", " ");
+                    lexical_query.score(&raw)
+                } else {
                     lexical_query
                         .score(&mem.content)
-                        .max(if fts_match { 0.25 } else { 0.0 });
+                        .max(if fts_match { 0.25 } else { 0.0 })
+                };
 
                 // Vector score
                 let vector_score = if use_hybrid {
@@ -902,8 +951,9 @@ impl Database {
 
                 // Candidate filtering
                 let relevant = text_score > 0.0 || vector_score >= MIN_VECTOR_RELEVANCE;
-                let pinned =
-                    scope.include_conversation_pins && memory_scope == MemoryScope::Conversation;
+                let pinned = scope.include_conversation_pins
+                    && memory_scope == MemoryScope::Conversation
+                    && !note;
                 if !relevant && !pinned {
                     return None;
                 }
@@ -946,8 +996,7 @@ impl Database {
                 .then_with(|| b.memory.updated_at.cmp(&a.memory.updated_at))
         });
 
-        let top_k = query.top_k.clamp(1, MAX_TOP_K);
-        scored.truncate(top_k);
+        scored.truncate(query.top_k.clamp(1, MAX_TOP_K));
         Ok(scored)
     }
 

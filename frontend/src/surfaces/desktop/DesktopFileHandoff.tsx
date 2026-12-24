@@ -8,7 +8,9 @@ import { AttachmentQueue, type Attachment } from "../../features/resources/attac
 import ResourceAttachments from "../../features/resources/ResourceAttachments";
 import { isNativeDesktop, openDesktopWindow } from "./desktopWindows";
 
-export default function DesktopFileHandoff({surface, blocked}: {surface: RefObject<HTMLElement>; blocked:boolean}) {
+export default function DesktopFileHandoff({surface, blocked, text, onTransferred}: {
+  surface: RefObject<HTMLElement>; blocked:boolean; text:string; onTransferred:()=>void;
+}) {
   const picker = useRef<HTMLInputElement>(null);
   const queue = useRef<AttachmentQueue | null>(null);
   const conversation = useRef<string | null>(null);
@@ -63,20 +65,22 @@ export default function DesktopFileHandoff({surface, blocked}: {surface: RefObje
       const id=conversation.current ?? (await createConversation(resources[0].name,{useDefaultWorkspace:true})).id;
       conversation.current=id;
       const route="/chat/"+encodeURIComponent(id);
-      const state={ desktopFileDraft: {conversationId:id, resources} };
+      const state={ desktopFileDraft: {conversationId:id, resources, text} };
       if (isNativeDesktop()) await openDesktopWindow(route,state);
       else navigate(route,{state});
+      onTransferred();
       clear();
     } catch(cause) {setError(cause instanceof Error ? cause.message : String(cause));}
     finally {pending.current=false;setBusy(false);}
   }
   return <>
-    <button type="button" onClick={()=>picker.current?.click()} title="选择文件，或把文件拖到桌面"><Paperclip size={15}/>带文件聊天</button>
+    <button type="button" className="lake-attach" aria-label="带文件聊天" onClick={()=>picker.current?.click()} title="选择文件，或把文件拖到桌面"><Paperclip size={16}/><span>带文件聊天</span></button>
     <input ref={picker} hidden type="file" multiple aria-label="选择聊天文件" onChange={e=>{add(Array.from(e.target.files??[]));e.target.value="";}}/>
     {dragging && <div className="desk-file-target" role="status"><Files size={34}/>松开文件，带入对话</div>}
     <Modal open={open} onClose={clear} closeDisabled={busy} title="带文件聊天" layout="editor" footer={<>
       <Button variant="secondary" disabled={busy} onClick={clear}>取消</Button>
       <Button loading={busy} disabled={!ready || busy} onClick={()=>void start()}>打开聊天草稿</Button></>}>
+      {text && <p className="lake-attachment-message">{text}</p>}
       <ResourceAttachments items={active} disabled={busy} onRemove={id=>queue.current?.remove(id)} onRetry={id=>{void queue.current?.retry(id);}}/>
       <Button variant="ghost" disabled={busy} onClick={()=>picker.current?.click()}>继续选文件</Button>
       {error && <p role="alert">{error}</p>}

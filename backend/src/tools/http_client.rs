@@ -10,6 +10,9 @@ use std::time::Duration;
 use super::trait_def::{RiskLevel, Tool, ToolResult};
 use crate::safety::grant::{classify_ip, parse_network_target, NetworkZone};
 use crate::utils::text::truncate_chars;
+mod download;
+pub(crate) mod fetch;
+pub(crate) use download::{verified_image, DownloadImage};
 
 const SAFE_RESPONSE_HEADERS: &[&str] = &[
     "content-type",
@@ -153,25 +156,18 @@ impl Tool for HttpRequestTool {
 }
 
 impl HttpRequestTool {
-    async fn execute_request(
+    async fn authorized_client(
         &self,
-        args: serde_json::Value,
+        raw_url: &str,
+        method: &str,
+        timeout_ms: u64,
         context: &crate::tools::trait_def::ToolExecutionContext,
-    ) -> ToolResult {
-        let raw_url = args["url"].as_str().unwrap_or("");
+    ) -> Result<(reqwest::Client, url::Url), String> {
         if raw_url.is_empty() {
-            return ToolResult::error("url不能为空");
+            return Err("url不能为空".into());
         }
-        let url = match url::Url::parse(raw_url) {
-            Ok(url) => url,
-            Err(_) => return ToolResult::error("URL格式无效"),
-        };
-        let target = match parse_network_target(raw_url) {
-            Ok(target) => target,
-            Err(error) => return ToolResult::error(error),
-        };
-        let method = args["method"].as_str().unwrap_or("GET").to_uppercase();
-        let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(30000).min(300000);
+        let url = url::Url::parse(raw_url).map_err(|_| "URL格式无效")?;
+        let target = parse_network_target(raw_url)?;
         let port = target
             .port
             .unwrap_or(if target.scheme.eq_ignore_ascii_case("http") {
@@ -180,28 +176,36 @@ impl HttpRequestTool {
                 443
             });
         let Some(crate::safety::grant::AuthorizedResource::Network { zone, .. }) =
-            context.authorized_network(&target.scheme, &target.host, port, &method)
+            context.authorized_network(&target.scheme, &target.host, port, method)
         else {
-            return ToolResult::error("HTTP请求缺少安全网关创建的网络授权证据");
+            return Err("HTTP请求缺少安全网关创建的网络授权证据".into());
         };
-
-        let addresses = match self.resolver.resolve(&target.host, port).await {
-            Ok(addresses) => addresses,
-            Err(error) => return ToolResult::error(error),
-        };
-        if let Err(error) = validate_resolved_addresses(*zone, &addresses) {
-            return ToolResult::error(error);
-        }
-
-        let client = match reqwest::Client::builder()
+        let addresses = self.resolver.resolve(&target.host, port).await?;
+        validate_resolved_addresses(*zone, &addresses)?;
+        let client = reqwest::Client::builder()
             .timeout(Duration::from_millis(timeout_ms))
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .resolve_to_addrs(&target.host, &addresses)
             .build()
+            .map_err(|error| format!("创建HTTP客户端失败: {error}"))?;
+        Ok((client, url))
+    }
+
+    async fn execute_request(
+        &self,
+        args: serde_json::Value,
+        context: &crate::tools::trait_def::ToolExecutionContext,
+    ) -> ToolResult {
+        let raw_url = args["url"].as_str().unwrap_or("");
+        let method = args["method"].as_str().unwrap_or("GET").to_uppercase();
+        let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(30000).min(300000);
+        let (client, url) = match self
+            .authorized_client(raw_url, &method, timeout_ms, context)
+            .await
         {
-            Ok(client) => client,
-            Err(error) => return ToolResult::error(format!("创建HTTP客户端失败: {error}")),
+            Ok(pair) => pair,
+            Err(error) => return ToolResult::error(error),
         };
 
         let mut request = match method.as_str() {

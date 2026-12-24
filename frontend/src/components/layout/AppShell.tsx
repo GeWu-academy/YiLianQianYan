@@ -18,6 +18,13 @@ export default function AppShell() {
   useScreenAwakePreference();
   const location = useLocation();
   const navigate = useNavigate();
+  // Keep unsent desktop text in this window only, never in browser storage.
+  const desktopDraft = useRef("");
+  useEffect(() => {
+    const reset = () => { desktopDraft.current = ""; };
+    window.addEventListener("yilian:profile-transition",reset);
+    return () => window.removeEventListener("yilian:profile-transition",reset);
+  }, []);
   const nav = useRef(navigate);
   nav.current = navigate;
   const owner = currentDesktopWindowModule();
@@ -67,7 +74,7 @@ export default function AppShell() {
     {owner ? <div className="desk-content-header"><button type="button" onClick={()=>openRoute("/desktop")}><LayoutGrid size={15}/>显示管理台</button></div> : null}
     <main ref={transition} className={APP_CONTENT_VIEWPORT_CLASS_NAME + " desktop-page-area workspace-region"}>
       <Suspense fallback={<RouteLoadingSurface/>}><RouteErrorBoundary>
-        {needsHandoff ? <p role="status">正在切换窗口…</p> : owner ? <DesktopLinkRouter owner={owner} sourceModule={module}><Outlet/></DesktopLinkRouter> : <Outlet/>}
+        {needsHandoff ? <p role="status">正在切换窗口…</p> : owner ? <DesktopLinkRouter owner={owner} sourceModule={module}><Outlet/></DesktopLinkRouter> : <Outlet context={desktopDraft}/>}
       </RouteErrorBoundary></Suspense>
     </main>
     {!owner && <DesktopTaskbar openRoute={openRoute} localNavigate={localNavigate}/>}

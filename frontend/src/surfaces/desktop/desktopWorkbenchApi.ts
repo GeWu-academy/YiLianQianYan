@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type CardKind = "workspace" | "conversation" | "approval" | "clock" | "application" | "game" | "folder" | "grid";
+export type MediaKind = "game_shelf" | "photo_wall" | "music_visualizer";
+export type CardKind = "workspace" | "conversation" | "approval" | "agenda" | "clock" | "application" | "game" | "folder" | "grid" | MediaKind;
 export type CardDisplay = Partial<Record<"compact" | "no_glow" | "no_background" | "no_border", boolean>>
   & { offset_x?: number; offset_y?: number };
 export type Card = {
@@ -33,15 +34,37 @@ export interface DesktopPage {
   cards: Card[];
 }
 export interface Layout {
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   pages: DesktopPage[];
 }
 export interface Entry {
+  playtime?: {minutes:number;recent:number;last:number};
   id: string;
   title: string;
   status: string;
 }
+export interface AgendaRow {
+  id: string;
+  title: string;
+  date: string;
+  deadline: string | null;
+  deadline_only: boolean;
+  before: boolean;
+  start: number | null;
+  minutes: number;
+}
+export interface DesktopPlan {
+  date: string;
+  revision: number;
+  done: number;
+  today: AgendaRow[];
+  upcoming: AgendaRow[];
+  deferred?: AgendaRow[];
+}
 export interface Snapshot {
+  /** Available only in the widget after a successful native scan. */
+  desktopIcons?:boolean;
+  agenda?: DesktopPlan;
   scope: string;
   revision: number;
   layout: Layout;
@@ -102,6 +125,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 }
 
 type Operation =
+  | "agenda"
   | "snapshot"
   | "save"
   | "history"
@@ -143,7 +167,9 @@ export const saveTemplate = (scope: string, name: string, layout: Layout) =>
   request<TemplateItem & { layout: Layout }>("save_template", { scope, name, layout });
 export const getTemplate = (id: string, scope: string) =>
   request<TemplateItem & { layout: Layout }>("template", { scope }, { id });
-export const openTarget = (scope: string, kind: CardKind, resource_id: string) =>
+export const updateAgenda = (scope:string, plan:DesktopPlan, id:string, action:"finish"|"today") =>
+  request<DesktopPlan>("agenda",{scope,revision:plan.revision,date:plan.date,id,action});
+export const openTarget = (scope: string, kind: CardKind, resource_id: string | null) =>
   request<{ route: string }>("open", { scope, kind, resource_id });
 export async function getCover(scope: string, id: string): Promise<string> {
   const bytes = await call<ArrayBuffer>("desktop_workbench_cover", { scope, id });
@@ -197,7 +223,10 @@ export async function onWorkbenchChange(callback: (reason: ChangeReason) => void
     else if (data?.kind === "sync")
       channel.postMessage({ kind: nativeVisible && !document.hidden ? "watch" : "unwatch", id });
   };
+  const plans = new BroadcastChannel("yilian:plan-updates");
+  plans.onmessage=refresh;
   const dispose = () => {
+    plans.close();
     clearInterval(timer);
     clearTimeout(later);
     document.removeEventListener("visibilitychange", visibility);

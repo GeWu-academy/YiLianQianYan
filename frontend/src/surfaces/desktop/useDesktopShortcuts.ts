@@ -11,7 +11,7 @@ export function useDesktopShortcuts(visible: boolean) {
     void listDesktopShortcuts().then((items) => {
       if (version === shortcutRequest.current) setShortcuts(previous =>
         previous?.length === items.length && items.every((item, i) =>
-          item.id === previous[i].id && item.title === previous[i].title && item.status === previous[i].status)
+          item.id === previous[i].id && item.title === previous[i].title && item.status === previous[i].status && JSON.stringify(item.playtime)===JSON.stringify(previous[i].playtime))
           ? previous : items);
     }).catch((cause) => {
       if (version === shortcutRequest.current) setShortcutError(String(cause));

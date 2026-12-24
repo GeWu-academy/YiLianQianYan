@@ -1,42 +1,13 @@
-use crate::{
-    app::state::AppServer,
-    modules::task::artifact::{ArtifactService, ArtifactSource},
-};
+use crate::{app::state::AppServer, modules::task::artifact::ArtifactService};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
-use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MaterializeRequest {
-    pub source: ArtifactSource,
-    pub name: String,
-}
-
-pub async fn materialize(
-    State(server): State<Arc<AppServer>>,
-    Json(request): Json<MaterializeRequest>,
-) -> Response {
-    match ArtifactService::new(server.db.clone_connection()).materialize(
-        &request.source,
-        &request.name,
-        &server.workspace_root,
-        chrono::Utc::now().timestamp_millis(),
-    ) {
-        Ok((artifact, provenance)) => (
-            StatusCode::CREATED,
-            Json(json!({"artifact":view(&artifact),"provenance":provenance})),
-        )
-            .into_response(),
-        Err(error) => failure(error.to_string()),
-    }
-}
 pub async fn download(State(server): State<Arc<AppServer>>, Path(id): Path<String>) -> Response {
     let id = match crate::modules::task::ArtifactId::new(id) {
         Ok(id) => id,
@@ -114,6 +85,8 @@ fn view(artifact: &crate::modules::task::Artifact) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::artifacts::{materialize, MaterializeRequest};
+    use crate::modules::task::artifact::ArtifactSource;
     use crate::{
         modules::task::{NodeExecutionStatus, TaskGraphId, TaskNode, TaskNodeId, TaskNodeKind},
         safety::{ControlSession, CONTROL_SESSION_HEADER},
@@ -207,6 +180,8 @@ mod tests {
                     workspace_id: workspace.id.to_string(),
                 },
                 name: "Workflow result".into(),
+                format: None,
+                mime_type: None,
             }),
         )
         .await;

@@ -1,0 +1,36 @@
+/* Colour is paired with a written status. Keep the digit column stable as dates change. */
+.due-badge {
+  --due-color:#5964bf;
+  --due-bg:color-mix(in srgb,var(--due-color) 12%,var(--surface-solid));
+  display:inline-flex;align-items:center;justify-content:center;gap:.27em;flex:none;
+  font-size:max(13px,var(--font-size-meta,14px));font-weight:600;
+  line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap;
+  min-height:37px;padding:5px 11px;border-radius:13px;
+  color:color-mix(in srgb,var(--due-color) 63%,var(--text-primary));
+  background:var(--due-bg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--due-color) 14%,transparent);
+}
+.due-badge[data-when="overdue"] {--due-color:#d1194b;}
+.due-badge[data-when="today"] {--due-color:#c63123;}
+.due-badge[data-when="tomorrow"] {--due-color:#bc5100;}
+.due-badge[data-when="near"] {--due-color:#aa6500;}
+.due-badge[data-when="week"] {--due-color:#1766c0;}
+.due-badge[data-when="later"] {--due-color:#52609c;}
+.due-badge strong {font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;font-size:1.62em;line-height:1.05;font-weight:740;letter-spacing:-.025em;}
+.due-badge:is([data-when="today"],[data-when="tomorrow"]) strong {font-size:1.15em;letter-spacing:normal;}
+.due-badge[data-when="today"] {color:white;background:linear-gradient(140deg,#d6462c,#ba2a1e);box-shadow:inset 0 1px 0 #ffffff57,0 2px 5px #a31f161a;}
+.due-badge[data-compact="true"] {min-height:32px;padding:4px 8px;gap:3px;font-size:12px;border-radius:11px;}
+.due-badge[data-compact="true"] strong {font-size:21px;}
+.due-badge[data-compact="true"]:is([data-when="today"],[data-when="tomorrow"]) strong {font-size:16px;}
+.due-badge[data-compact="true"]:is([data-when="today"],[data-when="tomorrow"]) {min-width:54px;}
+:is(:root[data-color-scheme="dark"] .due-badge,.dw-workbench:is([data-appearance="dark"],[data-appearance="airy"]) .due-badge):not([data-when="today"]) {
+  color:color-mix(in srgb,var(--due-color) 40%,white);
+  --due-bg:color-mix(in srgb,var(--due-color) 24%,#191f33);
+}
+:root[data-color-scheme="dark"] .dw-workbench:is([data-appearance="light"],[data-appearance="mint"]) .due-badge:not([data-when="today"]) {
+  color:color-mix(in srgb,var(--due-color) 63%,var(--text-primary));
+  --due-bg:color-mix(in srgb,var(--due-color) 12%,var(--surface-solid));
+}
+@media (forced-colors:active){
+  .due-badge {border:1px solid CanvasText;}
+  .due-badge[data-when="today"] {background:Highlight;color:HighlightText;}
+}

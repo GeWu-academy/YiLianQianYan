@@ -1,3 +1,4 @@
+import SkillTriggers from "../features/skills/SkillTriggers";
 import WorkspaceIcon from "../components/ui/WorkspaceIcon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
@@ -30,6 +31,21 @@ import { validateSkillDraft } from "../features/skills/skillForm";
 type CatalogSkill = SkillSummary & { is_bundled?: boolean; root_dir: string };
 
 type EditorMode = "create" | "edit" | null;
+
+function Verification({ report }: {report: NonNullable<SkillSummary["verification"]>}) {
+  const labels = { tested:"功能自检已通过", entry_checked:"命令行入口已启动，未做功能自检", environment_checked:"环境检查通过，未做功能自检", files_checked:"已核对文件，未做功能自检", missing_tools:"仍缺少宿主工具" };
+  return <section aria-label="安装验证记录" className="mt-3 space-y-1 rounded-xl border border-[var(--border-soft)] p-3 text-xs leading-relaxed">
+    <strong className="flex items-center gap-1.5">{report.status==="tested" && <Check size={15} className="text-[var(--success)]" />} {labels[report.status]}</strong>
+    <p>安装时核对 {report.files} 个文件 · {new Date(report.verified_at).toLocaleString()}</p>
+    {report.dependencies.length>0 && <p className="break-all">已安装依赖 · {report.dependencies.join("、")}</p>}
+    {report.checks.filter(check=>check.script).map(check=><p key={check.script} className="break-all">{check.script} {check.arguments?.join(" ")} · 退出码 {check.exit_code}</p>)}
+    {report.notes.map(note=><p key={note}>{note}</p>)}
+    <details><summary className="cursor-pointer">查看上次验证详情</summary>
+      <ol>{report.checks.map((check,index)=><li key={index}>{check.label} · 退出码 {check.exit_code}</li>)}</ol>
+      <p className="break-all">{report.source}</p><p className="break-all font-mono">SHA-256 {report.sha256}</p>
+    </details>
+  </section>;
+}
 
 export default function SkillsPage({ embedded = false, initialSkill }: { embedded?: boolean; initialSkill?: string } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -114,6 +130,9 @@ export default function SkillsPage({ embedded = false, initialSkill }: { embedde
   }, [skills, search, sourceFilter]);
 
   const selectedSkill = skills.find((skill) => skill.name === selectedName) ?? null;
+  const allMatches = search.trim() && sourceFilter!=="all"
+    ? skills.filter(item=>[item.name,item.display_name,item.description,item.source,item.path].some(text=>text?.toLowerCase().includes(search.trim().toLowerCase()))).length
+    : 0;
 
   const handleCopy = async (key: string, text: string) => {
     try {
@@ -206,6 +225,9 @@ export default function SkillsPage({ embedded = false, initialSkill }: { embedde
         <div className="capability-split-layout skills-split-layout">
           <aside className="capability-list-panel" aria-label="技能列表">
             <div className="capability-list-scroll scrollbar-thin">
+              {!loading && allMatches>filtered.length && <button type="button" className="skill-show-all" onClick={()=>setSourceFilter("all")}>
+                全部来源有 {allMatches} 项匹配，查看全部
+              </button>}
               {loading ? (
                 <div className="capability-skeleton-stack" aria-label="正在加载技能">
                   <Skeleton className="h-16 w-full" />
@@ -261,9 +283,12 @@ export default function SkillsPage({ embedded = false, initialSkill }: { embedde
                           isSelected ? "capability-list-row-selected" : ""
                         }`}
                       >
-                        <span className="capability-list-row-heading">
+                        <span className="capability-list-row-heading skill-name-line" title={skill.name}>
                           <WorkspaceIcon name="skill" size={20} className="shrink-0 text-[var(--accent-purple)]" />
                           <strong>{skill.display_name ?? skill.name}</strong>
+                        </span>
+                        <span className="skill-list-facts">
+                          {skill.triggers?.some(rule=>rule.active)&&<Badge tone="accent">自动触发</Badge>}
                           {skill.compatibility && <Badge tone={skill.compatibility.runtime_ready ? "success" : "warning"}>{skill.compatibility.status === "external_host" ? "需外部宿主" : skill.compatibility.status === "adapted" ? "已适配工具" : "可用流程"}</Badge>}
                           {skill.editable ? (
                             <Badge tone="accent">可编辑</Badge>
@@ -274,7 +299,7 @@ export default function SkillsPage({ embedded = false, initialSkill }: { embedde
                         <span className="capability-list-row-description">
                           {skill.description || "暂无描述"}
                         </span>
-                        {skill.source && <span className="text-[11px] text-[var(--text-muted)] block">来源：{skill.source}</span>}
+                        {skill.source && <span className="skill-list-source" title={skill.source}>{skill.source}</span>}
 
                       </button>
                     );
@@ -287,7 +312,7 @@ export default function SkillsPage({ embedded = false, initialSkill }: { embedde
           <section className="capability-detail-panel" aria-label="技能详情">
             {selectedSkill ? (
               <div className="capability-detail-content">
-                <div className="capability-detail-heading">
+                <div className="capability-detail-heading skill-detail-controls">
                   <div>
                     <div className="capability-detail-title-line flex items-center gap-2 flex-wrap">
                       <WorkspaceIcon name="skill" size={20} className="text-[var(--accent-primary)]" />
@@ -310,14 +335,10 @@ export default function SkillsPage({ embedded = false, initialSkill }: { embedde
                         {selectedSkill.editable ? "可编辑" : "只读"}
                       </Badge>
                     </div>
-                    <p className="capability-detail-description mt-1">
-                      {selectedSkill.description || "暂无描述"}
-                    </p>
-                    {selectedSkill.source && <p className="text-xs text-[var(--text-muted)] mt-2">来源：{selectedSkill.source}</p>}
-                    {selectedSkill.compatibility && <div className="mt-3 rounded-xl border border-[var(--border-soft)] p-3 text-xs leading-relaxed" role="status"><strong>{selectedSkill.compatibility.status === "external_host" ? "需要外部宿主能力" : selectedSkill.compatibility.status === "adapted" ? "按本项目工具适配执行" : "本项目可加载的技能流程"}</strong><p className="mt-1">{selectedSkill.compatibility.reason}</p>{selectedSkill.compatibility.missing_tools.length > 0 && <p className="mt-2 break-all">缺少工具：{selectedSkill.compatibility.missing_tools.join("、")}</p>}{selectedSkill.compatibility.tool_mappings.map(mapping => <p key={mapping.from} className="mt-2"><code>{mapping.from} → {mapping.to}</code>：{mapping.instructions}</p>)}</div>}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {selectedSkill.compatibility?.runtime_ready!==false && <Button size="sm" onClick={()=>navigate("/chat",{state:{suggestedText:`使用技能「${selectedSkill.name}」 `}})}>在对话中使用</Button>}
                     {!selectedSkill.is_bundled && !selectedSkill.editable && <Button size="sm" variant="secondary" onClick={() => navigate(`/capabilities?${new URLSearchParams({category:"import",import_tab:"packages",import_directory:selectedSkill.root_dir,import_name:selectedSkill.display_name ?? selectedSkill.name})}`)}>检查并导入</Button>}
                     {selectedSkill.compatibility?.status === "external_host" && <Button size="sm" variant="secondary" disabled={detailLoading || Boolean(detailError)} onClick={() => {setEditorMode("create");setFormName(`adapted-${selectedSkill.name.split(":").pop()}`);setFormContent(skillContent);setFormError("请将原文的宿主调用改为本项目可用工具，确认脚本与引用的实际路径；直接保存原文不会解除宿主依赖。");}}>适配为工作区技能</Button>}
                     {selectedSkill.editable && (
@@ -346,6 +367,16 @@ export default function SkillsPage({ embedded = false, initialSkill }: { embedde
                   </div>
                 </div>
 
+                <div className="min-w-0 break-words">
+                    <p className="capability-detail-description mt-1">
+                      {selectedSkill.description || "暂无描述"}
+                    </p>
+                    {selectedSkill.source && <p className="text-xs text-[var(--text-muted)] mt-2">来源：{selectedSkill.source}</p>}
+                    {selectedSkill.verification && <Verification report={selectedSkill.verification} />}
+                    {selectedSkill.triggers && <SkillTriggers key={selectedSkill.name} name={selectedSkill.name}
+                      scenes={selectedSkill.triggers} ready={selectedSkill.compatibility?.runtime_ready!==false} />}
+                    {selectedSkill.compatibility && <div className="mt-3 rounded-xl border border-[var(--border-soft)] p-3 text-xs leading-relaxed" role="status"><strong>{selectedSkill.compatibility.status === "external_host" ? "需要外部宿主能力" : selectedSkill.compatibility.status === "adapted" ? "按本项目工具适配执行" : "本项目可加载的技能流程"}</strong><p className="mt-1">{selectedSkill.compatibility.reason}</p>{selectedSkill.compatibility.missing_tools.length > 0 && <p className="mt-2 break-all">缺少工具：{selectedSkill.compatibility.missing_tools.join("、")}</p>}{selectedSkill.compatibility.tool_mappings.map(mapping => <p key={mapping.from} className="mt-2"><code>{mapping.from} → {mapping.to}</code>：{mapping.instructions}</p>)}</div>}
+                </div>
                 <CapabilityDetailSection title="技能内容">
                   {detailLoading ? (
                     <div className="space-y-2">

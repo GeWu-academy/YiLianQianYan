@@ -6,11 +6,34 @@ const MAX_IDENTICAL_TOOL_FAILURES: usize = 3;
 
 #[derive(Default)]
 pub(super) struct ToolLoopGuard {
+    round: usize,
+    seen: std::collections::HashSet<String>,
+    progress: Vec<usize>,
     last_failure: Option<(String, Value, Value)>,
     consecutive_failures: usize,
 }
 
 impl ToolLoopGuard {
+    pub(super) fn begin_round(&mut self, round: usize) {
+        self.round = round;
+    }
+
+    // Distinct verified actions are a budget signal, never proof of delivery.
+    pub(super) fn can_extend_with_progress(&self, verified_step: bool) -> bool {
+        self.can_extend() || (verified_step && self.consecutive_failures < 2)
+    }
+
+    pub(super) fn can_extend(&self) -> bool {
+        self.consecutive_failures < 2
+            && self
+                .progress
+                .iter()
+                .rev()
+                .take_while(|&&r| r + 5 > self.round)
+                .count()
+                >= 2
+    }
+
     pub(super) fn observe(
         &mut self,
         tool: &str,
@@ -18,6 +41,11 @@ impl ToolLoopGuard {
         failure: Option<Value>,
     ) -> Result<(), String> {
         let Some(failure) = failure else {
+            if self.seen.insert(format!("{tool}:{arguments}"))
+                && self.progress.last() != Some(&self.round)
+            {
+                self.progress.push(self.round);
+            }
             self.last_failure = None;
             self.consecutive_failures = 0;
             return Ok(());

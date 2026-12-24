@@ -79,7 +79,7 @@ export function useWorkbenchGestures(callbacks: Callbacks) {
     if (!page) { icons.current.reset(); return; }
     const steps = icons.current.consume(units, performance.now());
     if (!steps) return;
-    if (page.dataset.desktopPrivatePage === "true" || !window.__TAURI_INTERNALS__) {
+    if (page.dataset.managedIcons==="true" || page.dataset.desktopPrivatePage === "true" || !window.__TAURI_INTERNALS__) {
       latest.current.onIconWheel(steps);
     } else {
       const queued = iconRequests.current;

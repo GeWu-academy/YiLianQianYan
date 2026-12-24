@@ -63,7 +63,13 @@
   word-break: break-all;
 }
 
-.ui-opt-chat .conversation-markdown table,
+.ui-opt-chat .conversation-message-stack-assistant:has(.table-scroll-container),
+.ui-opt-chat .conversation-message-stack-assistant > .conversation-message-assistant:has(.table-scroll-container) {width:100%;}
+.ui-opt-chat .conversation-markdown table {
+  width: 100%;
+  display: table;
+  margin-block: 0;
+}
 .ui-opt-chat .table-scroll-container {
   max-width: 100%;
   overflow-x: auto;
