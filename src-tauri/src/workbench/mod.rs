@@ -24,12 +24,16 @@ mod geometry;
 #[cfg(windows)]
 mod gestures;
 #[cfg(windows)]
+pub(crate) mod glass;
+#[cfg(windows)]
 mod notifications;
 #[cfg(windows)]
 pub(crate) mod organizer;
 pub(crate) mod stage;
 #[cfg(windows)]
 pub(crate) use organizer::surface_icons;
+#[cfg(windows)]
+pub(crate) mod icon_layer;
 #[cfg(windows)]
 mod page_wallpaper;
 #[cfg(windows)]
@@ -357,6 +361,8 @@ async fn sync(app: &AppHandle, refresh_system: bool) -> Result<(), String> {
 struct Wake {
     notify: tokio::sync::Notify,
     system: AtomicBool,
+    #[cfg(windows)]
+    wallpaper: AtomicBool,
 }
 impl Wake {
     fn system_change(&self) {
@@ -366,6 +372,30 @@ impl Wake {
 }
 
 fn watch(app: AppHandle, win: &WebviewWindow, cancel: CancellationToken) {
+    // When Explorer crashes, Windows may discard its cross-process children
+    // without delivering WM_DESTROY. Retire only this generation of the board.
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        let raw = hwnd.0 as isize;
+        let board = win.clone();
+        let stop = cancel.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => return,
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                        if !shell::owns_board(raw) {
+                            // The normal Destroyed listener cancels the watch and
+                            // recover() waits for the replacement Explorer host.
+                            let _ = board.destroy();
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+    }
     let destroyed = cancel.clone();
     let owner = app.clone();
     let wake = Arc::new(Wake::default());
@@ -407,6 +437,10 @@ fn watch(app: AppHandle, win: &WebviewWindow, cancel: CancellationToken) {
             }
             if system {
                 last_system = tokio::time::Instant::now();
+            }
+            #[cfg(windows)]
+            if wake.wallpaper.swap(false, Ordering::AcqRel) {
+                let _ = app.emit_to(LABEL, "desktop-workbench:wallpaper", ());
             }
             if let Err(e) = sync(&app, system).await {
                 tracing::debug!(%e,"desktop workbench state refresh");
@@ -829,6 +863,9 @@ pub(crate) async fn desktop_workbench_regions(
     viewport_width: f64,
     viewport_height: f64,
     private_page: Option<bool>,
+    managed_icons: Option<bool>,
+    input_ready: Option<bool>,
+    blank_page: Option<bool>,
     menu_open: Option<bool>,
     wheel_pages: Option<bool>,
     wheel_icons: Option<bool>,
@@ -849,6 +886,9 @@ pub(crate) async fn desktop_workbench_regions(
             regions,
             [viewport_width, viewport_height],
             private_page,
+            managed_icons.unwrap_or(false),
+            input_ready.unwrap_or(false),
+            blank_page.unwrap_or(false),
             menu_open.unwrap_or(false),
             wheel_pages.unwrap_or(false),
             wheel_icons.unwrap_or(false),
@@ -865,6 +905,9 @@ pub(crate) async fn desktop_workbench_regions(
             viewport_width,
             viewport_height,
             private_page,
+            managed_icons,
+            input_ready,
+            blank_page,
             menu_open,
             wheel_pages,
             wheel_icons,

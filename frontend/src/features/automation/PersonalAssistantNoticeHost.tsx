@@ -6,11 +6,11 @@ import { showToast } from "../../components/ui/CyreneToast";
 import { acceptNotice, emptyNoticeState, type NoticeState } from "./assistantNoticePolicy";
 
 const messages: Record<string, string> = {
-  completed: "个人助手已保存本轮报告。",
-  waiting_input: "个人助手需要你补充信息，已暂停等待。",
-  waiting_approval: "个人助手有操作需要你确认，尚未执行。",
-  failed: "个人助手本轮未完成，请检查原因后再继续。",
-  needs_review: "个人助手有执行结果需要核实，已停止自动跟进。",
+  completed: "任务报告已保存",
+  waiting_input: "任务暂停，等你补充信息",
+  waiting_approval: "操作待确认，尚未执行",
+  failed: "任务未完成，请查看原因",
+  needs_review: "跟进已暂停，请核对结果",
 };
 const storageKey = "yilian.personal.notices.v1";
 function restore(): NoticeState {
@@ -37,7 +37,7 @@ export default function PersonalAssistantNoticeHost() {
       try { sessionStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* Best effort UI state. */ }
       if (!accepted) return;
       showToast(messages[status], status === "completed" ? "success" : "info", undefined, {
-        label: "查看任务对话", onClick: () => navigate(`/chat/${encodeURIComponent(conversation_id)}`),
+        label: "查看任务", onClick: () => navigate(`/chat/${encodeURIComponent(conversation_id)}`),
       });
     };
     const connection = subscribeToEvents(event => {

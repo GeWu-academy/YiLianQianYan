@@ -1,7 +1,8 @@
+import {monthOnly} from "./deskWidgets";
 import { useId, useState } from "react";
 import { Button, ConfirmDialog, Input, Modal } from "../../components/ui";
 import type { Card, CardKind, DesktopPage, Group, Monitor, Snapshot } from "./desktopWorkbenchApi";
-import { choices, firstScreenVacancy, MAX_CARDS_PER_PAGE, MAX_CARD_WIDTH, placementError, widgets, type PlacementAnchor } from "./workbenchGrid";
+import { choices, firstScreenVacancy, isMediaCard, MAX_CARDS_PER_PAGE, maxCardWidth, mediaSizeIssue, placementError, widgets, type PlacementAnchor } from "./workbenchGrid";
 import { planPageTransfer } from "./workbenchDraft";
 import ShortcutArtwork from "./ShortcutArtwork";
 
@@ -79,7 +80,7 @@ export function WorkbenchCardDialog({ page, pages, existing, initialKind, at, pe
     && !resource && !(kind === "folder" && folderName.trim());
   const oldMissing = resource && !options.some((item) => item.id === resource);
   const moving = destinationId !== page.id;
-  const widthLimit = Math.min(columns, MAX_CARD_WIDTH);
+  const widthLimit = Math.min(columns, maxCardWidth(kind));
   const widths = Array.from({ length: widthLimit }, (_, index) => index + 1);
   if (width > widthLimit) widths.push(width);
   function submit() {
@@ -103,6 +104,9 @@ export function WorkbenchCardDialog({ page, pages, existing, initialKind, at, pe
       w: width,
       h: height,
     };
+    if(monthOnly(card)&&(width<3||height<4)){setError("月历至少需要 3 × 4 格");return;}
+    const sizeIssue=mediaSizeIssue(card,columns);
+    if(sizeIssue){setError(sizeIssue);return;}
     const position = moving
       ? planPageTransfer(destination, card, columns)
       : !existing || group !== (existing.group_id ?? "")
@@ -171,6 +175,7 @@ export function WorkbenchCardDialog({ page, pages, existing, initialKind, at, pe
             ))}
           </select>
         </label>}
+        {existing&&isMediaCard(kind)&&<p className="dw-hint">移除并保存后会清除该组件的本地副本，原文件保留。</p>}
         {showSearch && <div className="dw-paired-field"><Input label={kind === "game" || kind === "application" ? "搜索快捷方式" : `搜索${widgets[kind].name}`} value={query}
           placeholder="输入名称筛选" autoComplete="off" onChange={event=>setQuery(event.target.value)}
           onKeyDown={event=>{
@@ -178,7 +183,7 @@ export function WorkbenchCardDialog({ page, pages, existing, initialKind, at, pe
             event.preventDefault();
             if (matches.length === 1) { setResource(matches[0].id); setQuery(""); }
           }}/></div>}
-        {kind !== "clock" && kind !== "grid" && (
+        {!isMediaCard(kind) && kind !== "clock" && kind !== "agenda" && kind !== "grid" && (
           <label className={showSearch ? "dw-paired-field" : undefined}>
             {initialKind === "workspace" ? "选择空间" : initialKind === "conversation" ? "选择对话" : initialKind === "folder" ? "选用已有收纳格" : kind === "approval" ? "审批范围" : "绑定对象"}
             <select value={resource} onChange={(e) => {setResource(e.target.value);setQuery("");}}>
@@ -240,7 +245,7 @@ export function WorkbenchCardDialog({ page, pages, existing, initialKind, at, pe
           <label>
             高度
             <select value={height} onChange={(e) => setHeight(Number(e.target.value))}>
-              {Array.from(new Set([1, 2, 3, 4, height]))
+              {Array.from(new Set([1, 2, 3, 4, height,...(isMediaCard(kind)?[5,6,7,8,9,10,11]:[])]))
                 .sort((a, b) => a - b)
                 .map((n) => (
                   <option key={n} value={n}>

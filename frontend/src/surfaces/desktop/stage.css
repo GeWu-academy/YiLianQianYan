@@ -83,3 +83,46 @@ html:has(.mac-rail,.mac-edge),body:has(.mac-rail,.mac-edge),#root:has(.mac-rail,
 .mac-stack[data-minimized=true]:is(:hover,:focus-within) .mac-caption{max-width:118px}
 .mac-rail .mac-next{border:1px solid #ffffff94;font-variant-numeric:tabular-nums}
 .mac-rail header button[aria-pressed=true]{background:#90466e}
+
+/* The stage sits above live applications. Its native thumbnails stay untouched. */
+@media (prefers-contrast:no-preference) and (forced-colors:none) and (not (prefers-reduced-transparency:reduce)) {
+  .mac-rail[data-material="liquid"],.mac-edge[data-material="liquid"] {
+    --stage-glass:color-mix(in srgb,color-mix(in srgb,#141930 84%,var(--dw-tint-color)) calc(70% + var(--liquid-density) * 24%),transparent);
+    --stage-light:color-mix(in srgb,var(--dw-tint-color) 37%,transparent);
+    --stage-edge:inset 0 1px 1px #fff9,inset 1px 0 1px #fff5,inset 0 -1px 1px #b8e5ff80,inset -1px 0 3px #e9dfff6b,0 4px 10px -3px #0b122d55;
+  }
+  .mac-edge[data-material="liquid"] {
+    background:linear-gradient(170deg,#fff8,transparent 19%,#99ddff1f 60%,#ffcafa6b),var(--stage-glass);
+    box-shadow:var(--stage-edge);
+  }
+  .mac-edge[data-material="liquid"]::after {content:"";position:absolute;top:32%;height:36%;width:3px;border-radius:8px;background:#ffffffd6;left:3px;}
+  .mac-rail[data-material="liquid"] :is(header,footer,.mac-caption,p,.mac-bundle,.mac-min,.mac-next) {
+    background:radial-gradient(ellipse at 12% -28%,var(--stage-light),transparent 74%),
+      linear-gradient(130deg,#ffffff1c,transparent 39%,#ccbaff24),var(--stage-glass);
+    box-shadow:var(--stage-edge);
+    border-radius:20px;
+    color:#fff;
+  }
+  .mac-rail[data-material="liquid"] header {padding:4px 6px;gap:3px;}
+  .mac-rail[data-material="liquid"] header button:is(:hover,[aria-pressed="true"]) {
+    background:linear-gradient(135deg,#fff4,transparent),var(--stage-light);
+    box-shadow:inset 0 1px 1px #fff8,inset 0 -1px 1px #e8eaff80;
+  }
+  .mac-rail[data-material="liquid"] .mac-shot {
+    background:linear-gradient(130deg,var(--stage-light),transparent 55%,#decaff35),var(--stage-glass);
+    border-radius:clamp(8px,calc(var(--dw-card-radius) * .74),18px);
+    box-shadow:var(--stage-edge);
+  }
+  .mac-rail[data-material="liquid"] .mac-stack[data-stack=true] .mac-shot {
+    box-shadow:var(--stage-edge),5px -4px 0 0 #ffffffbf,6px -5px 0 2px #3e4a70ee,10px -8px 0 1px #c9e2ff99;
+  }
+  .mac-rail[data-material="liquid"] .mac-stack:hover .mac-shot {outline:1px solid #fff;outline-offset:1px;}
+  .mac-rail[data-material="liquid"] .mac-caption {text-shadow:0 1px 2px #1618334d;}
+}
+@media (prefers-reduced-motion:no-preference) {
+ .mac-rail[data-material="liquid"][data-motion="true"] header button {transition:background-color 150ms ease,box-shadow 150ms ease;}
+}
+.mac-rail[data-motion="false"] :is(.mac-bundle,.mac-min) {transition:none;}
+@media (forced-colors:active),(prefers-contrast:more),(prefers-reduced-transparency:reduce) {
+ .mac-rail :is(header,footer,.mac-caption,p,.mac-bundle,.mac-min,.mac-next),.mac-edge {background:Canvas;color:CanvasText;border:1px solid CanvasText;backdrop-filter:none;}
+}

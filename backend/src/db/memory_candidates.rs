@@ -12,6 +12,7 @@ use super::{
 };
 
 mod proofloop;
+mod recent;
 pub(super) mod relationship;
 mod saved_text;
 pub(super) use proofloop::{live_report_exists, stage_verified_report};
@@ -115,6 +116,8 @@ pub struct CandidateReview {
     pub(crate) relationship: Option<MemoryRelationship>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) correction: Option<CorrectionSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) recent: Option<recent::Consolidation>,
 }
 
 #[derive(Deserialize)]
@@ -129,7 +132,7 @@ const SELECT: &str = "SELECT q.id,q.category,q.content,q.created_at,q.conversati
     CASE WHEN q.message_id IS NOT NULL AND m.id IS NOT NULL THEN c.title WHEN e.id IS NOT NULL THEN t.title END,
     CASE WHEN q.message_id IS NOT NULL AND c.id IS NOT NULL THEN substr(m.content,1,1000) END,
     CASE WHEN q.message_id IS NOT NULL THEN m.id IS NULL OR c.id IS NULL ELSE e.id IS NULL OR t.id IS NULL END,
-    q.graph_id,q.report_id,q.relationship_json
+    q.graph_id,q.report_id,q.relationship_json,q.recent_json
     FROM memory_candidates q
     LEFT JOIN messages m ON m.id=q.message_id AND m.conversation_id=q.conversation_id AND m.role='user'
     LEFT JOIN conversations c ON c.id=m.conversation_id
@@ -169,6 +172,17 @@ fn read_candidate(row: &rusqlite::Row<'_>) -> rusqlite::Result<CandidateReview> 
         source_memory_revision: None,
         source_memory_scope: None,
         correction: None,
+        recent: row
+            .get::<_, Option<String>>(16)?
+            .map(|v| serde_json::from_str(&v))
+            .transpose()
+            .map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    16,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?,
         relationship: row
             .get::<_, Option<String>>(15)?
             .map(|json| serde_json::from_str(&json))
@@ -241,6 +255,7 @@ impl Database {
             PROOFLOOP_SCHEMA,
             RELATIONSHIP_SCHEMA,
             saved_text::SCHEMA,
+            recent::SCHEMA,
         ])
     }
 
@@ -406,6 +421,9 @@ impl Database {
             resolve_candidate_graph(&conn, candidate).map_err(|error| error.to_string())?;
             resolve_correction(&conn, candidate)?;
             saved_text::resolve_saved_text(&conn, candidate)?;
+            if let Some(data) = &candidate.recent {
+                candidate.source_removed |= !data.current(&conn)?;
+            }
         }
         Ok(candidates)
     }
@@ -451,6 +469,11 @@ impl Database {
         }
         if candidate.source_removed {
             return Err("memory_candidate_source_removed".into());
+        }
+        if let Some(data) = &candidate.recent {
+            if !data.current(&tx)? || !data.permits(reviewed.scope) {
+                return Err("memory_candidate_source_changed".into());
+            }
         }
         if let Some(correction) = candidate.correction {
             Database::correct_memory_on(
@@ -501,6 +524,10 @@ impl Database {
             "source_graph_id": candidate.source_graph_id, "source_report_id": candidate.source_report_id,
             "source_workspace_id": candidate.workspace_id,
         });
+        if let Some(data) = &candidate.recent {
+            metadata["promotion"] = serde_json::json!("reviewed_recent");
+            metadata["evidence"] = serde_json::json!(data);
+        }
         let (content, category) = if let Some(relationship) = relationship {
             let content = relationship.content();
             metadata["relationship"] = serde_json::json!(relationship);

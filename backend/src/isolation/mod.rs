@@ -32,6 +32,7 @@ pub mod windows;
 /// from this allowlist rather than inheriting the whole parent environment.
 const CHILD_ENV_ALLOWLIST: &[&str] = &[
     "PATH",
+    "PATHEXT",
     "SYSTEMROOT",
     "SYSTEMDRIVE",
     "COMSPEC",

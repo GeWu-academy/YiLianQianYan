@@ -193,6 +193,7 @@ struct Cue {
     chat: String,
     text: String,
     ids: Vec<String>,
+    context: super::super::continuity::Context,
     kind: &'static str,
     at: i64,
 }
@@ -221,9 +222,11 @@ pub(super) fn scan(
             r.get::<_, i64>(4)?,
         ))
     })?;
+    let plan = super::super::continuity::book(conn)?;
     let mut cues = BTreeMap::<String, Cue>::new();
     let mut ended = BTreeSet::new();
     let mut latest_closed = BTreeSet::new();
+    let mut covered = BTreeSet::new();
     for row in rows {
         let (space, chat, id, text, at) = row?;
         let text = text.trim();
@@ -235,14 +238,32 @@ pub(super) fn scan(
             }
             continue;
         }
+        let closed = latest_closed.remove(&chat);
+        if covered.contains(&id) {
+            continue;
+        }
         if !safe(text) {
             continue;
         }
         let Some(kind) = category(text) else {
             continue;
         };
-        let tag = topic(text);
-        if latest_closed.remove(&chat) {
+        let Some(context) =
+            super::super::continuity::read(conn, &plan, space.as_deref(), &chat, &id, false)?
+        else {
+            continue;
+        };
+        if context.request.is_some() {
+            covered.insert(context.origin.subject.clone());
+        }
+        if context.closed || context.scheduled || context.plan.is_some() {
+            continue;
+        }
+        let mut tag = topic(&context.title);
+        if context.request.is_some() {
+            tag = format!("{chat}:{}:{tag}", context.origin.subject);
+        }
+        if closed {
             ended.insert((space, tag));
             continue;
         }
@@ -256,7 +277,8 @@ pub(super) fn scan(
         let cue = cues.entry(key).or_insert_with(|| Cue {
             space,
             chat,
-            text: text.into(),
+            text: context.title.clone(),
+            context,
             ids: vec![],
             kind,
             at,
@@ -294,16 +316,25 @@ pub(super) fn scan(
         ) {
             (format!("回访 · {name}"),"已把现象列为待核实事项。先对比最后一次失败的触发条件、预期结果和实际结果，再检查后续是否已有成功记录。","补充复现结果或确认已经解决。",if repeated{77}else{57})
         } else {
-            (format!("待核对 · {name}"),"已提取待办线索。根据原消息时间核对约定日期，再检查交付内容和确认人。尚未代你设置日程。","查阅原对话，确认是否已经完成或需要续办。",if now.saturating_sub(cue.at)<=2*DAY{76}else{52})
+            (
+                format!("待核对 · {name}"),
+                "原对话中提到了这件事，当前进度尚未确认。",
+                "回到原话核对最近的进展。",
+                if now.saturating_sub(cue.at) <= 2 * DAY {
+                    76
+                } else {
+                    52
+                },
+            )
         };
-        let time_note = chrono::DateTime::from_timestamp_millis(cue.at)
+        let time_note = chrono::DateTime::from_timestamp_millis(cue.context.at)
             .map(|t| {
                 let date = t.with_timezone(&chrono::Local).date_naive();
-                let relative = if cue.text.contains("后天") {
+                let relative = if cue.context.original.contains("后天") {
                     Some(("后天", 2))
-                } else if cue.text.contains("明天") {
+                } else if cue.context.original.contains("明天") {
                     Some(("明天", 1))
-                } else if cue.text.contains("今天") {
+                } else if cue.context.original.contains("今天") {
                     Some(("今天", 0))
                 } else {
                     None
@@ -321,16 +352,20 @@ pub(super) fn scan(
             .unwrap_or_default();
         out.push(Finding {
             key,
-            fingerprint: digest(&format!("{}:{}", cue.text, cue.ids.join("|"))),
+            fingerprint: digest(&format!(
+                "{}:{}:{}",
+                cue.text,
+                cue.ids.join("|"),
+                cue.context.narrative()
+            )),
             kind: cue.kind.into(),
             workspace_id: cue.space,
             title,
-            evidence: format!(
-                "近 30 天有 {count} 条相关用户记录，最近一条为「{name}」。{time_note}"
-            ),
+            evidence: format!("{}{time_note}", cue.context.narrative()),
             action: action.into(),
             next: next.into(),
-            route: route("chat", &cue.chat),
+            route: route("chat", &cue.chat)
+                .map(|path| format!("{path}?message={}", cue.context.origin.cue)),
             priority,
         });
     }

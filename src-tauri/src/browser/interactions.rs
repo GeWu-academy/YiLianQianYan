@@ -37,6 +37,21 @@ pub(super) struct BrowserInteractions {
 }
 
 impl BrowserInteractions {
+    // Inline chrome needs a count and type, not the requested URL or details.
+    pub(super) fn pending_kinds(&self, target: &BrowserTarget) -> Vec<String> {
+        self.requests
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|r| {
+                r.tab_id == target.tab_id
+                    && r.session_id == target.session_id
+                    && r.navigation_id == target.navigation_id
+            })
+            .map(|r| r.kind.clone())
+            .collect()
+    }
+
     async fn cancel_requests(&self, app: &AppHandle, tab_id: &str) -> Result<(), String> {
         self.requests
             .lock()
@@ -97,7 +112,14 @@ impl NativeBrowserHost {
         if self.closing.load(Ordering::Acquire) {
             return None;
         }
-        let tab = self.tabs.lock().unwrap().get(tab_id)?.tab.clone();
+        let tab = self
+            .tabs
+            .lock()
+            .unwrap()
+            .get(tab_id)
+            .filter(|state| state.ready)?
+            .tab
+            .clone();
         let request = BrowserUiRequest {
             id: self.id("browser-request"),
             kind: kind.into(),
@@ -342,6 +364,39 @@ pub(super) async fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inline_request_hint_shows_only_the_bound_document() {
+        let ui = BrowserInteractions::default();
+        for (id, tab, session, navigation_id) in [
+            ("a", "first", "own", 5),
+            ("b", "first", "other", 5),
+            ("c", "second", "own", 5),
+            ("d", "first", "own", 4),
+        ] {
+            ui.requests.lock().unwrap().insert(
+                id.into(),
+                BrowserUiRequest {
+                    id: id.into(),
+                    tab_id: tab.into(),
+                    session_id: session.into(),
+                    navigation_id,
+                    kind: "popup".into(),
+                    url: Some("https://example.org/".into()),
+                    message: "details".into(),
+                    suggested_name: None,
+                },
+            );
+        }
+        let target = BrowserTarget {
+            tab_id: "first".into(),
+            session_id: "own".into(),
+            navigation_id: 5,
+        };
+        assert_eq!(ui.pending_kinds(&target), ["popup"]);
+        ui.requests.lock().unwrap().remove("a");
+        assert!(ui.pending_kinds(&target).is_empty());
+    }
+
     #[test]
     fn request_decisions_are_specific_to_the_native_operation() {
         for kind in ["popup", "download", "permission"] {

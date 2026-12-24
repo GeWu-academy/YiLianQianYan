@@ -423,6 +423,7 @@ pub async fn cancel_workflow_run(
 
 /// Build the production security gateway for the workflow runtime: MCP-aware
 /// registry, verifier, audit and DB, with grant enforcement.
+#[cfg(test)]
 pub(crate) async fn build_gateway(server: &AppServer) -> Arc<SecurityExecutionGateway> {
     build_selected_gateway(server, None)
         .await
@@ -501,8 +502,4 @@ pub(crate) fn build_agent_executor(server: &AppServer) -> Arc<dyn WorkflowAgentE
         &config.model,
         Arc::clone(&server.secret_resolver),
     ))
-}
-
-pub(crate) fn bounded_workflow_task_context(context: &NodeContext) -> String {
-    crate::execution::context_manifest::render_node_context(context, 8_000)
 }

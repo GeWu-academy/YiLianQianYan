@@ -7,8 +7,8 @@ use windows::{
         UI::{
             Accessibility::{AccessibleObjectFromWindow, IAccessible},
             WindowsAndMessaging::{
-                FindWindowExW, GetAncestor, GetWindowRect, IsWindowVisible, WindowFromPoint,
-                CHILDID_SELF, GA_PARENT, OBJID_CLIENT,
+                FindWindowExW, GetAncestor, GetPropW, GetWindowRect, IsWindowVisible, RemovePropW,
+                SetPropW, WindowFromPoint, CHILDID_SELF, GA_PARENT, OBJID_CLIENT,
             },
         },
     },
@@ -30,12 +30,28 @@ unsafe fn contains(window: HWND, point: POINT) -> bool {
         && (area.top..area.bottom).contains(&point.y)
 }
 
+const EMPTY_READY: PCWSTR = w!("YiLianQianYan.EmptyLayoutReady");
+
+pub(in crate::workbench) unsafe fn set_empty_ready(board: HWND, ready: bool) {
+    if ready {
+        let _ = SetPropW(
+            board,
+            EMPTY_READY,
+            Some(windows::Win32::Foundation::HANDLE(board.0)),
+        );
+    } else {
+        let _ = RemovePropW(board, EMPTY_READY);
+    }
+}
+
 pub(super) unsafe fn target(board: HWND, point: POINT) -> Option<Target> {
     if !IsWindowVisible(board).as_bool() || !contains(board, point) {
         return None;
     }
-    // The board starts with an empty region until its WebView has rendered.
-    if GetWindowRgnBox(board, &mut RECT::default()).0 <= NULLREGION.0 {
+    // The initial WebView and a loaded layout with no cards both have an
+    // empty region. Only the second one has a mounted gesture listener.
+    let region = GetWindowRgnBox(board, &mut RECT::default());
+    if region.0 == 0 || (region == NULLREGION && GetPropW(board, EMPTY_READY).is_invalid()) {
         return None;
     }
     let hit = WindowFromPoint(point);

@@ -91,12 +91,13 @@ export default function Modal({
           <Button
             variant="ghost"
             size="sm"
-            className="shrink-0"
+            iconOnly
+            className="ui-dialog-close shrink-0"
             disabled={closeDisabled}
             onClick={requestClose}
             aria-label={`关闭${title}`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </Button>
         </div>
 

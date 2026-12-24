@@ -173,6 +173,13 @@ impl NativeBrowserHost {
             tracing::info!(tab_id=%tab_id,"native browser content show begin");
             view.show().map_err(|e| e.to_string())?;
             tracing::info!(tab_id=%tab_id,"native browser content shown");
+            // A clipped inline card mutes its WebView. Release that temporary
+            // mute only after the original document is visible in the browser.
+            let unmute = apply_host.tabs.lock().unwrap().get(&tab_id).is_some_and(|s| s.unmute_after_expand);
+            if unmute {
+                tokio::runtime::Handle::current().block_on(media::mute(&view, false))?;
+                apply_host.update(&tab_id, |s| s.unmute_after_expand=false);
+            }
             if dest_mode == "embedded" {
                 if let Some(shell) = app.get_window(&format!("browser-shell-{tab_id}")) {
                     let _ = shell.hide();

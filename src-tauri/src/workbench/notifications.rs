@@ -89,6 +89,10 @@ unsafe extern "system" fn window_event(
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_WTSSESSION_CHANGE => ACTIVE.with(|cell| {
             if let Ok(active) = cell.try_borrow() {
                 if let Some(state) = active.as_ref().filter(|s| s.board == window) {
+                    if msg == WM_DISPLAYCHANGE || (msg == WM_SETTINGCHANGE && w.0 == 0x14) {
+                        // SPI_SETDESKWALLPAPER
+                        state.wake.wallpaper.store(true, Ordering::Release);
+                    }
                     state.wake.system_change();
                 }
             }

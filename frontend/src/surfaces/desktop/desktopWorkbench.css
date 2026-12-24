@@ -505,3 +505,15 @@ body:has(.dw-workbench[data-desktop-private-page="false"]) .shared-dialog {
 }
 .dw-workbench .dw-slot.dw-slot-add { display:grid; place-items:center; color:var(--dw-ink); cursor:pointer; }
 .dw-workbench[data-editing="true"] .dw-slot-add:hover { color:var(--accent-soft-fg); background:var(--accent-soft); }
+
+.dw-mode-icons{display:grid;gap:8px;border-radius:14px;border:1px solid var(--border-soft);padding:14px;background:color-mix(in srgb,var(--surface-solid) 65%,transparent)}
+.dw-mode-icons>label,.dw-mode-icons>div,.dw-mode-icons button{display:flex;gap:7px;align-items:center}
+.dw-mode-icons>label{font-size:15px;font-weight:600;cursor:pointer}
+.dw-mode-icons input{margin-left:auto;accent-color:var(--accent-primary);width:18px;height:18px}
+.dw-mode-icons p,.dw-mode-icons span{font-size:13px;color:var(--text-secondary);line-height:1.5}
+.dw-mode-icons>div{flex-wrap:wrap}
+.dw-mode-icons button{font-size:13px;color:var(--accent-soft-fg);padding:4px 7px;border-radius:8px}
+.dw-mode-icons button:hover{background:var(--accent-soft)}
+.dw-mode-icons button:focus-visible{outline:2px solid var(--accent-primary)}
+
+.dw-workbench[data-editing=false] .dw-scroll{padding-top:12px}

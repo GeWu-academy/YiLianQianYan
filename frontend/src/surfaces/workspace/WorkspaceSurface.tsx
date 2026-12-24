@@ -14,6 +14,7 @@ import SoftwareMonitorNotices from "../../features/software/SoftwareMonitorNotic
 import { taskWorkflowDestination } from "../../features/workflows/taskGraphRoutes";
 
 const BrowserPage = lazy(() => import("../../features/browser/BrowserPage"));
+const SoftwareNoticeDetail = lazy(() => import("../../features/notifications/SoftwareNoticeDetail"));
 const SoftwarePage = lazy(() => import("../../features/software/SoftwarePage"));
 const DesktopHome = lazy(() => import("../desktop/DesktopHome"));
 const TodayPage = lazy(()=>import("../../features/today/TodayPage"));
@@ -49,6 +50,7 @@ export default function WorkspaceSurface() {
         <Route index element={<Navigate to="/desktop" replace />} />
         <Route path="desktop" element={<DesktopHome />} />
         <Route path="desktop/apps/:appId" element={<SoftwarePage />} />
+        <Route path="desktop/apps/:appId/notifications/:noticeId" element={<SoftwareNoticeDetail key={pathname}/>} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="chat/:id" element={<ChatPage />} />
         <Route path="browser" element={<BrowserPage />} />

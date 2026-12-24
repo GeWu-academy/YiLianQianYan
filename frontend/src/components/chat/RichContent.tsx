@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentProps, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import ConversationMarkdown, { CodeActions } from "./ConversationMarkdown";
+import ConversationMarkdown, { ReplyCode } from "./ConversationMarkdown";
 import { Button, Input, Modal, Select } from "../ui";
 import { ResourceCard } from "../../features/resources/ResourceCard";
 import { postRichAction, readRichMessage, type AppliedPage, type RichAction, type RichBlock, type RichComponentState, type RichMessage } from "../../api/richContent";
@@ -18,7 +18,7 @@ export function streamingRichMarkdown(text: string) {
   return fence ? text.slice(0, fence.index).trimEnd() : text;
 }
 
-export function RichReply({ conversation, message, text, sources }: { conversation: string; message: string; text: string; sources?: MarkdownSources }) {
+export function RichReply({ conversation, message, text, sources, inlineIds }: { conversation: string; message: string; text: string; sources?: MarkdownSources; inlineIds?: readonly string[] }) {
   const [response, setResponse] = useState<RichMessage | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -54,17 +54,17 @@ export function RichReply({ conversation, message, text, sources }: { conversati
     </>;
   }
 
-  return <RichMessageParts response={response} sources={sources} onAction={onAction} onReload={() => setAttempt(value => value + 1)} />;
+  return <RichMessageParts response={response} sources={sources} inlineIds={inlineIds} onAction={onAction} onReload={() => setAttempt(value => value + 1)} />;
 }
 
-export function RichMessageParts({ response, sources, onAction, onReload }: {
-  response: RichMessage; sources?: MarkdownSources; onAction?: ActionHandler; onReload?: () => void;
+export function RichMessageParts({ response, sources, onAction, onReload, inlineIds }: {
+  response: RichMessage; sources?: MarkdownSources; onAction?: ActionHandler; onReload?: () => void; inlineIds?: readonly string[];
 }) {
   return <div className="rich-message">{response.parts.map((part, index) =>
     part.type === "markdown"
       ? <ConversationMarkdown key={index} text={part.text} sources={sources} />
       : <div className="rich-message-blocks" key={index}>{part.blocks.map(block =>
-        <RichComponent key={block.id} block={block} saved={response.states[block.id]} onAction={onAction} onReload={onReload} />
+        "resource" in block && inlineIds?.includes(block.resource.id) ? null : <RichComponent key={block.id} block={block} saved={response.states[block.id]} onAction={onAction} onReload={onReload} />
       )}</div>
   )}</div>;
 }
@@ -98,7 +98,7 @@ function RichComponent({ block, saved, onAction, onReload }: {
 
   if (block.type === "text") return <ConversationMarkdown text={block.text} />;
   if (block.type === "math") return <p className="rich-math" aria-label="数学公式">{block.expression}</p>;
-  if (block.type === "code") return <div className="rich-component"><div className="reply-code-heading"><strong>{block.language}</strong><CodeActions language={block.language} source={block.code}/></div><pre><code>{block.code}</code></pre></div>;
+  if (block.type === "code") return <div className="rich-component"><ReplyCode language={block.language} source={block.code}><pre><code>{block.code}</code></pre></ReplyCode></div>;
   if (block.type === "image" || block.type === "file" || block.type === "artifact") return <ResourceCard file={block.resource} />;
   if (block.type === "unavailable") return <p className="rich-component-note">{block.message}</p>;
   if (block.type === "task_status") return <section className="rich-component">

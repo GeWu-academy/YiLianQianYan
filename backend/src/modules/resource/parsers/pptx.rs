@@ -1,7 +1,7 @@
 //! PresentationML text in presentation relationship order, including speaker notes.
 use super::{archive::zip_entries, LimitedText};
 use crate::modules::resource::limits::MAX_PREVIEW_CHARS;
-use quick_xml::events::Event;
+use quick_xml::{events::Event, XmlVersion};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, PartialEq)]
@@ -42,7 +42,10 @@ pub(super) fn elements(xml: &[u8], name: &[u8]) -> Result<Vec<HashMap<String, St
                             String::from_utf8(attribute.key.as_ref().to_vec())
                                 .map_err(|_| "演示文稿属性编码无效")?,
                             attribute
-                                .decode_and_unescape_value(reader.decoder())
+                                .decoded_and_normalized_value(
+                                    XmlVersion::Implicit1_0,
+                                    reader.decoder(),
+                                )
                                 .map_err(|_| "演示文稿属性编码无效")?
                                 .into_owned(),
                         );

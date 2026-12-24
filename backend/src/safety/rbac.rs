@@ -20,8 +20,10 @@ impl RolePolicy {
 
         match (role, permission) {
             (_, FilesystemRead | ProcessInspect | SkillLoad | AgentPlan) => Allow,
-            (Owner | Standard, AgentMemoryWrite) => Allow,
-            (Restricted, AgentMemoryWrite) => Deny,
+            (Owner | Standard, SkillConfigure) => RequireApproval,
+            (Restricted, SkillConfigure) => Deny,
+            (Owner | Standard, AgentMemoryWrite | AgentOutputWrite) => Allow,
+            (Restricted, AgentMemoryWrite | AgentOutputWrite) => Deny,
             (Owner | Standard, MessagingRead | MessagingSend) => Allow,
             (Restricted, MessagingRead | MessagingSend) => Deny,
             (Owner | Standard, FilesystemWrite | NetworkRequest) => Allow,

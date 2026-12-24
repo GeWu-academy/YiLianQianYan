@@ -20,6 +20,7 @@
 
 use std::collections::BTreeMap;
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::AsRawHandle;
 use std::sync::Arc;
 
 use windows_sys::Win32::Foundation::{
@@ -444,8 +445,19 @@ pub fn spawn_isolated(
     let job = create_job()?;
     let (stdout_reader, stdout_writer) = create_pipe_pair()?;
     let (stderr_reader, stderr_writer) = create_pipe_pair()?;
+    // A child such as Python's venv can spawn another process with inherited
+    // stdio. It needs a valid, noninteractive stdin handle even with no console.
+    let stdin = std::fs::File::open("NUL").map_err(|e| e.to_string())?;
 
     unsafe {
+        if SetHandleInformation(
+            stdin.as_raw_handle(),
+            HANDLE_FLAG_INHERIT,
+            HANDLE_FLAG_INHERIT,
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
         let mut command_line = build_command_line(program, args);
         let env_block = build_env_block(env);
         let cwd: Vec<u16> = std::ffi::OsStr::new(current_dir)
@@ -456,7 +468,7 @@ pub fn spawn_isolated(
         let mut startup: STARTUPINFOW = std::mem::zeroed();
         startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
         startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdInput = INVALID_HANDLE_VALUE;
+        startup.hStdInput = stdin.as_raw_handle();
         startup.hStdOutput = stdout_writer.raw();
         startup.hStdError = stderr_writer.raw();
 

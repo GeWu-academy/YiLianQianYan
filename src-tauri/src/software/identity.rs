@@ -85,7 +85,7 @@ pub(super) fn canonical_executable(path: &str) -> Result<PathBuf, SoftwareError>
     path.canonicalize()
         .map_err(|e| error("executable_unavailable", e))
 }
-pub(super) fn read_identity(hwnd: HWND) -> Result<WindowIdentity, SoftwareError> {
+pub(crate) fn read_identity(hwnd: HWND) -> Result<WindowIdentity, SoftwareError> {
     unsafe {
         if !IsWindow(Some(hwnd)).as_bool() {
             return Err(error(
@@ -163,7 +163,7 @@ pub(super) fn verify(target: &WindowIdentity) -> Result<HWND, SoftwareError> {
     }
     Ok(hwnd)
 }
-pub(super) fn candidate(hwnd: HWND) -> Result<WindowCandidate, SoftwareError> {
+pub(crate) fn candidate(hwnd: HWND) -> Result<WindowCandidate, SoftwareError> {
     Ok(WindowCandidate {
         identity: read_identity(hwnd)?,
         visible: unsafe { IsWindowVisible(hwnd).as_bool() },

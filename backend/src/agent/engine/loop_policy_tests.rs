@@ -32,6 +32,32 @@ impl Tool for KeyboardFixture {
     }
 }
 
+struct DownloadFixture(Arc<AtomicUsize>, std::path::PathBuf);
+#[async_trait]
+impl Tool for DownloadFixture {
+    fn name(&self) -> &str {
+        "bash"
+    }
+    fn description(&self) -> &str {
+        "Inert download fixture"
+    }
+    fn parameters(&self) -> Value {
+        json!({"type":"object"})
+    }
+    async fn execute(&self, args: Value) -> ToolResult {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        ToolResult::success(match args["command"].as_str() {
+            Some("probe") => "CODE 403",
+            Some("decode") => {
+                let path = self.1.join("a.png");
+                image::RgbImage::new(2, 3).save(&path).unwrap();
+                return ToolResult::success(json!({"path":"a.png","bytes":path.metadata().unwrap().len(),"width":2,"height":3}).to_string());
+            }
+            _ => "CODE 200 <html>",
+        })
+    }
+}
+
 struct FixtureVerifier(bool);
 
 #[async_trait]
@@ -63,15 +89,25 @@ async fn model(
             .iter()
             .enumerate()
             .map(|(offset, args)| {
+                let name = args["fixture_tool"].as_str().unwrap_or("keyboard");
+                let args = args.get("fixture_args").unwrap_or(args);
                 json!({
                     "index":offset,"id":format!("call-{index}-{offset}"),"type":"function",
-                    "function":{"name":"keyboard","arguments":args.to_string()}
+                    "function":{"name":name,"arguments":args.to_string()}
                 })
             })
             .collect();
         (json!({"tool_calls":calls}), "tool_calls")
     } else {
-        (json!({"content":"Operation sequence finished"}), "stop")
+        let answer = if messages
+            .iter()
+            .any(|m| m.role == "user" && m.content.as_deref() == Some("下载一张图"))
+        {
+            "已下载 a.png"
+        } else {
+            "Operation sequence finished"
+        };
+        (json!({"content":answer}), "stop")
     };
     (
         [(CONTENT_TYPE, "text/event-stream")],
@@ -104,7 +140,18 @@ async fn run_with_state(
     rounds: Vec<Vec<Value>>,
     verified: bool,
     cancelled: bool,
+    state: AgentState,
+) -> Scenario {
+    run_in_conversation(rounds, verified, cancelled, state, "loop-fixture", false).await
+}
+
+async fn run_in_conversation(
+    rounds: Vec<Vec<Value>>,
+    verified: bool,
+    cancelled: bool,
     mut state: AgentState,
+    conversation: &str,
+    ask_only: bool,
 ) -> Scenario {
     let model_state = Arc::new(ScriptedModel {
         rounds,
@@ -131,18 +178,35 @@ async fn run_with_state(
     );
     let count = Arc::new(AtomicUsize::new(0));
     let mut registry = ToolRegistry::new();
-    registry.register(Arc::new(KeyboardFixture(Arc::clone(&count))));
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    if ask_only {
+        registry.register(Arc::new(super::super::user_input::AskUserTool));
+    } else {
+        if state.input == "下载一张图" {
+            std::fs::create_dir(&root).unwrap();
+            registry.register(Arc::new(DownloadFixture(Arc::clone(&count), root.clone())));
+        }
+        registry.register(Arc::new(KeyboardFixture(Arc::clone(&count))));
+    }
     let registry = Arc::new(registry);
     let mut config = AppConfig::default();
     // Only the inert test keyboard is authorized here; production approval stays intact.
-    config.permissions.mode = PermissionMode::FullAccess;
+    config.permissions.mode = if ask_only {
+        PermissionMode::FullApproval
+    } else {
+        PermissionMode::FullAccess
+    };
     let gateway = SecurityExecutionGateway::with_sandbox_registry_and_verifier(
         SandboxConfig {
             profile: SandboxProfile::Open,
             writable_paths: vec![],
             denied_write_paths: vec![],
         },
-        ".",
+        if root.exists() {
+            root.as_path()
+        } else {
+            std::path::Path::new(".")
+        },
         Arc::clone(&registry),
         Arc::new(FixtureVerifier(verified)),
     )
@@ -155,25 +219,33 @@ async fn run_with_state(
         token.cancel();
     }
     let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
+    let approvals = ApprovalStore::new();
     let outcome = run_react_loop_with_channel(
         &mut state,
         &client,
         &registry,
-        &ApprovalStore::new(),
+        &approvals,
         &gateway,
         &config,
-        "loop-fixture",
+        conversation,
         &token,
         &sender,
         &LogBuffer::new(64),
     )
     .await;
     server.abort();
+    if root.exists() {
+        let _ = std::fs::remove_file(root.join("a.png"));
+        std::fs::remove_dir(root).unwrap();
+    }
+    assert!(approvals.list_pending().is_empty());
     let mut events = Vec::new();
     while let Ok(event) = receiver.try_recv() {
         events.push(event);
     }
-    super::super::state::tool_protocol::validate(&state.messages).unwrap();
+    if !matches!(&outcome, Ok(RunOutcome::WaitingInput { .. })) {
+        super::super::state::tool_protocol::validate(&state.messages).unwrap();
+    }
     Scenario {
         outcome,
         state,
@@ -181,6 +253,115 @@ async fn run_with_state(
         requests: model_state.requests.load(Ordering::SeqCst),
         events,
     }
+}
+
+#[tokio::test]
+async fn unoffered_builtins_do_not_trigger_approval_or_start_events() {
+    let mut state = AgentState::new("test".into());
+    state.add_user_message("只给建议".into());
+    let result=run_in_conversation(vec![vec![
+        json!({"fixture_tool":"open_application","fixture_args":{"application":"Windows 计算器"}}),
+        json!({"fixture_tool":"open_url","fixture_args":{"url":"https://example.org/"}}),
+        json!({"fixture_tool":"unregistered_tool","fixture_args":{}}),
+    ]],true,false,state,"loop-fixture",true).await;
+    assert!(matches!(result.outcome, Ok(RunOutcome::Done { .. })));
+    assert_eq!(result.executed, 0);
+    assert!(result
+        .events
+        .iter()
+        .all(|e| !matches!(e.event_type.as_str(), "approval_required" | "tool_start")));
+    assert_eq!(
+        result
+            .events
+            .iter()
+            .filter(|e| e.event_type == "tool_end" && e.status.as_deref() == Some("not_executed"))
+            .count(),
+        3
+    );
+    let results: Vec<_> = result
+        .state
+        .messages
+        .iter()
+        .filter(|m| m.role == "tool")
+        .collect();
+    assert_eq!(results.len(), 3);
+    assert!(results
+        .iter()
+        .all(|m| m.content.as_deref().unwrap().contains("tool_not_offered")));
+}
+
+#[tokio::test]
+async fn unoffered_question_neither_parks_the_turn_nor_runs_sibling_actions() {
+    let ask =
+        json!({"fixture_tool":"ask_user","fixture_args":{"title":"请确认资料范围","kind":"text"}});
+    let result = run(
+        vec![vec![json!({"action":"press","key":"Enter"}), ask.clone()]],
+        true,
+        false,
+    )
+    .await;
+    assert!(matches!(result.outcome, Ok(RunOutcome::Done { .. })));
+    assert_eq!(result.executed, 0);
+    assert_eq!(
+        result
+            .state
+            .messages
+            .iter()
+            .filter(|m| m.role == "tool")
+            .count(),
+        2
+    );
+
+    let mut state = AgentState::new("test".into());
+    state.add_user_message("请先询问资料范围".into());
+    let normal =
+        run_in_conversation(vec![vec![ask]], true, false, state, "loop-fixture", true).await;
+    assert!(
+        matches!(normal.outcome,Ok(RunOutcome::WaitingInput{tool_call_id,..}) if tool_call_id=="call-0-0")
+    );
+}
+
+#[tokio::test]
+async fn read_only_supplement_uses_the_effective_model_scope_and_loop_guard() {
+    let db = crate::db::Database::new(std::path::Path::new(":memory:")).unwrap();
+    let conversation = db.create_conversation("steered").unwrap().id;
+    let turn = db
+        .accept_conversation_turn(&crate::db::MessageRow {
+            id: "steered-user".into(),
+            conversation_id: conversation.clone(),
+            role: "user".into(),
+            content: "执行操作".into(),
+            tool_calls: None,
+            tool_call_id: None,
+            tool_name: None,
+            tool_result: None,
+            created_at: 1,
+        })
+        .unwrap();
+    let steering = Arc::new(super::super::steering::Steering::new(
+        conversation.clone(),
+        turn.clone(),
+        CancellationToken::new(),
+    ));
+    assert!(steering
+        .submit(&db, &conversation, &turn, "先别执行，只读")
+        .is_ok());
+    let mut state = AgentState::new("test".into());
+    state.add_user_message("执行操作".into());
+    let result = steering
+        .run(run_in_conversation(
+            vec![vec![json!({"action":"press","key":"Enter"})]; 4],
+            true,
+            false,
+            state,
+            &conversation,
+            false,
+        ))
+        .await;
+    assert_eq!(result.executed, 0);
+    assert_eq!(result.requests, 3);
+    assert!(result.outcome.err().unwrap().contains("连续 3 次未成功"));
+    assert_eq!(result.state.messages.iter().filter(|m|m.role=="tool" && m.content.as_deref().unwrap().contains("user_read_only")).count(),3);
 }
 
 #[tokio::test]
@@ -373,4 +554,80 @@ async fn cancellation_stops_before_model_or_tool_execution() {
     assert_eq!(scenario.outcome.err().unwrap(), "已取消");
     assert_eq!(scenario.executed, 0);
     assert_eq!(scenario.requests, 0);
+}
+
+#[test]
+fn download_errors_and_image_receipts_are_distinct() {
+    for error in [
+        "CODE 403",
+        "ERR: 404 Not Found",
+        "HTTP/2 429",
+        " + FullyQualifiedErrorId : ArgumentOutOfRangeException",
+    ] {
+        assert!(download_failure(error));
+    }
+    assert!(!download_failure("CODE 200\n15148"));
+    assert!(image_receipt(std::path::Path::new("."), "CODE 200 <html>", "").is_none());
+    assert_eq!(recovery_budget("下载一张图", false), 6);
+    assert_eq!(recovery_budget("先分析然后实现最后验证", true), 24);
+    assert!(image_download("尝试去pixiv下载一张图给我，随便哪个都行"));
+}
+
+#[tokio::test]
+async fn changed_actions_recover_after_failure_and_finish_past_twenty() {
+    let mut rounds = vec![vec![json!({"fixture_tool":"unavailable"})]];
+    rounds.extend(
+        (0..20).map(|n| vec![json!({"action":"press","key":((b'a'+n%26) as char).to_string()})]),
+    );
+    let scenario = run(rounds, true, false).await;
+    assert!(
+        matches!(scenario.outcome, Ok(RunOutcome::Done { .. })),
+        "requests {} executed {} error {:?}",
+        scenario.requests,
+        scenario.executed,
+        scenario.outcome.err()
+    );
+    assert_eq!(scenario.requests, 22);
+    assert_eq!(scenario.executed, 20);
+}
+
+#[tokio::test]
+async fn extension_is_granted_only_once() {
+    let rounds = (0..27)
+        .map(|n| vec![json!({"action":"press","key":((b'a'+n%26) as char).to_string()})])
+        .collect();
+    let scenario = run(rounds, true, false).await;
+    let error = scenario.outcome.err().unwrap();
+    assert!(
+        error.contains("26 轮执行上限"),
+        "{error}, requests {} executed {}",
+        scenario.requests,
+        scenario.executed
+    );
+    assert_eq!(scenario.requests, 26);
+}
+
+#[tokio::test]
+async fn download_replans_on_http_error_and_requires_decode_receipt() {
+    for (last, success) in [("decode", true), ("page", false)] {
+        let mut state = AgentState::new("Download fixture".into());
+        state.add_user_message("下载一张图".into());
+        let rounds = ["probe", last]
+            .into_iter()
+            .map(|command| vec![json!({"fixture_tool":"bash","fixture_args":{"command":command}})])
+            .collect();
+        let scenario = run_with_state(rounds, true, false, state).await;
+        assert_eq!(scenario.executed, 2);
+        assert!(scenario
+            .events
+            .iter()
+            .any(|e| e.verification_success == Some(false)));
+        if success {
+            assert!(matches!(scenario.outcome, Ok(RunOutcome::Done { .. })));
+            assert_eq!(scenario.requests, 3);
+        } else {
+            assert!(scenario.outcome.err().unwrap().contains("解码尺寸"));
+            assert_eq!(scenario.requests, 5);
+        }
+    }
 }

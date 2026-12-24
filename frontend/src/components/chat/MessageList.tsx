@@ -1,13 +1,17 @@
 import {updatePreview} from "./sessionPreview";
 import BrowserActivity from "./BrowserActivity";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { listConversationOutputs } from "../../api/conversationOutputs";
 import type { Message, ToolCallRecord } from "../../types";
+import { teamAnswer } from "../../features/execution/conversationProcess";
 import { MESSAGE_LIST_VIEWPORT_CLASS_NAME } from "../layout/workspaceLayout";
 import Modal from "../ui/Modal";
-import { presentExecutionError } from "./errorDisplay";
+import type {RecoveryActions} from "./TurnRecovery";
 import MessageProcess from "./MessageProcess";
 import MessageBubble from "./MessageBubble";
+import SelectionActions from "./SelectionActions";
+import { AnnotationProvider } from "./MessageAnnotations";
+import WebpagePreviews from "./WebpagePreviews";
 import ReplyImagePreviews, { type ReplyImage } from "./ReplyImagePreviews";
 import StreamingText from "./StreamingText";
 import { streamingRichMarkdown } from "./RichContent";
@@ -27,62 +31,18 @@ interface MessageListProps {
   error?: string | null;
   onRetry?: () => void;
   retryLabel?: string;
+  recovery?: RecoveryActions;
   onLocateMessage?: () => void;
   onSpeak?: (text: string) => void;
   onRollback?: (message: Message) => void;
   onDelete?: (message: Message) => void;
   onBranch?: (message: Message) => void;
+  onQuote?: (text:string)=>void;
   actionsDisabled?: boolean;
   persistedMessageIds?: ReadonlySet<string>;
 }
 
-function ErrorNotice({ error, onRetry, onLocateMessage, retryLabel }: { error: string; onRetry?: () => void; onLocateMessage?: () => void; retryLabel?: string }) {
-  const presentation = presentExecutionError(error);
-
-  return (
-    <section
-      className="conversation-error-notice mb-4 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3"
-      aria-label="任务执行错误"
-    >
-      <div className="flex items-start gap-3">
-        <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--danger)]" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-[var(--danger-fg)]">
-            任务没有成功完成
-          </p>
-          <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
-            {presentation.message}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            {onLocateMessage && <button type="button" onClick={onLocateMessage} className="rounded-[var(--radius-sm)] border border-[var(--border-soft)] bg-[var(--surface-solid)] px-3 py-1.5 text-xs text-[var(--text-primary)]">定位原问题</button>}
-            {onRetry && (
-              <button
-                type="button"
-                onClick={onRetry}
-                className="rounded-[var(--radius-sm)] bg-[var(--danger)] px-3 py-1.5 text-xs font-medium text-[var(--danger-fg)] transition-colors hover:opacity-90"
-              >
-                {retryLabel || "重新尝试"}
-              </button>
-            )}
-            <details className="text-xs text-[var(--text-secondary)]">
-              <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
-                查看错误日志
-              </summary>
-              {presentation.code ? (
-                <p className="mt-2 font-mono text-[var(--text-faint)]">
-                  错误代码：{presentation.code}
-                </p>
-              ) : null}
-              <pre className="mt-2 max-h-40 max-w-full overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--border-soft)] bg-[var(--surface-solid)] p-2 font-mono text-[var(--text-secondary)]">
-                {presentation.technical}
-              </pre>
-            </details>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
+const TurnRecovery = lazy(()=>import("./TurnRecovery"));
 
 export default function MessageList({
   conversationId,
@@ -93,11 +53,13 @@ export default function MessageList({
   error,
   onRetry,
   retryLabel,
+  recovery,
   onLocateMessage,
   onSpeak,
   onRollback,
   onDelete,
   onBranch,
+  onQuote,
   actionsDisabled,
   persistedMessageIds,
 }: MessageListProps) {
@@ -125,7 +87,7 @@ export default function MessageList({
     for (const message of messages) {
       if (message.role !== "assistant") continue;
       for (const tool of message.process?.tools ?? []) {
-        if (tool.name === "image_generation" || tool.name === "visible_browser_capture") {
+        if (tool.name === "open_url" || tool.name === "image_generation" || tool.name === "visible_browser_capture") {
           owners.set(tool.toolCallId, message.id);
           calls.push(`${tool.toolCallId}:${tool.execution?.status ?? ""}`);
         }
@@ -134,7 +96,7 @@ export default function MessageList({
     return { messageByCall: owners, savedImageCalls: calls.join("\n") };
   }, [messages]);
   const completedImageCalls = streaming?.toolCalls.filter(tool =>
-    (tool.name === "image_generation" || tool.name === "visible_browser_capture") && (tool.status === "success" || tool.status === "error")
+    (tool.name === "open_url" || tool.name === "image_generation" || tool.name === "visible_browser_capture") && (tool.status === "success" || tool.status === "error")
   ) ?? [];
   const liveImageCalls = completedImageCalls.map(tool => tool.toolCallId).join("\n");
 
@@ -146,7 +108,7 @@ export default function MessageList({
       const byCall = new Map<string, ReplyImage>();
       for (const output of outputs) {
         if (output.kind === "image" && output.status === "ready" && output.tool_call_id && output.resource_id) {
-          byCall.set(output.tool_call_id, { id: output.id, resourceId: output.resource_id, title: output.title, browser:output.source_tool==="visible_browser_capture" });
+          byCall.set(output.tool_call_id, { id: output.id, resourceId: output.resource_id, title: output.title, browser:output.source_tool==="visible_browser_capture",webCallId:output.source_tool==="open_url"?output.tool_call_id:undefined });
         }
       }
       setLoadedImages({ conversationId, byCall });
@@ -180,6 +142,9 @@ export default function MessageList({
       onScroll={onScroll}
       className={`${MESSAGE_LIST_VIEWPORT_CLASS_NAME} conversation-message-list`}
     >
+      <AnnotationProvider key={conversationId} conversation={conversationId}>
+      <SelectionActions viewport={scrollContainerRef} onQuote={actionsDisabled ? undefined : onQuote}
+        persistedMessageIds={persistedMessageIds} />
       <div className="message-column conversation-message-list-inner">
         {messages.map((message) => (
           <MessageBubble
@@ -192,6 +157,7 @@ export default function MessageList({
             onRollback={onRollback}
             onDelete={onDelete}
             onBranch={onBranch}
+            onQuote={onQuote}
             actionsDisabled={actionsDisabled || Boolean(persistedMessageIds && !persistedMessageIds.has(message.id))}
           />
         ))}
@@ -202,16 +168,17 @@ export default function MessageList({
 
             {streaming.content && (
               <div className="conversation-streaming-message conversation-message-assistant min-w-0 max-w-[820px] rounded-2xl rounded-tl-md border border-[var(--border-soft)] bg-[var(--surface-solid)] p-4 text-[var(--text-primary)]">
-                <StreamingText text={streamingRichMarkdown(streaming.content)} />
+                <StreamingText text={streamingRichMarkdown(teamAnswer(streaming.content, streaming.toolCalls, true))} />
               </div>
             )}
             <BrowserActivity calls={streaming.toolCalls.map(execution=>({...execution,execution}))} images={streamingImages} onOpen={openImage}/>
-            <ReplyImagePreviews images={streamingImages.filter(image=>!image.browser)} onOpen={openImage} />
+            <WebpagePreviews conversation={conversationId} calls={streaming.toolCalls.map(execution=>({...execution,execution}))} images={streamingImages}/>
+            <ReplyImagePreviews images={streamingImages.filter(image=>!image.browser&&!image.webCallId)} onOpen={openImage} />
 
             {!streaming.content && !streaming.reasoning && streaming.toolCalls.length === 0 && (
               <div className="conversation-streaming-wait flex items-center gap-3 px-1 py-3" aria-label="正在生成">
                 <span className="text-xs text-[var(--text-secondary)]">
-                  正在接收小涟的回复…
+                  {messages[messages.length - 1]?.reply?.answer ? "已收到回答，小涟正在继续…" : "正在接收小涟的回复…"}
                 </span>
                 <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent-primary)]" />
               </div>
@@ -219,8 +186,11 @@ export default function MessageList({
           </div>
         )}
 
-        {error && <ErrorNotice error={error} onRetry={onRetry} onLocateMessage={onLocateMessage} retryLabel={retryLabel} />}
+        {error && <Suspense fallback={<p className="conversation-error-notice" role="status">正在整理执行结果…</p>}>
+          <TurnRecovery key={conversationId} error={error} messages={messages} onRetry={onRetry} recovery={recovery} onLocateMessage={onLocateMessage} retryLabel={retryLabel}/>
+        </Suspense>}
       </div>
+      </AnnotationProvider>
       <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title="生成图片预览" size="xl">
         {preview && <img src={preview.url} alt={preview.title} className="mx-auto block max-h-[70dvh] max-w-full object-contain" />}
       </Modal>

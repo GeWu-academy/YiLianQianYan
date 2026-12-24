@@ -7,6 +7,7 @@ import type { Conversation } from "../../types";
 import type { ChatHistoryEntry } from "../../api/conversations";
 import type { ConversationFamily } from "../../features/connectors/messages/messageForest";
 import { ResourceCards } from "../../features/resources/ResourceCard";
+import { projectConversationMessages } from "../../features/execution/conversationProcess";
 import { originLabel } from "./conversationHistoryModel";
 
 export default function ConversationBranchesDialog({family,entries,activeId,onSelect,onClose}:{family:ConversationFamily;entries:ChatHistoryEntry[];activeId:string|null;onSelect:(id:string)=>void;onClose:()=>void}) {
@@ -38,7 +39,8 @@ export default function ConversationBranchesDialog({family,entries,activeId,onSe
     try{const created=await createConversationBranch(selected,source);onSelect(created.id);onClose();}
     catch(cause){setError(cause instanceof Error?cause.message:String(cause));setBusy(false);}
   }
-  const running=current?.status==="running"||current?.status==="waiting_approval";
+  const running=current?.status==="running"||current?.status==="waiting_approval"||current?.status==="waiting_input";
+  const previewRows=preview ? projectConversationMessages(preview).filter(row=>row.content||row.attachments?.length).slice(-4) : [];
   return <Modal open onClose={()=>{if(!busy)onClose();}} title="对话分支" size="xl" className="conversation-branches-dialog" footer={<>
     <Link className="branch-canvas-link" to={`/connectors?conversation=${encodeURIComponent(selected)}`} aria-disabled={busy} onClick={event=>{if(busy)event.preventDefault();else onClose();}}><GitBranch size={15}/>查看本组画布<ArrowUpRight size={13}/></Link>
     <Button variant="secondary" disabled={busy||loading||running||!source} onClick={()=>void createBranch()}><Plus size={14}/>{busy?"正在创建…":"新建分支"}</Button>
@@ -47,13 +49,17 @@ export default function ConversationBranchesDialog({family,entries,activeId,onSe
     <div className="branch-dialog-intro"><span className="branch-dialog-mark"><GitBranch size={21}/></span><div><h4>{family.title}</h4><p>{paths.length} 条路径</p></div></div>
     {error&&<p className="branch-dialog-error" role="alert">{error}</p>}
     <div className="branch-dialog-layout">
-      <nav className="branch-path-list" aria-label="分支路径列表">{paths.map((path,index)=><button type="button" key={path.id} disabled={busy} aria-pressed={selected===path.id} onClick={()=>setSelected(path.id)}><span className="branch-path-heading"><GitBranch size={14}/><strong>{path.id===family.id?"主线":`分支 ${index}`}</strong>{path.id===activeId&&<span className="branch-current"><Check size={12}/>当前</span>}</span><span className="branch-path-title">{path.title}</span><small>{originLabel(path.origin)}</small></button>)}</nav>
+      <nav className="branch-path-list" aria-label="分支路径列表">{paths.map((path,index)=><button type="button" key={path.id} disabled={busy} aria-pressed={selected===path.id} onClick={()=>setSelected(path.id)}><span className="branch-path-heading"><GitBranch size={14}/><strong>{path.id===family.id?"主线":`分支 ${index}`}</strong>{path.id===activeId&&<span className="branch-current"><Check size={12}/>当前</span>}</span><span className="branch-path-title">{path.title}</span><small>{originLabel(path.origin)}{path.status==="waiting_input" && " · 等你回答"}</small></button>)}</nav>
       <section className="branch-path-preview" aria-label="分支内容预览">
         {loading?<p role="status">正在读取这条路径…</p>:<>
           <label className="branch-source-picker">新分支起点<select aria-label="新分支起点" value={source} disabled={busy||running||!answers.length} onChange={event=>setSource(event.target.value)}>{!answers.length&&<option value="">这条路径还没有回答</option>}{answers.map((answer,index)=><option key={answer.id} value={answer.id}>回答 {index+1} · {answer.content.slice(0,70)}</option>)}</select></label>
           {parent&&<div className="branch-parent-excerpt"><span>从这条回答新建分支，保留此前上下文</span><p>{parent.content}</p></div>}
-          {preview?.messages.slice(-4).map(node=><article key={node.id} data-role={node.role}><span><MessageSquare size={13}/>{node.role==="user"?"我的提问":"小涟的回答"}</span><p>{node.content}</p>{node.attachments?.length?<ResourceCards files={node.attachments}/>:null}</article>)}
-          {!preview?.messages.length&&<p className="branch-preview-empty">这条路径暂时没有消息，打开路径后即可开始。</p>}
+          {previewRows.map(node=><article key={node.id} data-role={node.reply?"user":node.role}>
+            <span><MessageSquare size={13}/>{node.reply?node.reply.title:node.role==="user"?"我的提问":"小涟的回答"}</span>
+            <p>{node.reply ? node.reply.answer ?? "已停止本轮" : node.content}</p>
+            {node.attachments?.length?<ResourceCards files={node.attachments}/>:null}
+          </article>)}
+          {!previewRows.length&&<p className="branch-preview-empty">这条路径暂时没有消息，打开路径后即可开始。</p>}
         </>}
       </section>
     </div>

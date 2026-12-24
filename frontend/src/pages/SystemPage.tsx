@@ -1,211 +1,101 @@
-import { useCallback, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import TokenUsagePanel from "../features/monitor/TokenUsagePanel";
+import {useCallback, useEffect, useRef, useState} from "react";
+import {useNavigate} from "react-router-dom";
+import {AlertCircle, Database, FileText, RefreshCw, Server} from "lucide-react";
+import {getSystemInfo,healthCheck,type RuntimeHealth} from "../api/client";
+import {SystemStatusBadge} from "../components/system";
 import MonitoringToolbox from "../components/system/MonitoringToolbox";
-import { useVisibleRefresh } from "../components/system/useVisibleRefresh";
-import { Cpu, Database, Disc, FileText, HardDrive, Monitor, RefreshCw, Server } from "lucide-react";
-import { getSystemInfo, healthCheck, type RuntimeHealth } from "../api/client";
-import {
-  Button,
-  ErrorState,
-  Panel,
-  Skeleton,
-} from "../components/ui";
+import {useVisibleRefresh} from "../components/system/useVisibleRefresh";
 import PageShell from "../components/layout/PageShell";
-import {
-  formatLogTimestamp,
-  SystemMetricCard,
-  SystemSection,
-  SystemStatusBadge,
-} from "../components/system";
-
-interface SystemData {
-  hostname: string;
-  os: string;
-  kernel: string;
-  uptime_secs: number;
-  cpu: { name: string; cores: number; usage_pct: string; per_core: string[] };
-  memory: {
-    total_gb: string;
-    used_gb: string;
-    usage_pct: string;
-    swap_total_gb: string;
-    swap_used_gb: string;
-  };
-  disks: {
-    mount: string;
-    name: string;
-    total_gb: string;
-    used_gb: string;
-    available_gb: string;
-    usage_pct: string;
-  }[];
-  gpu: { name: string; vram_gb: string; driver: string; resolution: string }[];
-}
-
-function formatUptime(seconds: number) {
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  return `${days > 0 ? `${days}天 ` : ""}${hours}时${minutes}分`;
-}
-
-function percent(value: string) {
-  return Math.min(100, Math.max(0, Number.parseFloat(value) || 0));
-}
-
-function SystemMetricSkeleton() {
-  return <Skeleton className="h-32 w-full" />;
-}
+import {clock,type SystemData} from "../features/monitor/performance";
+import {HardwarePanel,ResourceCards} from "../features/monitor/ResourceCards";
+import LiveChart from "../features/monitor/LiveChart";
+import {usePulse} from "../features/monitor/usePulse";
+import {useMonitorStore} from "../features/monitor/monitorStore";
+import TokenUsagePanel from "../features/monitor/TokenUsagePanel";
+import "../features/monitor/dashboard.css";
 
 export default function SystemPage() {
-  const navigate = useNavigate();
-  const [data, setData] = useState<SystemData | null>(null);
-  const [health, setHealth] = useState<RuntimeHealth | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [lastRefresh, setLastRefresh] = useState<number | null>(null);
+  const navigate=useNavigate();
+  const [data,setData]=useState<SystemData|null>(null);
+  const [health,setHealth]=useState<RuntimeHealth|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [last,setLast]=useState<number>();
+  const [failed,setFailed]=useState(false);
+  const [manual,trigger]=useState(0);
+  const pending=useRef(false);
+  const {pulse,samples,paused,offline,read,setPaused}=usePulse();
 
-  const refresh = useCallback(async () => {
+  const refresh=useCallback(async()=>{
+    if(pending.current)return;
+    pending.current=true;
     setLoading(true);
-    const [systemResult, healthResult] = await Promise.all([getSystemInfo(), healthCheck()]);
-    if (systemResult) {
-      setData(systemResult as SystemData);
-      setError("");
-    } else {
-      setError("状态暂时无法获取");
-    }
-    setHealth(healthResult);
-    setLastRefresh(Date.now());
-    setLoading(false);
-  }, []);
-
+    try {
+      const [info,service]=await Promise.allSettled([getSystemInfo(),healthCheck(true)]);
+      const snapshot=info.status==="fulfilled" ? info.value as SystemData|null : null;
+      if(snapshot){ setData(snapshot);setLast(Date.now()); }
+      setFailed(!snapshot);
+      setHealth(service.status==="fulfilled" ? service.value : null);
+    } finally { pending.current=false; setLoading(false); }
+  },[]);
   useVisibleRefresh(refresh);
+  useEffect(()=>{
+    const reset=()=>{useMonitorStore.getState().reset();void useMonitorStore.getState().refresh();};
+    window.addEventListener("yilian:profile-transition",reset);
+    return ()=>window.removeEventListener("yilian:profile-transition",reset);
+  },[]);
+  const refreshAll=()=>{
+    trigger(v=>v+1);
+    void refresh();
+    if(!paused)void read();
+    void useMonitorStore.getState().refresh();
+  };
+  const sample=pulse?.sample;
+  const overloaded=data?.disks.filter(d=>Number(d.usage_pct)>=90)
+    .sort((a,b)=>Number(b.usage_pct)-Number(a.usage_pct))
+    .map(d=>d.mount.replace(/\\$/, "")+" "+d.usage_pct+"%");
+  const alerts=[
+    failed && ("设备状态暂时无法获取"+(last?"，保留 "+clock(last)+" 的清单":"")),
+    (!loading && !health) && "服务状态暂时无法获取",
+    health?.status==="degraded" && (health.database==="unavailable"?"数据库不可用，服务降级":"后端服务降级"),
+    offline && ("采样连接中断"+(sample?"，当前显示 "+clock(sample.at)+" 的采样":"")),
+    !offline && pulse?.memory_pressure && "内存压力较高，后台任务可能暂缓",
 
-  return (
-    <PageShell
-      variant="workspace"
-      title="系统监控"
-      className="ui-opt-system system-center-page page-canvas flex h-full min-h-0 flex-col"
-      contentClassName="p-0 flex flex-col flex-1 min-h-0 overflow-hidden"
-      actions={(
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => navigate("/logs")}>
-            <FileText className="h-3.5 w-3.5" />
-            查看日志
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => void refresh()} aria-label="刷新系统状态">
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            刷新
-          </Button>
-        </div>
-      )}
-    >
-
-      <div className="system-center-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-4 scrollbar-thin">
-        <section className="preview-monitor-overview" aria-label="服务状态概览"><h2>服务状态</h2><div><Server size={17} /><span>后端服务</span><SystemStatusBadge status={health?.status} label="Backend" /></div><div><Database size={17} /><span>本地数据库</span><SystemStatusBadge status={health?.database} label="Database" /></div></section>
-        <MonitoringToolbox data={data as unknown as Record<string, unknown> | null} health={health as unknown as Record<string, unknown> | null} />
-        <TokenUsagePanel />
-        {error && !data ? (
-          <ErrorState
-            title="系统状态暂时无法加载"
-            action={<Button variant="secondary" onClick={() => void refresh()}>重试</Button>}
-          />
-        ) : null}
-
-        {error && data ? (
-          <div className="mb-4 flex items-center justify-between rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-2 text-xs text-[var(--warning)]" role="status">
-            <span>状态暂时无法获取（保留上次刷新数据）</span>
-            <Button variant="ghost" size="sm" onClick={() => void refresh()}>重试</Button>
-          </div>
-        ) : null}
-
-        <details className="preview-monitor-details ui-disclosure"><summary>设备资源与运行详情</summary>
-        {loading && !data ? (
-          <div className="system-monitor-stack" aria-label="正在加载系统状态">
-            <SystemSection title="系统资源">
-              <div className="system-monitor-grid">
-                <SystemMetricSkeleton />
-                <SystemMetricSkeleton />
-              </div>
-            </SystemSection>
-          </div>
-        ) : null}
-
-        {data ? (
-          <div className="system-monitor-stack">
-            <SystemSection title="系统资源" description="当前设备返回的实时资源数据。">
-              <div className="system-monitor-grid">
-                <SystemMetricCard
-                  label="CPU"
-                  value={`${data.cpu.usage_pct}%`}
-                  detail={`${data.cpu.name} · ${data.cpu.cores} 核心 · ${data.cpu.per_core.length} 线程`}
-                  icon={<Cpu className="h-4 w-4" />}
-                  barPercent={percent(data.cpu.usage_pct)}
-                />
-                <SystemMetricCard
-                  label="Memory"
-                  value={`${data.memory.usage_pct}%`}
-                  detail={`已用 ${data.memory.used_gb} GB / 总量 ${data.memory.total_gb} GB`}
-                  icon={<HardDrive className="h-4 w-4" />}
-                  barPercent={percent(data.memory.usage_pct)}
-                />
-              </div>
-            </SystemSection>
-
-            {data.disks.length > 0 ? (
-              <SystemSection title="磁盘">
-                <Panel className="system-disk-list">
-                  {data.disks.map((disk) => (
-                    <div key={`${disk.mount}-${disk.name}`} className="system-disk-row">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Disc className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-[var(--text-primary)]">{disk.mount} · {disk.name}</div>
-                          <div className="text-xs text-[var(--text-secondary)]">可用 {disk.available_gb} GB</div>
-                        </div>
-                      </div>
-                      <div className="flex min-w-[150px] items-center gap-3">
-                        <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]" aria-hidden="true">
-                          <div className="h-full rounded-full bg-[var(--accent-purple)]" style={{ width: `${percent(disk.usage_pct)}%` }} />
-                        </div>
-                        <span className="w-20 text-right text-xs text-[var(--text-secondary)]">{disk.used_gb} / {disk.total_gb} GB</span>
-                      </div>
-                    </div>
-                  ))}
-                </Panel>
-              </SystemSection>
-            ) : null}
-
-            {data.gpu.length > 0 ? (
-              <SystemSection title="GPU">
-                <Panel className="system-gpu-list">
-                  {data.gpu.map((gpu) => (
-                    <div key={`${gpu.name}-${gpu.driver}`} className="system-gpu-row">
-                      <Monitor className="h-4 w-4 shrink-0 text-[var(--accent-blue)]" aria-hidden="true" />
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-[var(--text-primary)]">{gpu.name}</div>
-                        <div className="truncate text-xs text-[var(--text-secondary)]">显存 {gpu.vram_gb} GB · {gpu.driver} · {gpu.resolution}</div>
-                      </div>
-                    </div>
-                  ))}
-                </Panel>
-              </SystemSection>
-            ) : null}
-
-            <SystemSection title="详细信息">
-              <Panel className="system-detail-grid">
-                <div><span>主机</span><strong>{data.hostname}</strong></div>
-                <div><span>操作系统</span><strong>{data.os}</strong></div>
-                <div><span>内核</span><strong>{data.kernel}</strong></div>
-                <div><span>运行时间</span><strong>{formatUptime(data.uptime_secs)}</strong></div>
-                {lastRefresh ? <div><span>最近刷新</span><strong>{formatLogTimestamp(lastRefresh)}</strong></div> : null}
-              </Panel>
-            </SystemSection>
-          </div>
-        ) : null}
-        </details>
+  ].filter(Boolean);
+  return <PageShell title="系统监控" variant="workspace"
+    className="page-canvas system-center-page md-dashboard" headerClassName="md-titlebar"
+    contentClassName="min-h-0 flex-1 overflow-hidden"
+    status={<span className="md-live-status" data-state={paused?"paused":offline?"error":!sample?"loading":"live"}>
+      <i/>{paused?"暂停采样":offline?"采样中断":sample?"实时":"连接中"}
+      {sample && <time>{clock(sample.at)}</time>}
+    </span>}
+    actions={<div className="md-actions">
+      <button type="button" className="md-control" aria-label="查看日志" title="查看日志" onClick={()=>navigate("/logs")}>
+        <FileText size={16}/><span>查看日志</span></button>
+      <button type="button" className="md-control" aria-label="刷新系统状态" disabled={loading}
+        title="刷新系统状态和用量" onClick={refreshAll}>
+        <RefreshCw size={16} className={loading?"md-rotating":undefined}/><span>刷新</span></button>
+    </div>}>
+    <div className="system-center-scroll md-scroll min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+      <div className="md-grid">
+        <section className="md-services" aria-label="服务状态概览">
+          <div><Server size={15}/>后端服务 <SystemStatusBadge status={health?.status} label="后端服务"/></div>
+          <div><Database size={15}/>本地数据库 <SystemStatusBadge status={health?.database} label="本地数据库"/></div>
+          {!!overloaded?.length && <div className="md-storage-warning" title="磁盘占用达到 90% 或以上" role="status">
+            <AlertCircle size={14}/>空间紧张　{overloaded.join(" · ")}
+          </div>}
+          <span>{health?.version && "v"+health.version}{last && "　设备清单 "+clock(last)}</span>
+        </section>
+        {alerts.length>0 && <div className="md-alert" role="status" style={{color:"var(--text-primary)"}}>
+          <AlertCircle size={17}/><span>{alerts.join(" · ")}</span>
+          {(failed || !health || offline) && <button type="button" onClick={()=>{if(offline&&paused)setPaused(false);refreshAll();}}>重试</button>}
+        </div>}
+        <ResourceCards data={data} sample={sample}/>
+        <MonitoringToolbox data={data} health={health} active={pulse?.active_tasks} refreshKey={manual}>
+          <LiveChart samples={samples} paused={paused} offline={offline} pause={setPaused}/>
+          <HardwarePanel data={data} sample={sample}/>
+          <TokenUsagePanel/>
+        </MonitoringToolbox>
       </div>
-    </PageShell>
-  );
+    </div>
+  </PageShell>;
 }

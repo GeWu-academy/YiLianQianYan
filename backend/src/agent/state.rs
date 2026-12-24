@@ -9,6 +9,12 @@ pub(crate) mod tool_protocol;
 /// Running state for a single agent conversation session
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AgentState {
+    /// Set only for a fresh user turn. Approval continuations already contain the call.
+    #[serde(skip)]
+    pub(crate) initial_tool: Option<(&'static str, serde_json::Value)>,
+    /// Transient search plan for a fresh public question. Never replay on resume.
+    #[serde(skip)]
+    pub(crate) public_lookup: Option<crate::interaction::chat_understanding::public_lookup::Lookup>,
     /// The system prompt that defines agent behavior
     pub system_prompt: String,
     /// Accumulated conversation messages (including system, user, assistant, tool)
@@ -51,6 +57,8 @@ impl AgentState {
             goal_ref: None,
             compaction_checkpoint: None,
             started_tool_calls: std::collections::HashSet::new(),
+            initial_tool: None,
+            public_lookup: None,
             turn_user_start: None,
         }
     }

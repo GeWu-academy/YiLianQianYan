@@ -39,3 +39,45 @@
   .management-agents-content,.management-memory-content,.management-automations-content { padding:10px 12px; }
   .capability-workbench .capability-workbench-body { padding:0 10px 10px;gap:8px; }
 }
+
+/* The layout preference changes spacing independently of the user's type scale. */
+:root[data-layout-density="compact"] .conversation-message { margin-bottom: 10px; }
+:root[data-layout-density="compact"] .conversation-message-actions { margin-top: 5px; }
+:root[data-layout-density="compact"] .conversation-message-user { padding: 8px 12px; }
+:root[data-layout-density="compact"] .conversation-message-assistant:is(.conversation-message-content, .conversation-streaming-message) {
+  /* Both the streaming and completed reply cards supply important padding. */
+  padding: 9px 12px !important;
+}
+:root[data-layout-density="compact"] :is(.conversation-message-content, .conversation-streaming-message, .conversation-markdown) {
+  line-height: 1.5;
+}
+:root[data-layout-density="compact"] .conversation-markdown :is(th, td) { padding: 5px 9px; }
+:root[data-layout-density="compact"] .message-process { margin-bottom: 6px; }
+
+:root[data-layout-density="compact"] :is(.settings-overview, .td-page, .ui-opt-chat) {
+  --page-padding-block: 10px;
+  --page-padding-inline: clamp(12px, 1.4vw, 20px);
+}
+:root[data-layout-density="compact"] .settings-overview-grid { gap: 10px; }
+:root[data-layout-density="compact"] .settings-personal-links { gap: 8px; }
+:root[data-layout-density="compact"] .settings-overview :is(.settings-overview-entry, .settings-overview-more > summary) {
+  padding: 8px 12px;
+  line-height: 1.4;
+}
+:root[data-layout-density="compact"] .settings-overview :is(.settings-overview-entry:has(.setting-label), .settings-autostart) {
+  min-height: 54px;
+}
+:root[data-layout-density="compact"] .settings-overview .setting-label { gap: 8px; line-height: 1.4; }
+:root[data-layout-density="compact"] .settings-overview-more { margin-top: 12px; }
+:root[data-layout-density="compact"] .appearance-settings > :not([hidden]) ~ :not([hidden]) { margin-top: 10px; }
+
+:root[data-layout-density="compact"] .td-page { line-height: 1.45; }
+:root[data-layout-density="compact"] .td-body { gap: 8px; }
+:root[data-layout-density="compact"] :is(.td-list, .td-side) { padding: 12px; }
+:root[data-layout-density="compact"] :is(.td-list, .td-side) p { line-height: 1.45; margin-block: 4px; }
+:root[data-layout-density="compact"] :is(.td-row, .td-future-row) { min-height: 56px; padding-block: 6px; }
+:root[data-layout-density="compact"] :is(.td-row, .td-future-row) small { margin-top: 2px; }
+@media (min-width: 561px) and (min-height: 541px) {
+  :root[data-layout-density="compact"] .td-wrap { gap: 8px; padding: var(--page-padding-block) var(--page-padding-inline); }
+  :root[data-layout-density="compact"] .td-hero { padding: 10px 16px; }
+}

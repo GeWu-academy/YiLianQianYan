@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import {join} from "node:path";
+import {wave} from "./fixture-audio.mjs";
+import {openDesktopMenu,enterEdit} from "./desktop-mode-checks.mjs";
+
+export async function quickWidget(p,name,x=200,y=120){
+  const menu=await openDesktopMenu(p,{x,y});
+  await menu.getByRole("menuitem",{name:"添加组件",exact:true}).click();
+  const child=p.getByRole("menu",{name:"添加组件",exact:true});
+  await child.getByRole("menuitem",{name,exact:true}).click();
+}
+
+export async function exerciseMixedWidgets({p,button,shot,root}){
+  const id=()=>p.locator(".dw-scroll").getAttribute("data-page");
+  const stored=()=>p.evaluate(()=>JSON.parse(localStorage.getItem("mix")).pages);
+  const add=async(name,x,y,selector)=>{
+    await quickWidget(p,name,x,y);
+    await p.locator(selector).first().waitFor();
+    assert.equal(await id(),"home");
+    assert.equal((await stored()).length,1);
+  };
+  await add("游戏架",95,96,".gs-wall");
+  await add("照片墙",640,96,".pw-wall");
+  await add("音乐可视化",92,430,".mv-player");
+  await add("应用容器",538,430,"[data-collection]");
+  await shot("mixed-empty");
+  await button("向容器添加应用").click();
+  const apps=p.getByRole("dialog",{name:"格子内容"});
+  for(let i=6;i<14;i++)await apps.getByRole("checkbox").nth(i).check();
+  await button("确定").click();
+  await button("完成").click();
+  await p.locator(".dw-card[data-collection] .dw-slot").first().waitFor();
+  await button("管理游戏").click();
+  const boxes=p.getByRole("dialog").getByRole("checkbox");
+  for(let i=0;i<6;i++)await boxes.nth(i).check();
+  await button("保存游戏架").click();
+  await p.locator(".gs-line").waitFor();
+  const photo=join(root,"public","backgrounds","halo.png");
+  await p.locator('input[aria-label="选择本机照片"]').setInputFiles([photo,join(root,"public","backgrounds","daylight.png")]);
+  await button("查看照片 halo.png").waitFor();
+  await p.locator('input[aria-label="选择本地音乐文件"]').setInputFiles(wave("晨光.wav"));
+  await button("播放音乐").click();
+  await button("暂停音乐").waitFor();
+  await p.locator(".gs-line").hover();
+  await p.mouse.wheel(0,360);
+  await p.waitForFunction(()=>document.querySelector(".gs-line").scrollLeft>1);
+  await p.waitForFunction(()=>document.querySelectorAll(".gs-line .dw-shortcut-icon").length>=4);
+  await button("上一组游戏").click();
+  await p.waitForFunction(()=>document.querySelector(".gs-line").scrollLeft<1);
+  await shot("mixed");
+  await add("时钟",1070,85,".dw-clock-time");
+  await add("待办清单",1050,250,".dwa-total");
+  assert.equal(await p.locator(".dw-card").count(),6);
+  await button("今天 1").waitFor();
+  await shot("mixed-with-agenda");
+  await p.waitForFunction(()=>document.querySelector(".dw-scroll").scrollTop===0);
+  await button("截止 4").click();
+  assert.equal(await p.locator(".dwa-row").count(),4);
+  console.log("PASS four standalone widgets plus clock and agenda on original layout");
+  await button("暂停音乐").click();
+  await button("设置封面 潮汐信号").click();
+  await p.locator('input[aria-label="选择游戏封面"]').setInputFiles(join(root,"public","backgrounds","night.png"));
+  await p.locator(".gs-line .dw-game-cover").waitFor();
+  await button("关闭游戏设置").click();
+  await button("展开应用容器").click();
+  await button("列表").click();
+  await p.keyboard.press("Escape");
+  await p.reload();
+  await button("查看照片 daylight.png").waitFor();
+  await button("播放音乐").waitFor();
+  await p.locator(".gs-line .dw-game-cover").waitFor();
+  assert.equal(await p.locator(".gs-launch").count(),6);
+  assert.equal(await p.locator(".pw-grid [data-thumb]").count(),2);
+  assert.equal(await p.locator("[data-container-view=list]").count(),1);
+  for(const [width,height] of [[1386,790],[960,640],[800,600],[640,480],[390,844]]){
+    await p.setViewportSize({width,height});await p.waitForTimeout(220);
+    const issues=await p.evaluate(()=>[...document.querySelectorAll(".md-desk,.media-head,.media-foot,.media-glass,.mv-body,.mv-head,.mv-controls,.dw-scroll")]
+      .filter(e=>e.scrollWidth>e.clientWidth+2||!e.matches(".dw-scroll")&&e.scrollHeight>e.clientHeight+2)
+      .map(e=>[e.className,e.clientWidth,e.scrollWidth,e.clientHeight,e.scrollHeight]));
+    if(width===800)await shot("mixed-small");
+    assert.deepEqual(issues,[],"widget overflow at "+width+" "+JSON.stringify(issues));
+  }
+  await p.setViewportSize({width:1386,height:790});
+  await quickWidget(p,"照片墙",1000,100);
+  await p.locator(".pw-wall").nth(1).getByRole("button",{name:"查看照片 湖畔"}).waitFor();
+  await button("查看照片 daylight.png").waitFor();
+  await enterEdit(p);
+  const edit=p.getByRole("group",{name:"桌面编辑"});
+  const shelf=p.locator('[data-kind="game_shelf"]');
+  const posters=p.locator('[data-kind="photo_wall"]');
+  await button("调整游戏架的大小").press("ArrowLeft");
+  await button("移动游戏架").press("ArrowLeft");
+  const start=(await stored())[0].cards.find(c=>c.kind==="game_shelf");
+  assert(start.x>0);
+  const originalMedia=await posters.first().getAttribute("data-card");
+  const copy=await posters.last().getAttribute("data-card");
+  await posters.last().click({button:"right"});
+  await button("移除组件").click();
+  assert.equal(await posters.count(),1);
+  await edit.getByRole("button",{name:"撤销",exact:true}).click();
+  assert.equal(await posters.count(),2);
+  await edit.getByRole("button",{name:"重做",exact:true}).click();
+  await button("完成").click();
+  await p.locator('.dw-workbench[data-editing=false]').waitFor();
+  await p.reload();
+  await button("查看照片 daylight.png").waitFor();
+  await shelf.locator(".gs-line").waitFor();
+  assert.equal(await posters.count(),1);
+  assert.equal(await posters.first().getAttribute("data-card"),originalMedia);
+  const before=await stored();
+  const moved=before[0].cards.find(c=>c.kind==="game_shelf");
+  assert.equal(moved.x,start.x-1);
+  assert.equal(moved.w,start.w-1);
+  assert.deepEqual(moved.shortcuts,start.shortcuts);
+  assert(!before[0].cards.some(c=>c.id===copy));
+  await button("播放音乐").waitFor();
+  console.log("PASS edit, resize, move, remove, undo/redo, save and reload with media preserved");
+  await p.evaluate(()=>{window.block=true;});
+  await quickWidget(p,"音乐可视化");
+  await p.getByText(/测试保存失败/).first().waitFor();
+  assert.deepEqual(await stored(),before);
+  assert.equal(await p.locator(".mv-player").count(),1);
+  console.log("PASS mixed widgets, independent stores, original page, shelf, scroll, media reload, save rollback and five widths");
+}

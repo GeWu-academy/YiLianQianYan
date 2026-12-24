@@ -122,9 +122,16 @@ impl OperationGuard {
 
     pub(super) fn finish(&mut self, result: Result<BrowserReply, BrowserError>) {
         if let Some(op) = self.operations.lock().get_mut(&self.request.operation_id) {
-            op.unknown = result
-                .as_ref()
-                .is_ok_and(|reply| reply.state == "result_unknown");
+            // An isolated preview has no existing tab for a human to inspect.
+            // Keep the exact receipt below for idempotence, without adding a
+            // spurious review prompt for a failed thumbnail.
+            let preview = self.request.target.is_none()
+                && self.request.chat_preview()
+                && self.request.chat_media().is_none();
+            op.unknown = !preview
+                && result
+                    .as_ref()
+                    .is_ok_and(|reply| reply.state == "result_unknown");
             op.result = Some(result);
         }
         self.in_flight.lock().remove(&self.request.operation_id);

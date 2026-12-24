@@ -1,0 +1,48 @@
+.shared-dialog.pa-chat-follow[data-layout=compact] { --dialog-panel-width: 570px; }
+.pa-chat-follow .pa-origin {display:flex; gap:10px; align-items:baseline; overflow-wrap:anywhere;}
+.pa-chat-follow .pa-origin strong {color:var(--text-primary);font-weight:600;}
+.turn-progress, .turn-mode-hint {
+  display:flex; align-items:center; gap:10px; flex:none; padding:5px 14px;
+  font-size:var(--font-size-meta); line-height:1.5; color:var(--text-secondary);
+}
+.turn-progress > span, .turn-progress button, .turn-mode-hint button {
+  display:inline-flex; align-items:center; gap:6px; min-width:0; overflow-wrap:anywhere;
+}
+.turn-progress > span:first-child {color:var(--text-primary)}
+.turn-progress .yl-portrait{height:26px;width:26px;flex:none}
+.turn-progress svg { flex:none; color:var(--chat-on-tint); }
+.turn-proof {white-space:nowrap}
+.turn-scope-warning {color:var(--warning-fg); font-weight:550;}
+.turn-progress button, .turn-mode-hint button {
+  margin-inline-start:auto; flex:none; padding:5px 8px; color:var(--chat-on-tint); border-radius:8px;
+}
+.turn-progress button:hover, .turn-mode-hint button:hover {background:var(--chat-tint)}
+.turn-mode-hint {padding:4px 8px 7px;}
+.turn-recovery {
+  margin-bottom:16px; padding:15px 18px; border:1px solid var(--border-soft); border-radius:16px;
+  background:var(--surface-solid); color:var(--text-primary); font-size:var(--font-size-control);
+  line-height:1.6; overflow-wrap:anywhere;
+}
+.turn-recovery h3, .turn-actions, .turn-actions :is(button,a), .turn-recovery ul {display:flex; align-items:center; gap:7px;}
+.turn-recovery h3 {font-weight:650; font-size:var(--font-size-body); margin-bottom:4px;}
+.turn-recovery h3 svg {color:var(--danger); flex:none;}
+.turn-actions,.turn-recovery ul {flex-wrap:wrap;margin-top:10px;}
+.turn-actions :is(button,a) {background:var(--surface-muted);color:var(--text-primary);border-radius:9px;padding:6px 10px;min-height:33px;cursor:pointer;}
+.turn-actions .turn-continue,.turn-actions :is(button,a):hover {background:var(--chat-tint);color:var(--chat-on-tint);}
+.turn-actions .turn-continue {font-weight:600;}
+.turn-recovery ul {list-style:none; padding:0; gap:6px;}
+.turn-recovery li {padding:2px 7px;border-radius:6px;background:var(--surface-muted);font-size:var(--font-size-meta);}
+.turn-recovery li:first-child {color:var(--text-primary); font-weight:550;}
+.turn-note,.turn-recovery details {margin-top:9px;color:var(--text-secondary);font-size:var(--font-size-meta);}
+.turn-recovery summary {width:fit-content;cursor:pointer;}
+.turn-recovery pre {max-height:144px; overflow:auto;white-space:pre-wrap; overflow-wrap:anywhere; padding:9px 0;}
+@container chat-column (max-width:540px){
+  .turn-progress .turn-proof {display:none;}
+  .turn-progress {gap:4px; padding:3px 8px;}
+  .turn-recovery {padding:12px;}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .turn-progress > span:first-child svg {animation:turn-progress-spin 1.8s linear infinite;}
+  .turn-actions :is(button,a),.turn-progress button,.turn-mode-hint button {transition:background-color var(--motion-fast);}
+}
+@keyframes turn-progress-spin {to {transform:rotate(360deg)}}

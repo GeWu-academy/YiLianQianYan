@@ -6,6 +6,7 @@ use crate::{
         conversation_inputs::{AnswerInputRequest, ConversationInput},
         ConversationRunStatus, Database,
     },
+    execution::context::{ChatTurnModel, CURRENT_CHAT_TURN_MODEL},
 };
 use axum::{
     extract::{Path, State},
@@ -95,7 +96,7 @@ pub async fn answer_handler(
     let mut runtime = crate::api::chat::runtime::prepare_resume_with_model(
         &server,
         Some(&conversation),
-        None,
+        Some(&tx),
         options.model_profile_id.as_deref(),
     )
     .await
@@ -117,6 +118,14 @@ pub async fn answer_handler(
         .map_err(|failure| error(crate::api::chat::chat_error_message(failure)))?;
     // This transaction is the answer's acceptance boundary; duplicate clients cannot consume it twice.
     let answered = db.answer_conversation_input(&id, &answer).map_err(error)?;
+    let model = ChatTurnModel {
+        conversation_id: conversation.clone(),
+        turn_id: answered.run_id.clone(),
+        profile_id: options.model_profile_id,
+    };
+    // The original question and answer are already paired in history. Keep
+    // user-supplied text in that tool result, not in system instructions.
+    runtime.prompt.push_str("\n用户已回答本轮的 ask_user。按调用编号读取对应答复。选项的 answer 已包含选项文字和补充，纯文本答复使用 text。按最初请求继续执行，不要再问已确认的问题。若还缺少其他必要信息，再提出下一问。回答不代替权限审批。");
     let (handoff, mut rx) = ChatTurnEvents::start(db.clone_connection(), event_rx);
     let stream_conversation = conversation.clone();
     tokio::spawn(async move {
@@ -128,7 +137,7 @@ pub async fn answer_handler(
         resolved.args =
             Some(serde_json::json!({"question_id":answered.question_id,"run_id":answered.run_id}));
         let _ = tx.send(resolved).await;
-        crate::api::approvals::resume_conversation(
+        let continuation = crate::api::approvals::resume_conversation(
             &server,
             &db,
             &runtime.tools,
@@ -140,8 +149,10 @@ pub async fn answer_handler(
             goal_run,
             &runtime,
             Some(&handoff),
-        )
-        .await;
+        );
+        CURRENT_CHAT_TURN_MODEL
+            .scope(Some(model), continuation)
+            .await;
         handoff.finish(&server, &conversation).await;
     });
     let stream = async_stream::stream! {

@@ -90,24 +90,27 @@ impl BrowserRuntime {
         if self.is_quiesced() {
             return Err("Browser scope was revoked before evidence delivery".into());
         }
+        let preview = request.chat_preview();
         let Some(sink) = self.evidence.read().clone() else {
-            return if request.action == BrowserAction::Capture {
+            return if request.action == BrowserAction::Capture || preview {
                 Err("Browser capture evidence storage is unavailable".into())
             } else {
                 Ok(())
             };
         };
-        if !matches!(
-            request.action,
-            BrowserAction::Observe | BrowserAction::Capture
-        ) {
+        if !preview
+            && !matches!(
+                request.action,
+                BrowserAction::Observe | BrowserAction::Capture
+            )
+        {
             return Ok(());
         }
         let _gate = sink.gate.lock();
         if self.is_quiesced() {
             return Err("Browser scope was revoked while waiting to persist evidence".into());
         }
-        if let Some(owner) = &request.owner {
+        if let Some(owner) = request.owner.as_ref().filter(|_| !preview) {
             let mut manifest =
                 load_manifest(&sink.db, owner)?.unwrap_or_else(ContextManifest::default);
             let source = request
@@ -152,9 +155,24 @@ impl BrowserRuntime {
                 record_manifest(&sink.db, owner, &manifest)?;
             }
         }
-        if request.action != BrowserAction::Capture {
+        if !preview && request.action != BrowserAction::Capture {
             return Ok(());
         }
+        let tool = if preview {
+            "open_url"
+        } else {
+            "visible_browser_capture"
+        };
+        let title = if preview {
+            let label = reply.data["title"].as_str().unwrap_or("").trim();
+            if label.is_empty() {
+                "网页预览".into()
+            } else {
+                label.chars().take(120).collect::<String>()
+            }
+        } else {
+            "Browser capture".into()
+        };
         let source_call_id = request
             .payload
             .get("_source_tool_call_id")
@@ -169,7 +187,7 @@ impl BrowserRuntime {
                 .db
                 .conversation_output_for_call(conversation, source_call_id)?
             {
-                if existing.source_tool != "visible_browser_capture" {
+                if existing.source_tool != tool {
                     return Err("Operation id already belongs to another output".into());
                 }
                 let resource = sink
@@ -185,6 +203,7 @@ impl BrowserRuntime {
                     .read_bytes(&resource.id)
                     .map_err(|error| error.to_string())?;
                 put_capture_metadata(
+                    &existing.title,
                     &sink,
                     reply,
                     &resource,
@@ -207,7 +226,12 @@ impl BrowserRuntime {
         if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err("Capture is not a PNG image".into());
         }
-        let resource=sink.resources.ingest("browser-capture.png","image/png",&bytes,json!({"source":"visible_browser_capture","operation_id":request.operation_id,"source_tool_call_id":source_call_id,"owner":request.owner,"target":request.target,"untrusted":true})).map_err(|error|error.to_string())?;
+        let filename = if preview {
+            "web-preview.png"
+        } else {
+            "browser-capture.png"
+        };
+        let resource=sink.resources.ingest(filename,"image/png",&bytes,json!({"source":tool,"operation_id":request.operation_id,"source_tool_call_id":source_call_id,"owner":request.owner,"target":request.target,"untrusted":true})).map_err(|error|error.to_string())?;
         if let Some(conversation) = conversation {
             sink.db.get_conversation(conversation)?;
             let id = format!(
@@ -222,15 +246,22 @@ impl BrowserRuntime {
                 )
             );
             let now = chrono::Utc::now().timestamp_millis();
-            sink.db.conn().execute("INSERT INTO conversation_outputs(id,conversation_id,tool_call_id,kind,title,source_tool,status,resource_id,created_at,updated_at) VALUES(?1,?2,?3,'image','Browser capture','visible_browser_capture','ready',?4,?5,?5)",rusqlite::params![id,conversation,source_call_id,resource.id,now]).map_err(|error|error.to_string())?;
-            put_capture_metadata(&sink, reply, &resource, Some((&id, conversation, now)))?;
+            sink.db.conn().execute("INSERT INTO conversation_outputs(id,conversation_id,tool_call_id,kind,title,source_tool,status,resource_id,created_at,updated_at) VALUES(?1,?2,?3,'image',?4,?5,'ready',?6,?7,?7)",rusqlite::params![id,conversation,source_call_id,title,tool,resource.id,now]).map_err(|error|error.to_string())?;
+            put_capture_metadata(
+                &title,
+                &sink,
+                reply,
+                &resource,
+                Some((&id, conversation, now)),
+            )?;
         } else {
-            put_capture_metadata(&sink, reply, &resource, None)?;
+            put_capture_metadata(&title, &sink, reply, &resource, None)?;
         }
         Ok(())
     }
 }
 fn put_capture_metadata(
+    title: &str,
     sink: &BrowserEvidence,
     reply: &mut BrowserReply,
     resource: &Resource,
@@ -249,7 +280,7 @@ fn put_capture_metadata(
         let output = crate::api::outputs::OutputRef {
             id: id.into(),
             kind: "conversation".into(),
-            title: "Browser capture".into(),
+            title: title.into(),
             mime_type: Some("image/png".into()),
             source_workspace_id: origin.source_workspace_id.clone(),
             destination_workspace_id: None,
@@ -301,6 +332,30 @@ mod tests {
             owner: Some(owner.clone()),
         };
         let data = json!({"mime_type":"image/png","data_base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVWQAAAAASUVORK5CYII=","untrusted":true});
+        let preview = BrowserRequest {
+            operation_id: "preview-1".into(),
+            action: BrowserAction::Open,
+            target: None,
+            owner: Some(owner.clone()),
+            payload: json!({"ephemeral":true,"_chat_preview":true,"_source_tool_call_id":"web-call","url":"https://www.example.com/"}),
+        };
+        let mut thumb = BrowserReply::verified(data.clone());
+        thumb.data["title"] = json!("Example");
+        server
+            .browser_runtime
+            .record_evidence(&preview, &mut thumb)
+            .unwrap();
+        let saved = server
+            .db
+            .conversation_output_for_call(&conversation.id, "web-call")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.title, "Example");
+        assert_eq!(saved.source_tool, "open_url");
+        assert!(thumb.data.get("data_base64").is_none());
+        assert!(thumb.data["output_ref"]["preview_available"]
+            .as_bool()
+            .unwrap());
         let mut first = BrowserReply::verified(data.clone());
         let mut repeat = BrowserReply::verified(data);
         server
@@ -323,7 +378,7 @@ mod tests {
                 .conversation_outputs(&conversation.id)
                 .unwrap()
                 .len(),
-            1
+            2
         );
         assert_eq!(
             load_manifest(&server.db, &owner)

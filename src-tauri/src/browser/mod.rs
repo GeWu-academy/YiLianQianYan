@@ -6,10 +6,12 @@ pub mod fixture;
 mod initialization;
 mod interactions;
 mod lifecycle;
+pub(crate) mod media;
 mod network;
 mod platform;
 mod popup;
 mod presentation;
+mod preview;
 mod profiles;
 mod shell;
 pub use shell::scoped_shell;
@@ -40,6 +42,8 @@ use yilian_backend::browser::{
 struct TabState {
     context: Arc<profiles::BrowserContext>,
     entry_url: String,
+    inline_conversation: Option<String>,
+    unmute_after_expand: bool,
     tab: BrowserTab,
     proxy: Arc<network::BrowserProxy>,
     profile: PathBuf,
@@ -61,6 +65,7 @@ pub struct NativeBrowserHost {
     profile_context: Option<yilian_backend::browser::BrowserProfileContext>,
     persistent_contexts: Arc<tokio::sync::Mutex<HashMap<PathBuf, Arc<profiles::BrowserContext>>>>,
     tabs: Arc<Mutex<HashMap<String, TabState>>>,
+    inline_page: Arc<tokio::sync::Mutex<Option<media::InlinePage>>>,
     sequence: Arc<AtomicU64>,
     gate: Arc<tokio::sync::Mutex<()>>,
     closing: Arc<AtomicBool>,
@@ -156,6 +161,7 @@ pub fn install(app: &AppHandle, runtime: Arc<BrowserRuntime>) -> Result<(), Stri
         profile_context: runtime.profile_context().cloned(),
         persistent_contexts: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         tabs: Arc::new(Mutex::new(HashMap::new())),
+        inline_page: Arc::default(),
         sequence: Arc::new(AtomicU64::new(1)),
         gate: Arc::new(tokio::sync::Mutex::new(())),
         closing: Arc::new(AtomicBool::new(false)),
@@ -176,6 +182,8 @@ pub async fn native_browser_execute(
     request.owner = None;
     if let Some(payload) = request.payload.as_object_mut() {
         payload.remove("_source_tool_call_id");
+        payload.remove("_chat_preview");
+        payload.remove("_chat_media");
         payload.remove("_native_authorization_epoch");
         payload.remove("_presenter_window");
         payload.remove("_native_popup_id");
@@ -274,7 +282,11 @@ impl NativeBrowserHost {
             .lock()
             .unwrap()
             .values()
-            .filter(|state| state.ready)
+            .filter(|state| {
+                state.ready
+                    && (state.inline_conversation.is_none()
+                        || (redact_login_pages && state.visible))
+            })
             .map(|state| {
                 let mut tab = state.tab.clone();
                 if redact_login_pages && state.credential_filled {
@@ -384,6 +396,9 @@ impl NativeBrowserHost {
             && !view.window().is_minimized().unwrap_or(true)
         {
             return Ok(state);
+        }
+        if state.inline_conversation.is_some() {
+            return Err(error("tab_not_visible", "请回到原对话并显示网页"));
         }
         if state.tab.mode == "detached" {
             let window = view.window();

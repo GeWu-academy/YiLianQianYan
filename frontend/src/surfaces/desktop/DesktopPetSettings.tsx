@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type InputHTMLAttributes } from "react";
+import PetReminderSources from "./PetReminderSources";
+import PetAppearanceEditor from "./PetAppearanceEditor";
 import { Button } from "../../components/ui";
 import { installCubismCore, loadCubismCore, loadPetModel, parseModelPackage, savePetModel, type PetModelPackage } from "./petModel";
 import { PET_ACTIVITY_LABELS, readPetPreferences, writePetPreferences, type DesktopPetPreferences } from "./petPreferences";
@@ -40,7 +42,7 @@ export default function DesktopPetSettings() {
       const model = await parseModelPackage(files);
       await loadCubismCore();
       await savePetModel(model);
-      update({ motionGroups: {}, expressions: {} });
+      update({ source:"model",motionGroups: {}, expressions: {} });
       setModel(model);
       setStatus(`已保存 ${model.name}，桌宠打开时加载模型。`);
     } catch (error) {
@@ -56,6 +58,7 @@ export default function DesktopPetSettings() {
     try {
       await savePetModel(null);
       setModel(null);
+      if(preferences.source==="model")update({source:"builtin"});
       setStatus("已切回内置桌宠。");
     } catch {
       setError("无法移除当前模型。");
@@ -80,13 +83,20 @@ export default function DesktopPetSettings() {
 
   return (
     <div className="space-y-4">
+      <PetAppearanceEditor model={model?.name} value={preferences} update={update} busy={busy}/>
       <fieldset className="space-y-2" aria-label="桌宠位置和动画">
         <label className="block"><input type="checkbox" checked={preferences.locked}
           onChange={event => update({ locked: event.target.checked })} /> 锁定位置</label>
         <label className="block"><input type="checkbox" checked={preferences.reducedMotion}
           onChange={event => update({ reducedMotion: event.target.checked })} /> 减少动态效果</label>
         {navigator.userAgent.includes("Windows") && <label className="block"><input type="checkbox" checked={preferences.hideOnFullscreen}
-          onChange={event => update({ hideOnFullscreen: event.target.checked })} /> 前台应用全屏时隐藏桌宠</label>}
+          onChange={event => update({ hideOnFullscreen: event.target.checked,fullscreenReminders: event.target.checked&&preferences.fullscreenReminders })} /> 前台应用全屏时隐藏桌宠</label>}
+        {navigator.userAgent.includes("Windows")&&<div>
+          <label className="block"><input type="checkbox" checked={!!preferences.fullscreenReminders}
+            onChange={event=>update({fullscreenReminders:event.target.checked,...(event.target.checked?{hideOnFullscreen:true}:{})})}/> 全屏时允许桌宠探头提醒</label>
+          <small className="pet-alert-note">开启后，全屏时隐藏桌宠，仅在日程到时或任务需要确认时从屏幕下沿探出。遵循静默时段和本机通知设置，不展示任务正文。</small>
+        </div>}
+        {preferences.fullscreenReminders&&<PetReminderSources/>}
         <label className="block">
           <span className="flex justify-between"><span>桌宠大小</span><span>{Math.round(preferences.scale * 100)}%</span></span>
           <input className="w-full" type="range" min={0.8} max={2.5} step={0.1} value={preferences.scale}
@@ -95,7 +105,7 @@ export default function DesktopPetSettings() {
       </fieldset>
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold">Live2D 模型</legend>
-        <p className="break-words text-sm">{model?.name ?? "使用内置桌宠"}</p>
+        <p className="break-words text-sm">{model?.name ?? "尚未导入 Live2D 模型"}</p>
         <input ref={input} type="file" multiple hidden {...modelFolderInput} onChange={event => void selectModel(event)} />
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => input.current?.click()}>导入模型文件夹</Button>

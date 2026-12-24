@@ -1,4 +1,10 @@
-import { Activity, FileCode, Folder, ListChecks, type LucideIcon } from "lucide-react";
+import { lazy, Suspense, useId, useState } from "react";
+import { ArrowUpLeft, RefreshCw } from "lucide-react";
+import { Tabs } from "../ui";
+import PaperBoat from "../ui/PaperBoat";
+import { inspirations } from "./inspirations";
+import type { ComposerSuggestion } from "./composerSuggestion";
+import "./chatWorkspace.css";
 import type { AgentRunState } from "../../features/execution/model";
 import type { PendingApproval } from "../../types/approval";
 import {
@@ -19,11 +25,11 @@ interface WorkbenchHomeProps {
   onSend: (text: string, resourceIds?: string[], options?: ChatRequestOptions) => void | boolean | Promise<void | boolean>;
   onStop: () => void;
   initialAgentId?: string;
-  suggestedText?: string;
+  suggestedText?: ComposerSuggestion;
   onTextUsed?: () => void;
   restoredDraft?: RestoredComposerDraft | null;
   inputDisabled?: boolean;
-  onHint?: (text: string) => void;
+  onHint: (text: string) => void;
   onOpenCurrentTask: () => void;
   chatVoiceControls?: ChatVoiceControls | null;
   onRequestGlobalVoiceSession?: () => void;
@@ -33,34 +39,41 @@ interface WorkbenchHomeProps {
   modeError?: string | null;
 }
 
-interface QuickAction {
-  icon: LucideIcon;
-  title: string;
-  prompt: string;
-}
+const batchSize = 3;
+const CompanionOpening = lazy(() => import("../../features/proactive/CompanionOpening"));
 
-const QUICK_ACTIONS: QuickAction[] = [
-  {
-    icon: Folder,
-    title: "查看文件目录",
-    prompt: "列出当前目录的文件",
-  },
-  {
-    icon: ListChecks,
-    title: "查找 TODO",
-    prompt: "搜索包含 TODO 的文件",
-  },
-  {
-    icon: FileCode,
-    title: "编写脚本",
-    prompt: "创建一个 Python 脚本",
-  },
-  {
-    icon: Activity,
-    title: "查看系统进程",
-    prompt: "查看系统进程",
-  },
-];
+function InspirationPicker({ onHint, disabled }: { onHint: (text: string) => void; disabled: boolean }) {
+  const panelId = useId();
+  const [group, setGroup] = useState(inspirations[0]);
+  const [start, setStart] = useState(0);
+  const tabs = inspirations.map(({id, label, icon}) => ({ id: panelId + id, label, icon, panelId }));
+  const choices = group.prompts.slice(start, start + batchSize);
+
+  return <section className="chat-inspiration" aria-label="对话灵感">
+    <div className="inspiration-bar">
+      <Tabs tabs={tabs} className="inspiration-tabs" aria-label="灵感分类" activeId={panelId + group.id}
+        onChange={id => {
+          setGroup(inspirations[tabs.findIndex(tab => tab.id === id)]);
+          setStart(0);
+        }}/>
+      <button type="button" className="inspiration-refresh" aria-label="换一批灵感" title="换一批灵感"
+        onClick={() => setStart(index => (index + batchSize) % group.prompts.length)}>
+        <RefreshCw key={start} size={14} aria-hidden="true" /><span>换一批</span>
+      </button>
+    </div>
+    <div id={panelId} className="home-quick-actions" role="tabpanel" aria-labelledby={"tab-" + panelId + group.id}
+      aria-live="polite" aria-atomic="true">
+      {choices.map(({ icon: Icon, title, text }) => (
+        <button key={title} type="button" className="home-quick-action" title={text}
+          onClick={() => onHint(text)} disabled={disabled}>
+          <Icon size={17} aria-hidden="true" />
+          <span>{title}</span>
+          <ArrowUpLeft size={17} aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  </section>;
+}
 
 const STATUS_META: Record<
   AgentStatus,
@@ -122,8 +135,8 @@ export default function WorkbenchHome({
   const taskShortcutLabel = conversationId ? "打开当前任务" : "打开任务工作流";
 
   return (
-    <div className="scrollbar-thin relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="home-content relative z-10 flex min-h-full flex-1 flex-col items-center justify-center px-6 py-8">
+    <div className="chat-welcome scrollbar-thin relative min-h-0 flex-1 overflow-y-auto">
+      <div className="home-content relative flex min-h-full flex-col items-center">
         <div className="home-hero">
           <button
             type="button"
@@ -132,9 +145,9 @@ export default function WorkbenchHome({
             title={taskShortcutLabel}
             className="home-brand-button"
           >
-            <img src="/favicon.png" alt="" width={40} height={40} />
+            <PaperBoat size={56} />
           </button>
-          <h1>今天想做什么？</h1>
+          <h1>今天想一起做点什么？</h1>
         </div>
 
         {status !== "idle" && <div
@@ -167,22 +180,9 @@ export default function WorkbenchHome({
           onRequestGlobalVoiceSession={onRequestGlobalVoiceSession}
         />
 
-        <div className="home-quick-actions" aria-label="快捷任务" role="group">
-          {QUICK_ACTIONS.map((action) => {
-            const Icon = action.icon;
-            return (
-              <button
-                key={action.title}
-                type="button"
-                onClick={() => onHint?.(action.prompt)}
-                className="home-quick-action"
-              >
-                <Icon size={15} aria-hidden="true" />
-                {action.title}
-              </button>
-            );
-          })}
-        </div>
+        {!conversationId && !isLoading && !inputDisabled && !pendingApprovals.length && !initialAgentId &&
+          <Suspense fallback={null}><CompanionOpening /></Suspense>}
+        <InspirationPicker onHint={onHint} disabled={Boolean(inputDisabled || isLoading)} />
       </div>
     </div>
   );

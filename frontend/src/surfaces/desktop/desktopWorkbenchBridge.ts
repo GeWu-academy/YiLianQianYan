@@ -11,13 +11,15 @@ import { WORKBENCH_SIGNALS } from "./desktopWorkbenchApi";
 export function workbenchRouteTarget(route: string) {
   // A renderer event is only a hint. Resolve this object again in the current main profile.
   if (route === "/system?card=approvals") return { kind: "approval", resource_id: null };
+  if (route === "/today?view=agenda") return {kind:"agenda",resource_id:null};
+  const agenda = /^\/today\?item=([^&#]+)$/.exec(route);
   const page = /^\/(workspaces|chat)\/([^/?#]+)$/.exec(route);
   const approval = /^\/system\?card=approvals&approval=([^&#]+)$/.exec(route);
-  if (!page && !approval) return null;
+  if (!page && !approval && !agenda) return null;
   try {
-    const id = decodeURIComponent(page ? page[2] : approval![1].replace(/\+/g, " "));
+    const id = decodeURIComponent(page ? page[2] : (agenda ?? approval)![1].replace(/\+/g, " "));
     if (!id || id === "." || id === ".." || /[\\/\u0000-\u001f]/.test(id)) return null;
-    return { kind: page ? (page[1] === "chat" ? "conversation" : "workspace") : "approval", resource_id: id };
+    return { kind: agenda ? "agenda" : page ? (page[1] === "chat" ? "conversation" : "workspace") : "approval", resource_id: id };
   } catch {
     return null;
   }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, FileCode2, ImageIcon, RefreshCw } from "lucide-react";
+import { Download, FileCode2, FileText, ImageIcon, RefreshCw } from "lucide-react";
 import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
+import { ResourcePreviewPane } from "../resources/ResourcePreviewDialog";
+import { HtmlCodePreview, isHtmlSnippet } from "../resources/InteractivePreview";
 import { getResource, getResourceContent, getResourcePreview, type Resource, type ResourcePreview } from "../../api/resources";
 import { listCodeCandidates, listConversationOutputs, saveCodeOutput, type CodeCandidate, type ConversationOutput } from "../../api/conversationOutputs";
 import "./conversationOutputs.css";
@@ -38,7 +40,8 @@ export default function ConversationOutputsModal({ conversationId, onClose, onRe
     return () => controller.abort();
   }, [conversationId, revision]);
   const selected = outputs.find(output => output.id === selectedId);
-  const resourceId = selected?.status === "ready" ? selected.resource_id : null;
+  const documentId = selected?.status === "ready" && (selected.kind==="word_document"||selected.kind==="interactive_page") ? selected.resource_id : null;
+  const resourceId = selected?.status === "ready" && !documentId ? selected.resource_id : null;
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl: string | null = null;
@@ -75,25 +78,29 @@ export default function ConversationOutputsModal({ conversationId, onClose, onRe
   }
   return <Modal open layout="viewer" onClose={onClose} title="当前对话成果" size="lg">
     <div className="conversation-outputs">
-      <div className="conversation-outputs-intro"><p>查看已生成图片，或把消息中的代码保存为文件。</p><Button variant="ghost" size="sm" onClick={() => setRevision(value => value + 1)} disabled={loading || saving}><RefreshCw size={14}/> 刷新</Button></div>
+      <div className="conversation-outputs-intro"><p>查看本次对话生成的文档、交互网页和图片，或保存消息中的代码。</p><Button variant="ghost" size="sm" onClick={() => setRevision(value => value + 1)} disabled={loading || saving}><RefreshCw size={14}/> 刷新</Button></div>
       {error && <p className="conversation-outputs-error" role="alert">{error}</p>}
       {loading && <p role="status">正在读取成果…</p>}
-      {!loading && !error && outputs.length === 0 && <p className="conversation-outputs-empty">当前对话还没有保存的成果。生成图片后会显示在这里；代码可在下方选择保存。</p>}
+      {!loading && !error && outputs.length === 0 && <p className="conversation-outputs-empty">当前对话还没有保存的成果。生成的文档、网页和图片会显示在这里。</p>}
       {outputs.length > 0 && <div className="conversation-outputs-grid">
         <nav aria-label="成果列表" className="conversation-outputs-list">{outputs.map(output => <button type="button" key={output.id} className={selectedId === output.id ? "is-selected" : ""} aria-pressed={selectedId === output.id} onClick={() => setSelectedId(output.id)}>
-          {output.kind === "image" ? <ImageIcon size={16}/> : <FileCode2 size={16}/>}<span><strong>{output.title}</strong><small>{statusText[output.status]}{output.kind === "code" ? ` · v${output.version}` : ""}</small></span>
+          {output.kind === "image" ? <ImageIcon size={16}/> : output.kind==="word_document"?<FileText size={16}/>: <FileCode2 size={16}/>}<span><strong>{output.title}</strong><small>{statusText[output.status]}{output.kind === "code" ? ` · v${output.version}` : ""}</small></span>
         </button>)}</nav>
         <section className="conversation-output-detail" aria-label="成果详情">
-          {selected && <><h4>{selected.title}</h4><p className="conversation-output-meta">{new Date(selected.created_at).toLocaleString()} · {selected.kind === "code" ? "来源：助手消息中的代码片段；保存不代表执行通过。" : "来源：本次对话的图像生成服务。"}</p>
+          {selected && <><h4>{selected.title}</h4><p className="conversation-output-meta">{new Date(selected.created_at).toLocaleString()} · {selected.kind === "code" ? "助手消息中的代码片段" : selected.kind==="word_document"?"Word 文档":selected.kind==="interactive_page"?"交互网页":selected.source_tool==="image_generation"?"生成图片":"网页截图"}</p>
             {selected.source_message_id && <p className="conversation-output-meta">消息 {selected.source_message_id.slice(0, 8)} · 第 {(selected.block_index ?? 0) + 1} 个代码块 · v{selected.version}</p>}
             {selected.previous_output_id && <button className="conversation-output-link" type="button" onClick={() => setSelectedId(selected.previous_output_id!)}>查看关联的前一版本</button>}
             {selected.status !== "ready" && <div className="conversation-output-pending"><p>{selected.error || "图片地址已收到，尚未保存到本地。下载会通过当前对话的执行授权。"}</p>{selected.can_download && <Button size="sm" variant="secondary" disabled={!canRequestDownload || saving} onClick={() => void continueDownload(selected.id)}>交给助手继续下载</Button>}</div>}
+            {documentId && <div className="output-file-reader"><ResourcePreviewPane key={documentId} file={{name:selected.title}} source={{kind:"resource",id:documentId}}/></div>}
             {resourceId && !currentPreview && !previewError && <p role="status">正在读取本地成果…</p>}
-            {previewError && <p className="conversation-outputs-error" role="alert">{previewError}</p>}
-            {currentPreview && <>
+            {!documentId && previewError && <p className="conversation-outputs-error" role="alert">{previewError}</p>}
+            {!documentId && currentPreview && <>
               {currentPreview.preview.status !== "ready" && <p className="conversation-outputs-error">{currentPreview.preview.error || "此文件暂不能预览，可下载原文件。"}</p>}
               {selected.kind === "image" && currentPreview.preview.status === "ready" && <img src={currentPreview.url} alt={selected.title} className="conversation-output-image"/>}
-              {selected.kind === "code" && currentPreview.preview.text != null && <pre className="conversation-output-code"><code>{currentPreview.preview.text}</code></pre>}
+              {selected.kind === "code" && currentPreview.preview.text != null && <>
+                {!currentPreview.preview.truncated && isHtmlSnippet(currentPreview.resource.name.split(".").pop()??"",currentPreview.preview.text)&&<HtmlCodePreview html={currentPreview.preview.text}/>}
+                <pre className="conversation-output-code"><code>{currentPreview.preview.text}</code></pre>
+              </>}
               {currentPreview.preview.truncated && <p className="conversation-output-meta">当前为部分预览，下载可取得完整文件。</p>}
               <a className="conversation-output-download" href={currentPreview.url} download={currentPreview.resource.name}><Download size={15}/> 下载原文件 · {(currentPreview.resource.size / 1024).toFixed(1)} KB</a>
             </>}

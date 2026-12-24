@@ -38,7 +38,7 @@ export const emptyProfile = (): AgentProfile => ({
     avatar_resource_id: null,
   },
 });
-export const getAgentProfile = (id: string) => managementRequest<AgentProfile>("GET", `/api/agents/${encodeURIComponent(id)}/profile`);
+export const getAgentProfile = (id: string) => managementRequest<AgentProfile & { official_prompt?: string }>("GET", `/api/agents/${encodeURIComponent(id)}/profile`);
 export const saveAgentProfile = (id: string, profile: AgentProfile) => managementRequest<AgentProfile>("PUT", `/api/agents/${encodeURIComponent(id)}/profile`, profile);
 export const resetAgentProfile = (id: string) => managementRequest<AgentProfile>("DELETE", `/api/agents/${encodeURIComponent(id)}/profile`);
 export const getAgentGenerationOptions = (id: string) => managementRequest<GenerationOptions>("GET", `/api/agents/${encodeURIComponent(id)}/generation-options`);

@@ -2,9 +2,9 @@ import { API_BASE } from "./transport";
 import { controlSessionHeaders } from "./controlSession";
 
 export interface ConversationOutput {
-  id: string; conversation_id: string; kind: "image" | "code"; title: string;
+  id: string; conversation_id: string; kind: "image" | "code" | "word_document" | "interactive_page"; title: string;
   tool_call_id?: string;
-  source_tool: "image_generation" | "assistant_message" | "visible_browser_capture"; profile_id: string | null;
+  source_tool: "image_generation" | "assistant_message" | "visible_browser_capture" | "open_url" | "create_document"; profile_id: string | null;
   status: "awaiting_download" | "ready" | "download_failed";
   resource_id: string | null; preview_url: string | null; download_url: string | null;
   can_download: boolean;

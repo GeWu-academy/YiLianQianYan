@@ -44,7 +44,11 @@ fn repeat_feedback_updates_one_goal_in_same_workspace_only() {
     assert_eq!(next[0].key, first[0].key);
     assert_ne!(next[0].key, next[1].key);
     assert_ne!(next[0].fingerprint, first[0].fingerprint);
-    assert_eq!(next[0].route.as_deref(), Some("/chat/b"));
+    assert!(next[0]
+        .route
+        .as_deref()
+        .unwrap()
+        .starts_with("/chat/b?message="));
     assert!(next[0].priority >= 70);
     assert_eq!(
         next[0].fingerprint,

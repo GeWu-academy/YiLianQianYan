@@ -104,7 +104,7 @@ pub(crate) fn steam_app_id(path: &Path) -> Option<u32> {
     app_number(args.next()?)
 }
 
-fn steam_path() -> Option<PathBuf> {
+pub(super) fn steam_path() -> Option<PathBuf> {
     if let Some(root) = crate::browser::fixture_root() {
         return Some(root.join("steam"));
     }

@@ -1,6 +1,7 @@
 pub mod ai_search;
 pub mod bash;
 pub mod browser;
+pub(crate) mod create_document;
 pub mod fs;
 pub mod gui_launch;
 pub mod gui_window;
@@ -10,6 +11,7 @@ pub mod mcp;
 pub(crate) mod memory;
 pub mod process;
 pub mod registry;
+pub(crate) mod schedule_todo;
 pub mod screenshot;
 pub mod search;
 pub mod skill;

@@ -80,3 +80,6 @@
 .resource-card-shell[data-kind="file"] .resource-card-caption>svg,.resource-card-shell[data-kind="file"] .resource-card-expand {display:none}
 .resource-file-meta {display:block;color:var(--text-muted);font-size:11px;line-height:16px}
 .resource-card-shell[data-kind="file"] .resource-card-status {grid-column:2;padding:0 4px}
+.output-file-reader {display:flex;width:100%;min-width:0;height:min(65dvh,46rem);border:1px solid var(--border-soft);border-radius:var(--radius-md);overflow:hidden}
+.output-file-reader .resource-preview-body>.interactive-preview-frame {height:100%}
+.output-file-reader .resource-preview-toolbar {max-height:33%;overflow:auto}

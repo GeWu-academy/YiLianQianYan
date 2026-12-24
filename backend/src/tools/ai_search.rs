@@ -5,7 +5,7 @@ use super::{RiskLevel, Tool, ToolExecutionContext, ToolResult};
 use crate::{
     db::Database,
     integrations::secret::SecretStore,
-    modules::cloud::search::{SearchRequest, SearchResponse},
+    modules::cloud::search::{SearchPool, SearchRequest, SearchResponse},
     safety::{
         DescriptorError, PermissionId, ResourceDescriptor, ResourceScope, SideEffectKind,
         ToolSecurityDescriptor,
@@ -22,28 +22,19 @@ impl AiSearchTool {
         Self { db, secret_store }
     }
 
-    fn endpoint(&self) -> Result<(String, String, &'static str), DescriptorError> {
-        let (provider, base, _) = self.db.cloud_search_config().map_err(|_| {
-            DescriptorError::InvalidDescriptor("search configuration unavailable".into())
-        })?;
-        let (url, method) =
-            crate::modules::cloud::search::configured_search_endpoint(&provider, &base)
-                .map_err(|e| DescriptorError::InvalidDescriptor(e.to_string()))?;
-        let official = matches!(
-            (provider.as_str(), url.as_str()),
-            ("anysearch", "https://api.anysearch.com/v1/search")
-                | ("deepseek", "https://api.deepseek.com/v1/tools/search")
-                | ("tavily", "https://api.tavily.com/search")
-                | ("brave", "https://api.search.brave.com/res/v1/web/search")
-                | ("bocha", "https://api.bochaai.com/v1/web-search")
-                | ("bocha", "https://api.bocha.cn/v1/web-search")
-        );
-        if !official {
+    fn pool(&self) -> Result<SearchPool, DescriptorError> {
+        let mut pool = SearchPool::load(&self.db)
+            .map_err(|_| {
+                DescriptorError::InvalidDescriptor("search configuration unavailable".into())
+            })?
+            .enabled();
+        if !pool.targets[0].official() {
             return Err(DescriptorError::InvalidDescriptor(
                 "agent search requires selected official provider endpoint".into(),
             ));
         }
-        Ok((provider, url, method))
+        pool.targets.retain(|t| t.official());
+        Ok(pool)
     }
 }
 
@@ -79,16 +70,22 @@ impl Tool for AiSearchTool {
         &self,
         _args: &serde_json::Value,
     ) -> Result<ToolSecurityDescriptor, DescriptorError> {
-        let (_, endpoint, method) = self.endpoint()?;
+        let mut resources = Vec::new();
+        for target in self.pool()?.targets {
+            let (url, method) = target
+                .endpoint()
+                .map_err(|e| DescriptorError::InvalidDescriptor(e.to_string()))?;
+            resources.push(ResourceDescriptor::Network {
+                url,
+                method: method.into(),
+            });
+        }
         let descriptor = ToolSecurityDescriptor {
             tool_name: self.name().into(),
             requested_permissions: vec![
                 PermissionId::NetworkRequest.in_scope(ResourceScope::NetworkTarget)
             ],
-            resources: vec![ResourceDescriptor::Network {
-                url: endpoint,
-                method: method.into(),
-            }],
+            resources,
             default_risk: RiskLevel::Medium,
             side_effects: vec![SideEffectKind::NetworkEgress],
         };
@@ -105,24 +102,28 @@ impl Tool for AiSearchTool {
         args: serde_json::Value,
         context: &ToolExecutionContext,
     ) -> ToolResult {
-        let (_, endpoint, method) = match self.endpoint() {
-            Ok(v) => v,
+        let pool = match self.pool() {
+            Ok(pool) => pool,
             Err(e) => return ToolResult::error(e.to_string()),
         };
-        let parsed = match url::Url::parse(&endpoint) {
-            Ok(v) => v,
-            Err(_) => return ToolResult::error("搜索地址无效"),
-        };
-        if context
-            .authorized_network(
-                parsed.scheme(),
-                parsed.host_str().unwrap_or(""),
-                parsed.port_or_known_default().unwrap_or(443),
-                method,
-            )
-            .is_none()
-        {
-            return ToolResult::error("AI 搜索缺少执行网关的网络授权");
+        for target in &pool.targets {
+            let Ok((endpoint, method)) = target.endpoint() else {
+                return ToolResult::error("搜索地址无效");
+            };
+            let Ok(parsed) = url::Url::parse(&endpoint) else {
+                return ToolResult::error("搜索地址无效");
+            };
+            if context
+                .authorized_network(
+                    parsed.scheme(),
+                    parsed.host_str().unwrap_or(""),
+                    parsed.port_or_known_default().unwrap_or(443),
+                    method,
+                )
+                .is_none()
+            {
+                return ToolResult::error("AI 搜索缺少执行网关的网络授权");
+            }
         }
         let query = args
             .get("query")
@@ -149,21 +150,23 @@ impl Tool for AiSearchTool {
             .get("language")
             .and_then(|value| value.as_str())
             .map(str::to_string);
-        let (provider, base, secret_ref) = match self.db.cloud_search_config() {
-            Ok(v) => v,
-            Err(_) => return ToolResult::error("搜索配置不可用"),
-        };
-        match crate::modules::cloud::search::search_configured(
-            &provider,
-            base,
-            Arc::clone(&self.secret_store),
-            secret_ref,
-            request,
-        )
-        .await
-        {
+        let provider = &pool.targets[0].provider;
+        match pool.search(self.secret_store.clone(), request).await {
             Ok(response) => search_tool_result(response),
-            Err(error) => ToolResult::error(error.to_string()),
+            Err(error) => {
+                use crate::modules::cloud::search::SearchFailureKind::*;
+                let text = match error.kind {
+                    Quota => "搜索服务的可用额度已用完。",
+                    RateLimited => "搜索服务请求过于频繁。",
+                    Authentication => "搜索服务未接受当前凭据。",
+                    Unavailable => "暂时无法连接搜索服务。",
+                    InvalidRequest | Provider => "搜索服务没有返回可用结果。",
+                };
+                ToolResult::error(text).with_structured(Some(serde_json::json!({
+                    "search_provider_failure":true,
+                    "public_index":provider=="anysearch" && matches!(error.kind,Quota|RateLimited|Unavailable)
+                })))
+            }
         }
     }
 }
@@ -174,6 +177,13 @@ fn search_tool_result(mut response: SearchResponse) -> ToolResult {
     let count = response.results.len();
     let mut output =
         format!("搜索完成，共返回 {count} 条结果。以下公开资料供核对，请保留来源链接。");
+    if response.attempts.len() > 1 {
+        output.push_str(&format!(
+            " 已尝试 {}，结果来自 {}。",
+            response.attempts.join(" → "),
+            response.provider
+        ));
+    }
     for result in &mut response.results {
         result.snippet = result
             .snippet
@@ -236,6 +246,8 @@ mod tests {
     #[test]
     fn search_tool_result_gives_the_model_titles_links_and_excerpts() {
         let result = search_tool_result(SearchResponse {
+            provider: "fixture".into(),
+            attempts: vec![],
             request_id: "fixture".into(),
             total_results: 2,
             search_time_ms: 15,

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::app::state::AppServer;
 use crate::integrations::secret::{anysearch_key_ref, SecretStoreError};
 use crate::modules::cloud::search::{
-    SearchError, SearchFailureKind, SearchRequest, SearchResponse,
+    SearchError, SearchFailureKind, SearchPool, SearchRequest, SearchResponse,
 };
 
 #[derive(serde::Deserialize)]
@@ -15,6 +15,7 @@ pub struct SearchConfigUpdate {
     api_key: Option<String>,
     provider_account_id: Option<String>,
     credential_mode: Option<String>,
+    auto_switch: Option<bool>,
     #[serde(default)]
     clear_api_key: bool,
 }
@@ -31,37 +32,35 @@ pub struct SearchPayload {
 pub async fn config_handler(
     State(server): State<Arc<AppServer>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let (provider, base_url, secret_ref) =
-        server.db.cloud_search_config().map_err(database_error)?;
-    let configured = if let Some(ref secret_ref) = secret_ref {
-        matches!(server.secret_store.get(secret_ref).await, Ok(Some(_)))
-    } else {
-        false
-    };
-    let account_id = if let Some(secret) = secret_ref.as_ref() {
-        server
-            .db
-            .list_provider_accounts()
-            .map_err(|_| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "search_config_unavailable",
-                    "搜索配置暂时不可用",
-                )
-            })?
-            .into_iter()
-            .find(|account| account.credential_id.as_deref() == Some(secret.key.as_str()))
-            .map(|account| account.id)
-    } else {
-        None
-    };
-    Ok(Json(serde_json::json!({
-        "provider_account_id": account_id,
-        "provider": provider,
-        "base_url": base_url,
-        "configured": configured,
-        "credential_state": if configured { "local_only" } else { "anonymous" }
-    })))
+    let pool = SearchPool::load(&server.db).map_err(database_error)?;
+    let accounts = server.db.list_provider_accounts().map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "search_config_unavailable",
+            "搜索配置暂时不可用",
+        )
+    })?;
+    let mut providers = vec![];
+    for item in &pool.targets {
+        let configured = if let Some(key) = item.key.as_ref() {
+            matches!(server.secret_store.get(key).await, Ok(Some(_)))
+        } else {
+            false
+        };
+        let account_id = item.key.as_ref().and_then(|key| {
+            accounts
+                .iter()
+                .find(|a| {
+                    a.provider_id == item.provider && a.credential_id.as_deref() == Some(&key.key)
+                })
+                .map(|a| &a.id)
+        });
+        providers.push(serde_json::json!({"provider":item.provider,"base_url":item.base_url,"provider_account_id":account_id,"configured":configured,"official":item.official(),"credential_state":if configured{"local_only"}else{"anonymous"}}));
+    }
+    let mut result = providers[0].clone();
+    result["providers"] = serde_json::json!(providers);
+    result["auto_switch"] = serde_json::json!(pool.auto_switch);
+    Ok(Json(result))
 }
 
 pub async fn update_config_handler(
@@ -142,18 +141,27 @@ pub async fn update_config_handler(
             .put(&target, SecretString::from(api_key))
             .await
             .map_err(secret_error)?;
-        secret_ref = Some(target);
+        secret_ref = Some(target.clone());
     }
-    server
-        .db
-        .save_search_provider(provider, base_url, secret_ref.as_ref())
-        .map_err(|_| {
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "search_config_failed",
-                "搜索配置保存失败",
-            )
-        })?;
+    if secret_ref.as_ref() == Some(&target)
+        && !matches!(server.secret_store.get(&target).await, Ok(Some(_)))
+    {
+        secret_ref = None;
+    }
+    SearchPool::save(
+        &server.db,
+        provider,
+        base_url,
+        secret_ref.as_ref(),
+        update.auto_switch,
+    )
+    .map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "search_config_failed",
+            "搜索配置保存失败",
+        )
+    })?;
     config_handler(State(server)).await
 }
 
@@ -176,18 +184,12 @@ pub async fn search_handler(
             ))
         }
     };
-    let (provider, base_url, secret_ref) =
-        server.db.cloud_search_config().map_err(database_error)?;
-    crate::modules::cloud::search::search_configured(
-        &provider,
-        base_url,
-        Arc::clone(&server.secret_store),
-        secret_ref,
-        request,
-    )
-    .await
-    .map(Json)
-    .map_err(search_error)
+    SearchPool::load(&server.db)
+        .map_err(database_error)?
+        .search(server.secret_store.clone(), request)
+        .await
+        .map(Json)
+        .map_err(search_error)
 }
 
 fn validate_base_url(value: &str) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -244,7 +246,7 @@ fn search_error(error: SearchError) -> (StatusCode, Json<serde_json::Value>) {
         SearchFailureKind::Quota => api_error(
             StatusCode::PAYMENT_REQUIRED,
             "search_quota_exhausted",
-            "匿名搜索额度已用完，请配置本机 API Key",
+            "搜索额度已用完，请检查已保存的搜索服务",
         ),
         SearchFailureKind::RateLimited => api_error(
             StatusCode::TOO_MANY_REQUESTS,

@@ -144,9 +144,13 @@ try {
   await api("PUT", "/api/security/approval-mode", { mode: "full_approval" });
   const { id } = await api("POST", "/api/conversations", { title: "交互验收" });
   const agents = (await api("GET", "/api/agents")).agents;
-  assert.equal(agents.filter(agent => agent.id.startsWith("interaction-")).length, 5);
+  assert.deepEqual(agents.filter(agent => agent.id.startsWith("interaction-")).map(agent=>agent.id).sort(), [
+    "interaction-creative", "interaction-daily", "interaction-development", "interaction-general",
+    "interaction-language-partner", "interaction-museum-guide", "interaction-research", "interaction-storyteller",
+  ]);
   const profilePath = "/api/agents/interaction-daily/profile";
   const profile = await api("GET", profilePath);
+  assert.ok(profile.official_prompt.includes("朋友"));
   await api("PUT", profilePath, { ...profile, persona_enabled: true, persona: { ...profile.persona, tone: "清晰、温和" } });
   assert.equal((await api("GET", profilePath)).persona.tone, "清晰、温和");
   assert.equal((await api("DELETE", profilePath)).persona.tone, "");
@@ -155,6 +159,10 @@ try {
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
+  const eventStreams=new Set();
+  page.on("request",r=>{ if(new URL(r.url()).pathname==="/api/events")eventStreams.add(r); });
+  page.on("requestfinished",r=>eventStreams.delete(r));
+  page.on("requestfailed",r=>eventStreams.delete(r));
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => sessionStorage.setItem("yilian.setup.deferred", "true"));
   await page.goto(`${front}/chat/${id}`);
@@ -254,7 +262,8 @@ try {
   await page.screenshot({ path: join(evidence, "05-knowledge-citation.png"), animations: "disabled" });
   await api("DELETE", `/api/knowledge/documents/${document.id}`);
   await page.goto(front + citation);
-  await page.getByText("知识文档不存在", { exact: true }).waitFor();
+  await page.getByText("来源资料已移除，或链接指向的资料已失效。", { exact: true }).waitFor();
+  eventStreams.clear(); // Count only the current document, not unloaded WebViews.
   await page.goto(`${front}/chat/${id}`);
   await page.locator("article[data-message-id]").getByText("铜鹤编号为 YL-2407。", { exact: false }).first().waitFor();
   await input.waitFor();
@@ -265,8 +274,11 @@ try {
   await until(async () => (await input.inputValue()) === "新任务：", "new task action prepares composer");
   await send(`新任务：${parallelA}`);
   await until(() => requests.some(request => request.messages.at(-1)?.content === parallelA), "first parallel task entered");
+  await page.locator("article[data-message-id]").getByText(parallelA, {exact:true}).first().waitFor();
   await send(parallelB);
   await until(() => requests.some(request => request.messages.at(-1)?.content === parallelB), "second parallel task entered");
+  await page.locator("article[data-message-id]").getByText(parallelB, {exact:true}).first().waitFor();
+  assert.equal(eventStreams.size,1,"product notifications must share the connection while both chat streams are active");
   await send(sideChat);
   await page.getByText("我们聊一会儿，两个任务可以继续处理。", { exact: true }).first().waitFor();
   const lanesPath = `/api/conversations/${id}/lanes`;
@@ -320,6 +332,7 @@ try {
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ mixedReply: true, realFileVerified: true, presetReset: true, cancelled: true, steering: true, knowledgeCitation: true, parallelTasksAndChat: true, restoredAfterRestart: true, providerCalls: requests.length, elapsedMs, evidence }));
 } catch (error) {
+  await browser?.contexts()[0]?.pages()[0]?.screenshot({path:join(evidence,"failure.png"),timeout:5000}).catch(()=>{});
   console.error(error, logs.slice(-5).join("").slice(-2600));
   process.exitCode = 1;
 } finally {

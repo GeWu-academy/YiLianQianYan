@@ -26,6 +26,20 @@ describe("Cyrene appearance modes", () => {
     expect(normalizeStoredTheme({ mode: "dark" }).mode).toBe("dark");
   });
 
+  it("keeps standard spacing for existing installations", () => {
+    expect(DEFAULT_THEME.layoutDensity).toBe("standard");
+    expect(normalizeStoredTheme({ fontSize: 17 })).toMatchObject({ fontSize: 17, layoutDensity: "standard" });
+    expect(normalizeStoredTheme({ layoutDensity: "unknown" }).layoutDensity).toBe("standard");
+  });
+
+  it.each([12, 17, 20])("restores compact spacing at %ipx without changing the font size", (fontSize) => {
+    const theme = normalizeStoredTheme({ layoutDensity: "compact", fontSize, mode: "dark" });
+    expect(theme).toMatchObject({ layoutDensity: "compact", fontSize, mode: "dark" });
+    expect(normalizeStoredTheme({ ...theme, layoutDensity: "standard" })).toMatchObject({
+      layoutDensity: "standard", fontSize, mode: "dark",
+    });
+  });
+
   it("keeps the supported font range when loading saved appearance", () => {
     expect(normalizeStoredTheme({ fontSize: 12 }).fontSize).toBe(12);
     expect(normalizeStoredTheme({ fontSize: 20 }).fontSize).toBe(20);

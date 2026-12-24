@@ -10,6 +10,7 @@ mod management;
 pub mod model;
 pub(crate) mod monitor;
 mod operations;
+mod reattach;
 mod store;
 mod wechat_send;
 use crate::db::Database;
@@ -98,6 +99,7 @@ impl SoftwareRuntime {
         let mut state = loaded.unwrap_or_default();
         let before = state.revision;
         let mut changed = false;
+        state.remember_active_windows();
         for session in state
             .sessions
             .values_mut()
@@ -173,6 +175,15 @@ impl SoftwareRuntime {
         let mut current = self.state.lock();
         let mut next = current.clone();
         let value = change(&mut next)?;
+        // Repeating recovery is idempotent only until this window changes again.
+        next.interrupted_from.retain(|id, _| {
+            current.sessions.get(id).is_some_and(|old| {
+                old.state != "active"
+                    || next.sessions.get(id).is_some_and(|new| {
+                        new.generation == old.generation && new.state == old.state
+                    })
+            })
+        });
         store::save(&self.db, current.revision, &mut next)?;
         *current = next;
         Ok(value)

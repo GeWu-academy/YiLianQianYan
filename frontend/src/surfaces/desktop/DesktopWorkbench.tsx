@@ -1,31 +1,26 @@
+import {recordGameLaunch} from "./gameLibrary";
+import {clearRemovedScenes,removalNote} from "./sceneRemoval";
+import {chooseArrangement} from "./layoutSelection";
+import {isWidget,addWidget} from "./deskWidgets";
+import {isBlankPage,sceneForPage} from "./sceneLayout";
+import {SceneDateProvider} from "./SceneWidgets";
+import {useDesktopDecor} from "./useDesktopDecor";
+import {useDesktopPageSync} from "./useWorkbenchSnapshot";
 import {useWindowsStage} from "./WindowsStage";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useWorkbenchCloseRequest } from "./useWorkbenchCloseRequest";
 import { RotateCcw } from "lucide-react";
 import { ConfirmDialog, Modal } from "../../components/ui";
-import {
-  isConflict,
-  openDesktopShortcut,
-  openTarget,
-  restoreLayout,
-  saveLayout,
-  setEditing,
-  type Card,
-  type CardKind,
-  type DesktopPage,
-  type Group,
-  type Layout,
-  type Monitor,
-  type Snapshot,
-} from "./desktopWorkbenchApi";
+import {isConflict,openDesktopShortcut,openTarget,restoreLayout,saveLayout,setEditing,
+  type Card,type DesktopPage,type Layout,type Monitor,type Snapshot} from "./desktopWorkbenchApi";
 import { createGridCard, DESKTOP_COLUMNS, isShortcut, pageOnMonitor, updatePage, upsertCard, type PlacementAnchor } from "./workbenchGrid";
 import { removeIcon } from "./surfaceIcons";
 import { useSurfaceIcons } from "./useSurfaceIcons";
 import WorkbenchShortcutPicker from "./WorkbenchShortcutPicker";
 import WorkbenchCardSettings from "./WorkbenchCardSettings";
 import { DesktopIconMenu, DesktopIconEditor } from "./DesktopIconActions";
-import { desktopItemEvents, type ItemDialog } from "./desktopItemEvents";
+import { desktopItemEvents, type Dialog } from "./desktopItemEvents";
 import { IconTheme } from "./iconStyle";
 import { GridContents } from "./WorkbenchLaunchGrid";
 import { ApprovalList, DiscardLayoutDialog, WorkbenchCardDialog, WorkbenchGroupDialog, WorkbenchPageDialog } from "./WorkbenchEditDialogs";
@@ -46,27 +41,11 @@ import WorkbenchEditBar from "./WorkbenchEditBar";
 import { createDraft, editDraft, planPageTransfer, stepDraft, transferCard, type Draft, type HistoryDirection } from "./workbenchDraft";
 import "./desktopWorkbench.css";
 import "./desktopGlass.css";
+import "./iconMotion.css";
 import "./workbenchCardSettings.css";
 
-type Dialog =
-  | Exclude<ItemDialog,{kind:"card"}>
-  | { kind: "card"; card?: Card; initialKind?: CardKind; pageId?: string; at?: PlacementAnchor }
-  | { kind: "shortcuts"; pageId: string; at?: PlacementAnchor }
-  | { kind: "folder"; id: string }
-  | { kind: "page"; create: boolean }
-  | { kind: "group"; group?: Group }
-  | { kind: "preferences" | "history" | "templates" | "approvals" | "deletePage" | "discard" | "close" };
-
 export default function DesktopWorkbench({
-  snapshot: raw,
-  visible,
-  monitors,
-  monitorId,
-  transportError,
-  accept,
-  refresh,
-  loadShortcuts,
-  shortcutError,
+  snapshot: raw,visible,monitors,monitorId,transportError,accept,refresh,loadShortcuts,shortcutError,
 }: {
   snapshot: Snapshot;
   visible: boolean;
@@ -84,24 +63,28 @@ export default function DesktopWorkbench({
   const style = previewAppearance ?? appearance;
   const hasAppearanceChange = previewAppearance !== null && JSON.stringify(previewAppearance) !== JSON.stringify(appearance);
   const pageStorageKey = `yilian.desktop.page.${raw.scope}`;
-  const [selected, setSelected] = useState(() => localStorage.getItem(pageStorageKey) ?? "");
+  const [selected, setSelected] = useState(() => {
+    const id=localStorage.getItem(pageStorageKey)??"";
+    const saved=raw.layout.pages.find(p=>p.id===id);
+    // A blank custom page can be selected and edited during the session.
+    // On launch show the original desktop rather than restoring an empty host.
+    return saved&&!saved.cards.length&&!saved.groups.length&&!saved.cover_id&&!sceneForPage(saved)&&!isBlankPage(saved)?"":id;
+  });
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [menu, setMenu] = useState<{ point: Point; pageId?: string; at?: PlacementAnchor; create?:boolean; pageTools?:boolean } | null>(null);
   const [pageDropTarget, setPageDropTarget] = useState<string | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const { busy, setBusy, notice, setNotice, error, setError, alive, operation, action } = useWorkbenchCommand(refresh);
   const [columns,setColumns] = useState(DESKTOP_COLUMNS);
-  const surface = useSurfaceIcons(raw,monitorId,monitors.map(m=>m.id),visible,DESKTOP_COLUMNS);
+  const surface = useSurfaceIcons(raw,DESKTOP_COLUMNS,monitorId,monitors.map(m=>m.id),visible);
   const {snapshot, layout:screenLayout} = surface;
-  function acceptLayout(next: Snapshot) { surface.saved(next.layout); accept(next); }
+  function acceptLayout(next:Snapshot){surface.saved(next.layout);accept(next);}
   const direct = useDirectLayout(snapshot, acceptLayout, action, selectPage);
   const layout = draft?.layout ?? direct.pending ?? screenLayout;
   const monitorPages = pageOnMonitor(layout.pages, monitorId, monitors.map(m => m.id));
   const pages = draft ? layout.pages : monitorPages;
   const page = pages.find((p) => p.id === selected) ?? pages[0];
   const turnPages = page && !monitorPages.includes(page) ? pages.filter(p => p.monitor_id === page.monitor_id) : monitorPages;
-  const privatePage = !!page && page.id !== monitorPages[0]?.id;
-  const separate = privatePage || surface.managed;
   const shortcutScale = useShortcutScale(snapshot.scope, page?.id);
   const sourceId = dialog && "pageId" in dialog ? dialog.pageId : undefined;
   const sourcePage = sourceId ? layout.pages.find(item => item.id === sourceId) : page;
@@ -123,25 +106,20 @@ export default function DesktopWorkbench({
   const editing = !!draft;
   const layer = useRef(false);
   const beforeEdit = useRef("");
-  useEffect(() => {
-    if (!editing && page) localStorage.setItem(pageStorageKey, page.id);
-  }, [editing, page?.id, pageStorageKey]);
+  useDesktopPageSync(pageStorageKey, page?.id, editing, !!dialog||busy, selectPage);
   useEffect(() => () => {
     if (layer.current) void setEditing(false).catch(() => undefined);
   }, []);
-
   useWorkbenchCloseRequest(() => {
     if (busy) { setNotice("操作进行中，请稍后关闭"); return; }
     if (dirty) { setDialog({ kind: "close" }); return; }
     void closeWindow();
   }, setError);
-
   function selectPage(id: string) {
     setSelected(id);
     setNotice("");
     setError("");
   }
-
   async function begin(target?: Dialog) {
     await action(async () => {
       await setEditing(true);
@@ -152,7 +130,8 @@ export default function DesktopWorkbench({
       layer.current = true;
       beforeEdit.current = page?.id ?? "";
       setPreviewAppearance(null);
-      setDraft(createDraft(snapshot.revision, screenLayout));
+      const visibleLayout=displayPage && displayPage!==page?updatePage(screenLayout,displayPage.id,()=>displayPage):screenLayout;
+      setDraft(createDraft(snapshot.revision,visibleLayout));
       if (target) setDialog(target);
     });
   }
@@ -199,7 +178,6 @@ export default function DesktopWorkbench({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [draft, dirty, dialog, busy, leave]);
-
   function modify(fn: (layout: Layout) => Layout, destinationId = page?.id, sourceId = page?.id) {
     if (!editing) return direct.commit(layout, fn(layout), sourceId);
     setDraft(old => old && editDraft(old, fn, sourceId, destinationId));
@@ -250,6 +228,7 @@ export default function DesktopWorkbench({
     await action(async () => {
       const next = layoutChanged ? await saveLayout(snapshot.scope, draft.base, draft.layout) : snapshot;
       await finish(next, layoutChanged ? "布局已保存" : "组件外观已保存");
+      if(layoutChanged)await clearRemovedScenes(snapshot.scope,draft.original,next.layout).catch(()=>setError("布局已保存，部分本地媒体副本未能清除。"));
     });
   }
   async function apply(scope: string, expected: number, value: Layout, revision?: number) {
@@ -267,7 +246,6 @@ export default function DesktopWorkbench({
       if (alive.current) setBusy(false);
     }
   }
-
   async function openCard(card: Card) {
     if (card.kind === "approval" && !card.resource_id) {
       setDialog({ kind: "approvals" });
@@ -284,7 +262,10 @@ export default function DesktopWorkbench({
   async function openBoundTarget(kind: Card["kind"], id: string) {
     await action(async () => {
       try {
-        if (isShortcut(kind)) await openDesktopShortcut(snapshot.scope, id);
+        if (isShortcut(kind)) {
+          await openDesktopShortcut(snapshot.scope,id);
+          recordGameLaunch(snapshot.scope,layout,id);
+        }
         else await openTarget(snapshot.scope, kind, id);
         if (alive.current) setDialog(null);
       } finally {
@@ -309,7 +290,9 @@ export default function DesktopWorkbench({
     if (editing) { if (conflict) return; void (dirty ? save() : leave()); }
     else void begin();
   }
-  const stage=useWindowsStage(visible,setError);
+  const liquid=style.material!=="frosted" && !snapshot.low_memory;
+  const {wall,displayPage,theme,side,glass}=useDesktopDecor(snapshot,page,style,visible,editing,monitorId);
+  const stage=useWindowsStage(visible,setError,style,liquid);
   function menuAction(item: MenuAction) {
     const target = menu?.pageId ? layout.pages.find(item => item.id === menu.pageId) : page;
     const at = menu?.at;
@@ -318,6 +301,16 @@ export default function DesktopWorkbench({
     if (item === "stage") return stage.open();
     if (item === "edit") return toggle();
     if (item === "home" || item === "software" || item === "organize") return showPanel(item === "organize" ? "icons" : item);
+    if(item==="widgets")return showPanel("widgets");
+    if(isWidget(item)){
+      if(!target)return;
+      try{
+        const next=addWidget(target,item,columns,at,layout.pages);
+        if(next===target)setNotice("当前布局已有这个组件");
+        else modify(value=>updatePage(value,target.id,()=>next),target.id);
+      }catch(e){setError(e instanceof Error?e.message:String(e));}
+      return;
+    }
     if (!editing) return;
     if (menu?.pageTools && target && item !== "new_page") selectPage(target.id);
     switch (item) {
@@ -339,11 +332,11 @@ export default function DesktopWorkbench({
       }
     }
   }
-  function showPanel(panel: "home" | "icons" | "software") {
+  function showPanel(panel: "home" | "icons" | "software" | "widgets") {
     void action(() => invoke<void>("show_main_from_desktop_pet", panel === "home" ? { desktop:true } : { panel }));
   }
   const collect = gridCollector(layout, (next, id, source) => modify(() => next, id, source), setNotice, editing);
-  const external = useDesktopShortcutDrop({ enabled: visible && !menu && !dialog && !busy && !offline, editing, systemPage: !privatePage,
+  const external = useDesktopShortcutDrop({ enabled: visible && !menu && !dialog && !busy && !offline, editing, systemPage:true,
     pages: turnPages, page, columns, select: selectPage, notice: setNotice,
     add: (id, cards, source) => modify(value => updatePage(value, id, p => ({ ...p, cards })), id, source), collect });
   const gesture = useWorkbenchGestures({
@@ -372,34 +365,39 @@ export default function DesktopWorkbench({
   return (<>
     <main
       className="dw-workbench"
+      ref={glass}
+      data-material={liquid?"liquid":"frosted"}
       data-density={page?.density ?? "comfortable"}
       style={appearanceStyle(style)}
       data-appearance={style.mode}
+      data-scene={sceneForPage(page)?.id} data-side={side}
+      data-backdrop={theme}
       data-icon-labels={style.labels}
       data-icon-tiles={style.tiles}
       data-motion={style.motion && !snapshot.low_memory}
       data-pressure={snapshot.low_memory}
       data-editing={editing}
       data-mode={editing ? "edit" : "simple"}
-      data-desktop-private-page={separate}
+      data-desktop-private-page="false"
       data-managed-icons={surface.managed}
+      data-blank-page={isBlankPage(page)&&!page?.cards.length&&!page?.groups.length}
       data-native-drop-enabled={external.canStart}
-      data-icon-scale={separate ? shortcutScale.step : undefined}
+      data-icon-scale={shortcutScale.step}
       data-desktop-wheel-icons={visible && !busy && !dialog && !menu}
       data-desktop-wheel-pages={turnPages.length>1 && !busy && !dialog && !menu}
-      data-desktop-fullscreen={privatePage && ((!!dialog && dialog.kind!=="cardSettings" && dialog.kind!=="icon") || (editing && !menu && !dialog))}
       {...gesture}
       {...items.bindings}
     >
       {external.overlay}
       <DesktopModeHint editing={editing} page={page} pages={turnPages} notice={notice} />
       {draft && <WorkbenchEditBar canUndo={draft.past.length>0} canRedo={draft.future.length>0}
-        backgroundPage={privatePage ? page?.id : undefined}
+        backgroundPage={page?.id}
         busy={busy} overlayOpen={!!dialog || !!menu} saveDisabled={conflict || offline}
         appearance={style} onAppearance={setPreviewAppearance}
         onAdd={point => page ? setMenu({point,pageId:page.id,create:true}) : setDialog({ kind: "page", create: true })}
         onStep={followHistory} onCancel={cancel} onDone={toggle}/>}
       {menu && <WorkbenchMenu key={[menu.point.x,menu.point.y,menu.pageId,menu.pageTools,menu.create].join(":")} point={menu.point}
+        onPreset={choice=>void action(async()=>selectPage(await chooseArrangement(snapshot,turnPages,choice,monitorId,accept)))}
         pageId={menu.pageId} pages={editing ? pages : turnPages} onSelect={selectPage} pageTools={menu.pageTools}
         editing={editing} busy={busy || offline} pageName={layout.pages.find(item => item.id === menu.pageId)?.name}
         onClose={closeMenu} onAction={menuAction} onError={setError} startInCreate={menu.create}
@@ -430,13 +428,14 @@ export default function DesktopWorkbench({
         </div>
       )}
       <IconTheme.Provider value={style}>
+      <SceneDateProvider key={page?.id} page={page} plan={snapshot.agenda} editing={editing} home={()=>selectPage(monitorPages[0].id)} notice={setNotice}>
       <WorkbenchPageView
-        page={page}
+        page={displayPage}
         gap={style.gap}
-        backdrop={privatePage && page ? style.backgrounds[page.id] : undefined}
+        wall={wall} motion={style.motion}
         edgePages={turnPages}
         onSelect={selectPage}
-        systemIcons={!separate}
+        systemIcons
         snapshot={snapshot}
         editing={editing}
         visible={visible}
@@ -444,8 +443,7 @@ export default function DesktopWorkbench({
         offline={offline}
         columns={columns}
         onColumns={setColumns}
-        onEdit={toggle}
-        onMove={(updated) => changePage(() => updated)}
+        onMove={updated=>modify(current=>updatePage(current,updated.id,()=>updated))}
         onPageDrop={dropOnPage}
         onCollect={collect}
         onPageHover={setPageDropTarget}
@@ -454,9 +452,10 @@ export default function DesktopWorkbench({
         onOpen={openCard}
         onNotice={setNotice}
       />
+      </SceneDateProvider>
       </IconTheme.Provider>
       {notice && editing && <div className="dw-status" data-desktop-region=""><span role="status">{notice}</span></div>}
-      {dialog?.kind==="preferences" && surface.settings(()=>setDialog(null), editing)}
+      {dialog?.kind==="preferences" && surface.settings(()=>setDialog(null),editing)}
       {dialog?.kind==="icon" && contextCard && <DesktopIconMenu card={contextCard} slot={dialog.slot}
         style={style} snapshot={snapshot} point={dialog.point} onClose={()=>setDialog(null)}
         perform={action} onOpen={openCard} onEdit={()=>items.editIcon(dialog.id,dialog.slot)}
@@ -562,7 +561,7 @@ export default function DesktopWorkbench({
         <ConfirmDialog
           open
           title="移除页面"
-          description={`从布局草稿移除「${page.name}」及其中的卡片。空间、对话和审批会保留。`}
+          description={removalNote(page)}
           confirmLabel="移除"
           onCancel={() => setDialog(null)}
           onConfirm={() => {

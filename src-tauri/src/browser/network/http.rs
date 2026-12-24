@@ -3,8 +3,9 @@ use super::{Context, BODY_LIMIT, HEADER_LIMIT, HEADER_TIMEOUT};
 use std::time::Duration;
 use tauri::Url;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
+    sync::Notify,
     time::timeout,
 };
 pub(super) struct Request {
@@ -126,7 +127,7 @@ pub(super) async fn read_head(client: &mut TcpStream) -> Result<Vec<u8>, String>
     Err("Proxy headers too large".into())
 }
 
-pub(super) async fn serve(mut client: TcpStream, mut context: Context) {
+pub(super) async fn serve(mut client: TcpStream, mut context: Context, idle: Duration) {
     let mut committed = false;
     let result = async {
         let head=tokio::select! {
@@ -137,8 +138,11 @@ pub(super) async fn serve(mut client: TcpStream, mut context: Context) {
         let request=parse_request(&head)?;
         let url=request.url.clone();
         let execution_context=context.clone();
-        let operation=forward(&mut client,request,&execution_context,&mut committed);
+        let traffic=Notify::new();
+        let operation=forward(&mut client,request,&execution_context,&mut committed,&traffic);
         tokio::pin!(operation);
+        let deadline=tokio::time::sleep(idle);
+        tokio::pin!(deadline);
         loop {
             tokio::select! {
                 biased;
@@ -149,6 +153,10 @@ pub(super) async fn serve(mut client: TcpStream, mut context: Context) {
                     }
                 },
                 result=&mut operation=>return result,
+                // CONNECT may carry many HTTPS requests or a live video. Only
+                // actual bytes relayed in either direction extend this timer.
+                _=traffic.notified()=>deadline.as_mut().reset(tokio::time::Instant::now()+idle),
+                _=&mut deadline=>return Err("Browser request timed out".to_string()),
             }
         }
     }.await;
@@ -163,6 +171,7 @@ async fn forward(
     request: Request,
     context: &Context,
     committed: &mut bool,
+    traffic: &Notify,
 ) -> Result<(), String> {
     let mut upstream = destination(&request.url, context).await?;
     *committed = true;
@@ -217,15 +226,35 @@ async fn forward(
         }
     }
     if request.method == "CONNECT" || request.websocket {
-        tokio::io::copy_bidirectional(client, &mut upstream)
-            .await
-            .map_err(|_| "Browser tunnel interrupted")?;
+        let (down_read, down_write) = client.split();
+        let (up_read, up_write) = upstream.split();
+        tokio::try_join!(
+            relay_tunnel(down_read, up_write, traffic),
+            relay_tunnel(up_read, down_write, traffic)
+        )
+        .map_err(|_| "Browser tunnel interrupted")?;
     } else {
         tokio::io::copy(&mut upstream, client)
             .await
             .map_err(|_| "Browser response interrupted")?;
     }
     Ok(())
+}
+
+async fn relay_tunnel(
+    mut source: impl AsyncRead + Unpin,
+    mut sink: impl AsyncWrite + Unpin,
+    traffic: &Notify,
+) -> std::io::Result<()> {
+    let mut buf = vec![0; 16 * 1024];
+    loop {
+        let n = source.read(&mut buf).await?;
+        if n == 0 {
+            return sink.shutdown().await;
+        }
+        sink.write_all(&buf[..n]).await?;
+        traffic.notify_one();
+    }
 }
 
 async fn relay_chunked(client: &mut TcpStream, upstream: &mut TcpStream) -> Result<(), String> {

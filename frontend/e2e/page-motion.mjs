@@ -79,7 +79,7 @@ export async function runPageMotion({page, backendPort, frontendPort, controlTok
   await go("/memory");
   const memoryTabs = page.getByRole("tablist",{name:"记忆层级"});
   await memoryTabs.getByRole("tab",{name:"长期记忆"}).waitFor();
-  await page.getByRole("button",{name:"列表",exact:true}).click();
+  await page.getByRole("button",{name:"时间线",exact:true}).click();
   const memorySearch = page.getByRole("textbox",{name:"搜索记忆"});
   await memorySearch.fill("验收关键词");
   const searchWidth = (await coordinates(memorySearch))[2];

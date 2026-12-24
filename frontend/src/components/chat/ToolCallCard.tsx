@@ -60,7 +60,11 @@ const TOOL_ICONS: Record<string, React.ReactNode> = {
   grep: <Search className="h-4 w-4" />,
   glob: <FolderSearch className="h-4 w-4" />,
   http_request: <Globe className="h-4 w-4" />,
+  web_fetch: <Globe className="h-4 w-4" />,
+  install_skill: <BookOpen className="h-4 w-4" />,
   load_skill: <BookOpen className="h-4 w-4" />,
+  list_skills: <BookOpen className="h-4 w-4" />,
+  set_skill_trigger: <BookOpen className="h-4 w-4" />,
   write_todos: <ListTodo className="h-4 w-4" />,
   process: <Cog className="h-4 w-4" />,
   screenshot: <Camera className="h-4 w-4" />,
@@ -153,7 +157,8 @@ export default function ToolCallCard({
   const outcome = wechatOutcome({name, result, status, approvalStatus, verificationStatus, args});
   const accessIssue = effectiveStatus === "error" && result ? softwareAccessIssue(name, args, result) : undefined;
   const uncertain = outcome?.state === "unconfirmed";
-  const visualStatus = uncertain ? "blocked" : effectiveStatus;
+  const rejected = approvalStatus === "rejected";
+  const visualStatus = uncertain || rejected ? "blocked" : effectiveStatus;
   const technicalArgs = formatValue(args);
   const elapsed =
     startedAt !== undefined && finishedAt !== undefined
@@ -168,7 +173,7 @@ export default function ToolCallCard({
           ? "验证中"
           : null;
   const errorPresentation =
-    effectiveStatus === "error" && result
+    !rejected && effectiveStatus === "error" && result
       ? presentExecutionError(result, name)
       : null;
 
@@ -179,7 +184,7 @@ export default function ToolCallCard({
         " overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--surface-solid)] " +
         (compact ? "tool-card-compact !mb-0 !rounded-none !border-0 !bg-transparent !shadow-none" : "mb-3")
       }
-      data-status={uncertain ? "unconfirmed" : verificationStatus === "failed" ? "failed" : effectiveStatus}
+      data-status={rejected ? "rejected" : uncertain ? "unconfirmed" : verificationStatus === "failed" ? "failed" : effectiveStatus}
       data-wechat-outcome={outcome?.state}
     >
       <button
@@ -193,13 +198,13 @@ export default function ToolCallCard({
         {!compact && <span className="tool-card-icon-well shrink-0">
           {TOOL_ICONS[name] || <Terminal className="h-4 w-4" />}
         </span>}
-        <span className={"tool-card-status-icon mt-0.5 shrink-0 " + (uncertain ? statusTone("blocked") : statusTone(effectiveStatus, verificationStatus))}>
-          {uncertain ? statusIcon("blocked") : statusIcon(effectiveStatus, verificationStatus)}
+        <span className={"tool-card-status-icon mt-0.5 shrink-0 " + (uncertain || rejected ? statusTone("blocked") : statusTone(effectiveStatus, verificationStatus))}>
+          {uncertain || rejected ? statusIcon("blocked") : statusIcon(effectiveStatus, verificationStatus)}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={(compact ? "text-xs font-normal" : "text-sm font-medium") + " text-[var(--text-primary)]"}>
-              {outcome?.title ?? (effectiveStatus === "error" ? formatToolStatus(effectiveStatus) : verificationStatus === "failed" ? "验证失败" : formatToolStatus(effectiveStatus))}
+              {outcome?.title ?? (rejected ? "已拒绝" : effectiveStatus === "error" ? formatToolStatus(effectiveStatus) : verificationStatus === "failed" ? "验证失败" : formatToolStatus(effectiveStatus))}
             </span>
             {(!outcome || outcome.state === "waiting" || outcome.state === "running") && <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
               {label}
@@ -215,7 +220,7 @@ export default function ToolCallCard({
             {accessIssue ? accessIssue.message : outcome ? <>
               {name === wechatSend && typeof args.recipient === "string" && <bdi className="block">收件人　{args.recipient}</bdi>}
               {outcome.description}
-            </> : errorPresentation ? errorPresentation.message : verificationStatus === "failed"
+            </> : rejected ? "你已拒绝，本次操作没有执行。" : errorPresentation ? errorPresentation.message : verificationStatus === "failed"
               ? verificationReason
                 ? `验证失败：${verificationReason}`
                 : "操作执行完毕，但结果未能通过验证"
@@ -291,7 +296,7 @@ export default function ToolCallCard({
             {result && effectiveStatus !== "blocked" && (
               <div>
                 <dt className="text-[var(--text-faint)]">
-                  {effectiveStatus === "error" ? "错误日志" : "Raw Result"}
+                  {rejected ? "审批结果" : effectiveStatus === "error" ? "错误日志" : "Raw Result"}
                 </dt>
                 <dd>
                   <ToolResultContent result={result} />

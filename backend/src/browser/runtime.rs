@@ -405,6 +405,16 @@ impl BrowserRuntime {
         let mut result = result;
         if let Ok(reply) = &mut result {
             self.project_saved_site_visit(&request, reply);
+            // Store the thumbnail once. The replay cache and model receive only
+            // its local resource reference, never an encoded page image.
+            if request.chat_preview()
+                && !matches!(request.chat_media(), Some("pause" | "resume"))
+                && reply.state == "verified"
+            {
+                if let Err(reason) = self.record_evidence(&request, reply) {
+                    result = Err(BrowserError::new("preview_storage_unavailable", reason));
+                }
+            }
         }
         if (self.is_quiesced() && !is_control(&request.action))
             || (agent && self.authorization_epoch() != authorization_epoch)
@@ -427,7 +437,8 @@ fn is_control(action: &BrowserAction) -> bool {
 fn same_tab(left: Option<&BrowserTarget>, right: Option<&BrowserTarget>) -> bool {
     match (left, right) {
         (Some(a), Some(b)) => a.session_id == b.session_id && a.tab_id == b.tab_id,
-        (None, None) => true,
+        // Targetless opens create independent tabs. Identical operation IDs
+        // are still checked against the replay ledger before dispatch.
         _ => false,
     }
 }

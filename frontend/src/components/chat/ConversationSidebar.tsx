@@ -1,7 +1,8 @@
+import { openCommandPalette } from "../ui/CommandPalette";
 import {usePreview} from "./sessionPreview";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ChevronRight, Ellipsis, GitBranch, MessageSquare, Monitor, PanelLeftClose, Pencil, Plus, Radio, Search, Trash2, X } from "lucide-react";
-import { buildHistoryEntries, originDescription } from "./conversationHistoryModel";
+import { ChevronRight, Ellipsis, GitBranch, History, MessageCircle, MessagesSquare, Monitor, PanelLeftClose, Pencil, Plus, Radio, Search, Trash2, X } from "lucide-react";
+import { buildHistoryEntries, originDescription, type HistoryEntry } from "./conversationHistoryModel";
 import "./conversationSidebar.css";
 import { deleteConversation, renameConversation } from "../../api/conversations";
 import type { ConversationSummary } from "../../types";
@@ -29,13 +30,13 @@ interface Props {
 
 const groupLabels = { today: "今天", recent: "近7天", earlier: "更早", undated: "其他" };
 
-function groupByDate(entries: ConversationSummary[]) {
+function groupByDate(entries: HistoryEntry[]) {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const startOfToday = start.getTime();
   start.setDate(start.getDate() - 6);
   const sevenDaysAgo = start.getTime();
-  const groups: Record<keyof typeof groupLabels, ConversationSummary[]> = { today: [], recent: [], earlier: [], undated: [] };
+  const groups: Record<keyof typeof groupLabels, HistoryEntry[]> = { today: [], recent: [], earlier: [], undated: [] };
   for (const row of entries) {
     const timestamp = row.updated_at || row.created_at;
     const ms = timestamp < 1e11 ? timestamp * 1000 : timestamp;
@@ -69,6 +70,11 @@ export default function ConversationSidebar({
   const entries = useMemo(() => buildHistoryEntries(conversations, families, query), [conversations, families, query]);
   const desktop = entries.filter(row => row.origin?.kind !== "channel");
   const channel = entries.filter(row => row.origin?.kind === "channel");
+  const pendingCount=(source==="desktop"?desktop:channel).filter(row=>row.waitingId||row.approvalId).length;
+  function searchText() {
+    if (closeOnSelect) onClose();
+    requestAnimationFrame(() => openCommandPalette("chat",query));
+  }
   const groups = groupByDate(source === "desktop" ? desktop : channel);
   const familyById = new Map(families.map(family => [family.id, family]));
   const tabId = (kind: HistorySource) => uiId + "-" + kind;
@@ -165,7 +171,12 @@ export default function ConversationSidebar({
     }
   }
 
-  function renderRow(row: ConversationSummary) {
+  function openRow(row:HistoryEntry){
+    const family=familyById.get(row.id);
+    const selected=activeId && (activeId===row.id||family?.conversationIds.includes(activeId))?activeId:row.id;
+    selectConversation(row.matchId??row.waitingId??row.approvalId??selected);
+  }
+  function renderRow(row: HistoryEntry) {
     const family = familyById.get(row.id);
     const active = activeId === row.id || !!activeId && !!family?.conversationIds.includes(activeId);
     const displayTitle = deriveTaskDisplayTitle(row.title);
@@ -173,10 +184,10 @@ export default function ConversationSidebar({
     return (
       <div key={row.id} className={`conversation-row${active ? " conversation-row-active" : ""}`}>
         <button type="button" className="history-row-primary" aria-current={active ? "true" : undefined}
-          title={looksLikeCommand(row.title ?? "") ? `命令：${row.title}` : row.title || "新任务"}
-          onClick={() => selectConversation(active && activeId ? activeId : row.id)}>
-          <HistoryRow row={row} title={displayTitle} id={active&&activeId?activeId:row.id}/>
-          {row.origin?.kind === "channel" && <span className="history-row-source" title={row.origin.channel_name}>
+          title={row.matchTitle || (looksLikeCommand(row.title ?? "") ? `命令：${row.title}` : row.title || "新任务")}
+          onClick={() => openRow(row)}>
+          <HistoryRow row={row} title={row.matchTitle?deriveTaskDisplayTitle(row.matchTitle):displayTitle} id={row.matchId??(active&&activeId?activeId:row.id)}/>
+          {!row.waitingId && !row.approvalId && row.origin?.kind === "channel" && <span className="history-row-source" title={row.origin.channel_name}>
             {originDescription(row.origin)}
           </span>}
         </button>
@@ -207,9 +218,8 @@ export default function ConversationSidebar({
   return (
     <aside aria-label="会话列表" className="glass-rail conversation-sidebar flex h-full min-h-0 min-w-0 flex-col bg-[var(--panel)]">
       <div className="conversation-sidebar-header flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
-        <MessageSquare className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-        <h2 className="text-sm font-semibold">会话</h2>
-        <span className="conversation-sidebar-motif" aria-hidden="true" />
+        <History className="conversation-sidebar-motif" size={18} aria-hidden="true" />
+        <h2 className="text-sm font-semibold">会话历史</h2>
         <button type="button" className="history-close-button" onClick={onClose} aria-label="关闭会话列表" title="收起会话列表">
           <PanelLeftClose size={16} aria-hidden="true" />
         </button>
@@ -227,11 +237,19 @@ export default function ConversationSidebar({
               { id: tabId("channel"), label: "渠道", icon: Radio, badge: <small title={String(channel.length)}>{channel.length > 999 ? "999+" : channel.length}</small>, panelId },
             ]} />
         </div>
-        <div className="history-search">
+        <div className="history-search" data-pending={!query && pendingCount>0}>
           <Search size={15} className="history-search-icon" aria-hidden="true" />
           <input ref={searchRef} type="search" aria-label="搜索会话" value={query}
             onChange={event => updateQuery(event.target.value)}
             onKeyDown={event => {
+              if(event.nativeEvent.isComposing||event.keyCode===229)return;
+              const first=groups.find(group=>group.rows.length)?.rows[0];
+              if(event.key==="Enter"&&query.trim()){
+                event.preventDefault();
+                if (first && !event.ctrlKey) openRow(first);
+                else searchText();
+                return;
+              }
               if (event.key === "Escape" && query) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -239,6 +257,7 @@ export default function ConversationSidebar({
               }
             }}
             placeholder="搜索会话" />
+          {!query&&pendingCount>0&&<button className="history-pending-filter" type="button" onClick={()=>{updateQuery("待处理");searchRef.current?.focus();}}>待处理 {pendingCount}</button>}
           <button type="button" className="history-search-clear" aria-label="清除搜索" hidden={!query}
             onClick={() => { updateQuery(""); searchRef.current?.focus(); }}>
             <X size={14} aria-hidden="true" />
@@ -250,12 +269,15 @@ export default function ConversationSidebar({
         onScroll={event => { if (visible) scrollPositions.current[source] = event.currentTarget.scrollTop; }}>
         {deleteError && <p className="history-status" role="alert">{deleteError}</p>}
         {historyError && <p className="history-status" role="alert">读取对话历史失败：{historyError}</p>}
+        {query.trim() && <button type="button" className="history-body-search" onClick={searchText} aria-label="搜索消息正文" aria-keyshortcuts="Control+Enter"
+          title="在所有会话中查找正文 (Ctrl+Enter)"><Search size={15}/>搜索消息正文<kbd>Ctrl ↵</kbd></button>}
         <div key={source} className="history-source-content">
           {historyLoading ? <p className="history-status" role="status">正在读取对话历史…</p>
             : !hasRows && !historyError ? <EmptyState
-              title={query ? "没有匹配的对话" : source === "channel" ? "暂无渠道对话" : "暂无桌面对话"}
-              description={query ? "尝试更换搜索词或来源" : source === "channel" ? "QQ、微信和飞书消息会记录在这里" : "从上方新建一个对话"}
-              className="py-8" />
+              icon={query ? <Search size={21}/> : source === "channel" ? <Radio size={21}/> : <MessagesSquare size={24}/>}
+              title={query ? "没有匹配的对话" : source === "channel" ? "暂无渠道对话" : "还没有对话"}
+              description={query ? "换个关键词或切换来源试试" : source === "channel" ? "QQ、微信和飞书消息会记录在这里" : "发出第一条消息后，可以在这里继续聊。"}
+              className="history-empty py-8" />
             : groups.map(({ key, label, rows }) => {
               if (!rows.length) return null;
               const groupKey = source + "-" + key;
@@ -317,14 +339,23 @@ export default function ConversationSidebar({
   );
 }
 
-function HistoryRow({row,title,id}:{row:ConversationSummary;title:string;id:string}){
- const snippet=usePreview(id);
- const date=new Date(row.updated_at);
- const stamp=Number.isFinite(date.getTime())?(date.toDateString()===new Date().toDateString()?date.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false}):date.toLocaleDateString("zh-CN",{month:"2-digit",day:"2-digit"})):"";
- return <>
-  <span aria-hidden="true" className="hc-avatar">{row.origin?.kind==="channel"?<Radio size={20}/>:<img src="/favicon.png" alt=""/>}</span>
-  <span className="history-row-title">{title}</span>
-  <time className="hc-time" aria-hidden="true">{stamp}</time>
-  {row.origin?.kind!=="channel"&&<span className="history-row-source" aria-hidden="true">{row.run_status==="running"?"小涟正在回复…":snippet||"与小涟的对话"}</span>}
- </>;
+function HistoryRow({ row, title, id }: { row: HistoryEntry; title: string; id: string }) {
+  const snippet = usePreview(id);
+  const timestamp = row.updated_at || row.created_at;
+  const date = new Date(timestamp < 1e11 ? timestamp * 1000 : timestamp);
+  const stamp = !Number.isFinite(date.getTime()) ? "" : date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })
+    : date.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
+  const isChannel = row.origin?.kind === "channel";
+  const Icon = isChannel ? Radio : MessageCircle;
+  return <>
+    <Icon aria-hidden="true" size={16} className="hc-avatar" />
+    <span className="history-row-title">{title}</span>
+    <time className="hc-time" aria-hidden="true">{stamp}</time>
+    {row.waitingId ? <span className="history-row-source history-needs-reply">{row.waitingId === row.id ? "等你回答" : "分支等你回答"}</span> :
+    row.approvalId ? <span className="history-row-source history-needs-approval">{row.approvalId===row.id?"待审批":"分支待审批"}</span> :
+    !isChannel && <span className="history-row-source" aria-hidden="true">
+      {row.run_status === "running" ? "小涟正在回复…" : snippet || "与小涟的对话"}
+    </span>}
+  </>;
 }

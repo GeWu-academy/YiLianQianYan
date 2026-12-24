@@ -23,7 +23,7 @@ export default function DesktopModeHint({ editing, page, pages, notice }: {
   const Icon = hint === "simple" ? Check : Layers;
   return <div className="dw-mode-hint" data-desktop-region="" role="status">
     <Icon size={15} aria-hidden="true"/>
-    <span>{hint === "simple" ? "精简模式" : page.name}</span>
+    <span>{hint === "simple" ? "桌面模式" : page.name}</span>
     {hint === "simple" && notice && <small>{notice}</small>}
     {hint === "page" && <small>{pages.indexOf(page) + 1} / {pages.length}</small>}
   </div>;

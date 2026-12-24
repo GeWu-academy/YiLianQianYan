@@ -72,6 +72,33 @@ pub struct BrowserRequest {
     #[serde(default)]
     pub owner: Option<ExecutionOwner>,
 }
+impl BrowserRequest {
+    /// An isolated chat render is not a normal browser tab. The marker is
+    /// set only by the authorized URL tool, never from browser UI parameters.
+    pub fn chat_preview(&self) -> bool {
+        self.action == BrowserAction::Open
+            && self.payload["_chat_preview"] == true
+            && self.payload["ephemeral"] == true
+            && self.payload["_source_tool_call_id"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty())
+            && self
+                .owner
+                .as_ref()
+                .and_then(ExecutionOwner::conversation_id)
+                .is_some()
+    }
+
+    pub fn chat_media(&self) -> Option<&str> {
+        if !self.chat_preview() {
+            return None;
+        }
+        self.payload["_chat_media"]
+            .as_str()
+            .filter(|mode| matches!(*mode, "play" | "pause" | "resume"))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserTab {
     pub session_id: String,

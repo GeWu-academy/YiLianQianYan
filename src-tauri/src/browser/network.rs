@@ -10,13 +10,14 @@ use std::{
 use tokio::{
     net::TcpListener,
     sync::{watch, Semaphore},
-    time::timeout,
 };
 
 #[path = "network/http.rs"]
 mod http;
 #[path = "network/policy.rs"]
 mod policy;
+#[path = "network/upstream.rs"]
+mod upstream;
 use http::serve;
 use policy::{checked_url, explicit_local_host, permitted, Policy};
 
@@ -25,6 +26,9 @@ const BODY_LIMIT: usize = 16 * 1024 * 1024;
 const HEADER_TIMEOUT: Duration = Duration::from_secs(8);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+// Subresource tunnels for a single media page may already exceed 24. Bound
+// ownership per profile and let TCP queue bursts instead of resetting sockets.
+const CONNECTION_LIMIT: usize = 128;
 
 /// Own one proxy per browser session/profile. Dropping it closes its listener and
 /// live HTTP, HTTPS and WebSocket connections. It never installs a global proxy.
@@ -45,6 +49,15 @@ pub async fn start(
 
 impl BrowserNetworkProxy {
     pub async fn start(origins: Vec<String>, forbidden_ports: Vec<u16>) -> Result<Self, String> {
+        Self::start_with_limits(origins, forbidden_ports, CONNECTION_LIMIT, REQUEST_TIMEOUT).await
+    }
+
+    async fn start_with_limits(
+        origins: Vec<String>,
+        forbidden_ports: Vec<u16>,
+        capacity: usize,
+        idle: Duration,
+    ) -> Result<Self, String> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
             .map_err(|_| "Browser network boundary could not start")?;
@@ -68,23 +81,31 @@ impl BrowserNetworkProxy {
         let (stop, mut stop_rx) = watch::channel(false);
         let (changed, changed_rx) = watch::channel(0);
         let context = Context {
+            upstream: Arc::new(upstream::LocalProxy::system()),
             policy: policy.clone(),
             stop: stop_rx.clone(),
             changed: changed_rx,
         };
-        let slots = Arc::new(Semaphore::new(24));
+        let slots = Arc::new(Semaphore::new(capacity));
         tokio::spawn(async move {
             loop {
+                let slot = tokio::select! {
+                    biased;
+                    _ = stop_rx.changed() => break,
+                    permit = slots.clone().acquire_owned() => match permit {
+                        Ok(permit) => permit,
+                        Err(_) => break,
+                    }
+                };
                 tokio::select! {
                     biased;
                     _ = stop_rx.changed() => break,
                     accepted = listener.accept() => {
                         let Ok((socket, _)) = accepted else { break };
-                        let Ok(slot) = slots.clone().try_acquire_owned() else { drop(socket); continue };
                         let context = context.clone();
                         tokio::spawn(async move {
                             let _slot = slot;
-                            let _ = timeout(REQUEST_TIMEOUT, serve(socket, context)).await;
+                            serve(socket, context, idle).await;
                         });
                     }
                 }
@@ -98,6 +119,7 @@ impl BrowserNetworkProxy {
         })
     }
 
+    #[cfg(test)]
     pub fn port(&self) -> u16 {
         self.port
     }
@@ -146,6 +168,7 @@ impl BrowserNetworkProxy {
         Ok(())
     }
 
+    #[cfg(any(test, all(debug_assertions, feature = "native-browser-fixture")))]
     pub fn revoke_local_origin(&self, raw: &str) -> Result<(), String> {
         let url = checked_url(raw)?;
         let mut policy = self
@@ -172,6 +195,7 @@ impl Drop for BrowserNetworkProxy {
 
 #[derive(Clone)]
 struct Context {
+    upstream: Arc<upstream::LocalProxy>,
     policy: Arc<RwLock<Policy>>,
     stop: watch::Receiver<bool>,
     changed: watch::Receiver<u64>,

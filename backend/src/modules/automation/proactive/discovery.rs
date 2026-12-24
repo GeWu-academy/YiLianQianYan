@@ -76,7 +76,7 @@ fn scan(db: &Database, now: i64, sources: &[String]) -> rusqlite::Result<Vec<Fin
 
 // Restrict discoveries to desktop originals. Channel messages and delegated
 // prompts are not requests by this user, even when stored with role=user.
-const LOCAL:&str="WITH local_chats AS (
+pub(super) const LOCAL:&str="WITH local_chats AS (
     SELECT c.id,s.value AS workspace FROM conversations c
     LEFT JOIN settings s ON s.key='conversation_workspace:'||c.id
     WHERE c.id NOT LIKE 'proactive-%' AND c.title NOT LIKE '小涟主动跟进%'
@@ -94,14 +94,14 @@ fn digest(value: &str) -> String {
 fn identity(kind: &str, space: &Option<String>, topic: &str) -> String {
     format!("{kind}:{}", digest(&format!("{space:?}\0{topic}")))
 }
-fn route(prefix: &str, id: &str) -> Option<String> {
+pub(super) fn route(prefix: &str, id: &str) -> Option<String> {
     (!id.is_empty()
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
     .then(|| format!("/{prefix}/{id}"))
 }
-fn safe(s: &str) -> bool {
+pub(super) fn safe(s: &str) -> bool {
     !s.trim().is_empty()
         && !contains_sensitive_content(s)
         && !s

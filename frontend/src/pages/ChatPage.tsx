@@ -37,6 +37,7 @@ export default function ChatPage() {
   const agentChoice = (location.state as {agentId?: unknown} | null)?.agentId;
   const initialAgentId = typeof agentChoice === "string" ? agentChoice : undefined;
   const conversationId = id || null;
+  const [visibleConversation, setVisibleConversation] = useState(conversationId);
   const {
     context,
     session: voiceSession,
@@ -61,7 +62,7 @@ export default function ChatPage() {
   const historyRequest = useRef(0);
   const [branchFamilyId,setBranchFamilyId]=useState<string|null>(null);
   const families = useMemo(() => groupConversationFamilies(familyEntries, new Map(familyEntries.flatMap(row => row.parent_conversation_id ? [[row.id, row.parent_conversation_id] as const] : []))), [familyEntries]);
-  const activeFamily = families.find(family => conversationId && family.conversationIds.includes(conversationId));
+  const activeFamily = families.find(family => visibleConversation && family.conversationIds.includes(visibleConversation));
   const refreshHistory = useCallback(async () => {
     const request = ++historyRequest.current;
     try {
@@ -83,18 +84,21 @@ export default function ChatPage() {
   }, [conversationId, refreshHistory]);
   useEffect(() => { if (conversationRefresh) void refreshHistory(); }, [conversationRefresh, refreshHistory]);
   const handleActivityMode = useCallback((mode: ActivityMode) => setActivityMode(mode), []);
+  const reviewVisit = conversationId && new URLSearchParams(location.search).get("review")==="1" ? location.key : null;
   useLayoutEffect(() => {
+    const review = reviewVisit!==null;
     setGitOpen(false);
-    setExecutionCollapsed(true);
-    setExecutionDrawerOpen(false);
-  }, [conversationId]);
+    setExecutionCollapsed(!review);
+    setExecutionDrawerOpen(review && getWorkspaceMode(window.innerWidth)!=="full");
+    if(review)setConversationDrawerOpen(false);
+  }, [conversationId,reviewVisit]);
   useLayoutEffect(() => {
     if (activityMode === "chat") setGitOpen(false);
   }, [activityMode]);
   const conversationToggleRef = useRef<HTMLButtonElement>(null);
   const historyState = useConversationSidebarState(conversationId, familyEntries);
   const historyOpen = workspaceMode === "narrow" ? conversationDrawerOpen : !historyCollapsed;
-  const conversationTitle = familyEntries.find(row => row.id === conversationId)?.title;
+  const currentEntry = familyEntries.find(row => row.id === conversationId);
   const closeHistory = () => {
     if (workspaceMode === "narrow") setConversationDrawerOpen(false);
     else {
@@ -271,8 +275,12 @@ export default function ChatPage() {
       historyError={familyError}
       historyLoading={historyLoading}
       onShowBranches={setBranchFamilyId}
-      activeId={conversationId}
-      onSelect={(nextId) => onConversationChange(nextId)}
+      activeId={visibleConversation}
+      onSelect={nextId => {
+        const row=familyEntries.find(item=>item.id===nextId);
+        if(row?.run_status==="waiting_approval")navigate(`/chat/${encodeURIComponent(nextId)}?review=1`);
+        else onConversationChange(nextId);
+      }}
       onNew={() => onConversationChange(null)}
       onClose={closeHistory}
       visible={historyOpen}
@@ -319,16 +327,17 @@ export default function ChatPage() {
         </Drawer>
       )}
 
-      {branchFamilyId&&families.find(family=>family.id===branchFamilyId)&&<ConversationBranchesDialog key={branchFamilyId} family={families.find(family=>family.id===branchFamilyId)!} entries={familyEntries} activeId={conversationId} onSelect={onConversationChange} onClose={()=>setBranchFamilyId(null)}/>}
+      {branchFamilyId&&families.find(family=>family.id===branchFamilyId)&&<ConversationBranchesDialog key={branchFamilyId} family={families.find(family=>family.id===branchFamilyId)!} entries={familyEntries} activeId={visibleConversation} onSelect={onConversationChange} onClose={()=>setBranchFamilyId(null)}/>}
       <ChatView
         conversationId={conversationId}
+        onVisibleConversationChange={setVisibleConversation}
         onWorkspaceModeChange={handleActivityMode}
         onConversationChange={onConversationChange}
         showConversationToggle={true}
         showExecutionToggle={false}
         showCanvasLink={!activeFamily}
         headerActions={<nav className="chat-topbar-panels" aria-label="对话侧栏">
-          {activeFamily && <button type="button" aria-label="管理对话分支" aria-haspopup="dialog" onClick={() => setBranchFamilyId(activeFamily.id)}><GitBranch size={15}/><span>{activeFamily.conversationIds.length > 1 && conversationId === activeFamily.id ? "主线" : "分支"}</span></button>}
+          {activeFamily && <button type="button" aria-label="管理对话分支" aria-haspopup="dialog" onClick={() => setBranchFamilyId(activeFamily.id)}><GitBranch size={15}/><span>{activeFamily.conversationIds.length > 1 && visibleConversation === activeFamily.id ? "主线" : "分支"}</span></button>}
           {familyError && <span className="text-xs text-[var(--danger)]" title={familyError} role="status">路径读取失败</span>}
           <button type="button" aria-label="执行与审批" aria-controls="chat-execution-panel" aria-pressed={(workspaceMode === "full" ? !executionCollapsed : executionDrawerOpen) && !gitOpen} onClick={() => {
             const opened = workspaceMode === "full" ? !executionCollapsed : executionDrawerOpen;
@@ -343,7 +352,8 @@ export default function ChatPage() {
         </nav>}
         conversationToggleRef={conversationToggleRef}
         conversationHistoryOpen={historyOpen}
-        conversationTitle={conversationTitle}
+        conversationTitle={currentEntry?.title}
+        rootWaiting={currentEntry?.run_status === "waiting_input"}
         executionToggleRef={executionToggleRef}
         onToggleConversations={() => {
           if (historyOpen) { closeHistory(); return; }

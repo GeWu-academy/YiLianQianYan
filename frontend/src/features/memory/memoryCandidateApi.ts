@@ -22,6 +22,7 @@ export interface MemoryCandidate {
   source_agent: string | null;
   workspace_id: string | null;
   source_removed: boolean;
+  recent?: RecentEvidence;
   relationship?: MemoryRelationship | null;
   correction?: {
     relation_id: string;
@@ -34,6 +35,15 @@ export interface MemoryCandidate {
 }
 
 export type CandidateScope = "conversation" | "workspace" | "profile";
+export interface RecentEvidence {
+  scope: CandidateScope;
+  sources: {conversation_id:string; message_id:string; recorded_at:number}[];
+}
+export async function consolidateRecent() {
+  const result=await requestResult<{candidate_ids:string[]}>("POST","/api/memories/extract",{mode:"recent"});
+  if(!result.ok)throw new Error(result.error);
+  return result.data.candidate_ids;
+}
 export interface ReviewedMemory { content: string; category: string; scope: CandidateScope; relationship?: MemoryRelationship }
 
 const path = "/api/memories/candidates";

@@ -38,7 +38,7 @@ export default function ProactivePage(){
   const [data,setData]=useState<Snapshot>();
   const [spaces,setSpaces]=useState<Workspace[]>([]);
   const [spaceError,setSpaceError]=useState("");
-  const [panel,setPanel]=useState<Panel>(null);
+  const [panel,setPanel]=useState<Panel>(()=>params.get("settings")==="1" && !id ? "settings":null);
   const [filter,setFilter]=useState<Filter>("active"),[feed,showFeed]=useState(true);
   const [search,setSearch]=useState("");
   const [readError,setReadError]=useState("");
@@ -90,7 +90,16 @@ export default function ProactivePage(){
     setParams(copy,{replace:true,preventScrollReset:true});
     setPanel(null);setError("");
   }
-  function close(){if(id)showGoal(null);else {setPanel(null);setError("");}}
+  function close(){
+    if(id)showGoal(null);
+    else {
+      setPanel(null);setError("");
+      if (params.has("settings")) {
+        const copy=new URLSearchParams(params);copy.delete("settings");
+        setParams(copy,{replace:true,preventScrollReset:true});
+      }
+    }
+  }
   async function submit(input:ProactiveInput) {
     if(pending.current)return;
     pending.current=true;sequence.current++;setError("");setBusy(input.action);

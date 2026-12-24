@@ -1,6 +1,9 @@
+import LayoutMenuItems from "./LayoutMenuItems";
+import type {Arrangement} from "./sceneLayout";
+import {widgetChoices,widgetNames,type WidgetKind} from "./deskWidgets";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  AppWindow, PanelsLeftBottom, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ChevronUp, Clock3, FolderClosed, FolderPlus,
+  PanelsTopLeft,AppWindow, PanelsLeftBottom, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ChevronUp, FolderClosed, FolderPlus,
   History, House, Layers, LayoutGrid, MessageCircle, Monitor, Pencil, Plus, Settings2, SlidersHorizontal, SquarePlus, Trash2,
 } from "lucide-react";
 import WorkbenchShellMenu, { useShellMenu } from "./WorkbenchShellMenu";
@@ -8,12 +11,12 @@ import type { DesktopPage } from "./desktopWorkbenchApi";
 import WorkbenchWindowActions from "./WorkbenchWindowActions";
 import "./workbenchMenu.css";
 
-export type MenuAction = "dock" | "grid_small" | "grid_medium" | "grid_large" | "clock" | "approval" | "workspace" | "conversation" | "folder" | "shortcuts"
+export type MenuAction = WidgetKind | "widgets" | "dock" | "grid_small" | "grid_medium" | "grid_large" | "clock" | "agenda" | "approval" | "workspace" | "conversation" | "folder" | "shortcuts"
   | "new_page" | "page" | "delete_page" | "group" | "history" | "templates" | "edit" | "home" | "organize" | "software" | "preferences" | "stage";
 export type Point = { x: number; y: number };
 
 const branches = [
-  { id: "pages", label: "切换页面", Icon: Layers },
+  { id: "pages", label: "切换布局", Icon: Layers },
   { id: "create", label: "添加组件", Icon: SquarePlus },
   { id: "system", label: "Windows 桌面", Icon: Monitor },
   { id: "manage", label: "桌面管理", Icon: Settings2 },
@@ -23,7 +26,6 @@ type Branch = (typeof branches)[number]["id"];
 const components = [
   { id: "shortcuts", label: "快捷方式", Icon: AppWindow },
   { id: "folder", label: "收纳格", Icon: FolderClosed },
-  { id: "clock", label: "时钟", Icon: Clock3 },
   { id: "conversation", label: "继续对话", Icon: MessageCircle },
   { id: "workspace", label: "空间", Icon: LayoutGrid },
   { id: "approval", label: "待确认任务", Icon: CheckCheck },
@@ -36,6 +38,7 @@ type Props = {
   pages: DesktopPage[];
   pageTools?: boolean;
   onSelect: (id: string) => void;
+  onPreset?:(choice:Arrangement)=>void;
   editing: boolean;
   busy: boolean;
   onAction: (action: MenuAction) => void;
@@ -109,7 +112,7 @@ function MenuChoices({children}:{children:ReactNode}) {
   </>;
 }
 
-export default function WorkbenchMenu({ point, pageName, pageId, pages, pageTools, onSelect, editing, busy, onAction, onClose, onMain, onPeek, onExit, onError, startInCreate }: Props) {
+export default function WorkbenchMenu({ onPreset, point, pageName, pageId, pages, pageTools, onSelect, editing, busy, onAction, onClose, onMain, onPeek, onExit, onError, startInCreate }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const child = useRef<HTMLDivElement>(null);
   const opener = useRef(document.activeElement);
@@ -243,8 +246,8 @@ export default function WorkbenchMenu({ point, pageName, pageId, pages, pageTool
   const switchLabel = editing ? "精简模式" : "编辑模式";
   const ModeIcon = editing ? Check : Pencil;
   const visibleBranches = branches.filter(({id}) => {
-    if (id === "create") return editing;
-    if (id === "pages") return !editing && pages.length > 1;
+    if (id === "create") return !!pageName;
+    if (id === "pages") return !editing && (!!onPreset || pages.length > 1);
     if (id === "system") return hasShell;
     return true;
   });
@@ -265,9 +268,9 @@ export default function WorkbenchMenu({ point, pageName, pageId, pages, pageTool
       }}>
       {pageName && <div className="dw-menu-page" title={pageName}><Layers size={12} aria-hidden="true"/><span>{pageName}</span></div>}
       {pageTools ? <>
-        {item("new_page", "新建一页", Plus)}
-        {item("page", "页面设置", Settings2)}
-        {item("delete_page", "删除此页", Trash2, pages.length <= 1)}
+        {item("new_page", "新建布局", Plus)}
+        {item("page", "布局设置", Settings2)}
+        {item("delete_page", "移除布局", Trash2, pages.length <= 1)}
       </> : <>
       <button type="button" role="menuitem" className="dw-menu-item dw-mode-switch" disabled={busy}
         aria-label={switchLabel} aria-description={editing ? "保存调整并退出编辑，也可单击鼠标中键" : "编辑图标和组件，也可单击鼠标中键"}
@@ -304,6 +307,9 @@ export default function WorkbenchMenu({ point, pageName, pageId, pages, pageTool
       }}>
       <MenuChoices>
       {branch === "create" && <>
+        {widgetChoices.map(([id,Icon])=>item(id,widgetNames[id],Icon,!pageName))}
+        {item("calendarAgenda",widgetNames.calendarAgenda,PanelsTopLeft,!pageName)}
+        {editing&&<><hr role="separator"/>
         <div className="dw-preset-row" role="group" aria-label="新建格子">
           {(["grid_small", "grid_medium", "grid_large"] as const).map((id, i) => {
             const name = ["小型格子", "中型格子", "大型格子"][i];
@@ -317,19 +323,16 @@ export default function WorkbenchMenu({ point, pageName, pageId, pages, pageTool
         <hr role="separator"/>
         {components.filter(entry => entry.id !== "shortcuts" || navigator.userAgent.includes("Windows"))
           .map(({ id, label: name, Icon }) => item(id, name, Icon, !pageName))}
+        </>}
       </>}
       {branch === "system" && <WorkbenchShellMenu point={point} shell={shell} onClose={onClose} onError={onError} onLayout={position} onPopup={setNativePopup}/>}
-      {branch === "pages" && pages.map(entry => (
-        <button type="button" role="menuitemradio" key={entry.id} className="dw-menu-item"
-          aria-checked={entry.id === pageId} onClick={() => { onClose(); onSelect(entry.id); }}>
-          <span className="dw-command-mark">{entry.id === pageId && <Check size={15} aria-hidden="true"/>}</span>
-          <span className="dw-menu-item-label">{entry.name}</span>
-        </button>
-      ))}
+      {branch === "pages" && <LayoutMenuItems pageId={pageId} pages={pages}
+        select={id=>{onClose();onSelect(id);}} choose={onPreset?choice=>{onClose();onPreset(choice);}:undefined}
+        settings={()=>onAction("widgets")}/>}
       {branch === "manage" && <>
         {editing ? <>
-          {item("new_page", "新建一页", Plus)}
-          {item("page", "页面设置", Settings2, !pageName)}
+          {item("new_page", "新建布局", Plus)}
+          {item("page", "布局设置", Settings2, !pageName)}
           {item("group", "新建分组", FolderPlus, !pageName)}
           <hr role="separator"/>
           {item("history", "布局历史", History)}

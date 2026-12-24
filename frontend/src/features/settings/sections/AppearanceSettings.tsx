@@ -3,6 +3,16 @@ import { Button } from "../../../components/ui";
 import { useTheme } from "../../../theme";
 import { APPEARANCE_MODES } from "../model/config";
 
+const densities = [
+  { id: "standard", label: "标准" },
+  { id: "compact", label: "紧凑" },
+] as const;
+
+function optionClass(selected: boolean) {
+  return "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm " +
+    (selected ? "border-[var(--accent-border)] bg-[var(--accent-soft)]" : "border-[var(--border-soft)]");
+}
+
 function readBackground(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -15,7 +25,7 @@ function readBackground(file: File): Promise<string> {
 export default function AppearanceSettings({ theme }: { theme: ReturnType<typeof useTheme> }) {
   const [backgroundBusy, setBackgroundBusy] = useState(false);
   const [backgroundError, setBackgroundError] = useState("");
-  const { fontSize, panelOpacity, blur } = theme.theme;
+  const { fontSize, layoutDensity, panelOpacity, blur } = theme.theme;
   const opacityPercent = Math.round(panelOpacity * 100);
 
   async function saveBackground(action: () => Promise<void>, errorMessage: string) {
@@ -38,13 +48,12 @@ export default function AppearanceSettings({ theme }: { theme: ReturnType<typeof
   }
 
   return (
-    <div className="space-y-4">
+    <div className="appearance-settings space-y-4">
       <fieldset role="radiogroup" aria-label="外观模式" className="min-w-0">
         <legend className="mb-2 text-sm font-semibold">界面模式</legend>
         <div className="flex flex-wrap gap-2">
           {APPEARANCE_MODES.map((mode) => (
-            <label key={mode.id} className={"flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm " +
-              (theme.mode === mode.id ? "border-[var(--accent-border)] bg-[var(--accent-soft)]" : "border-[var(--border-soft)]")}>
+            <label key={mode.id} className={optionClass(theme.mode === mode.id)}>
               <input type="radio" name="appearance-mode" value={mode.id} checked={theme.mode === mode.id}
                 className="accent-[var(--accent-soft-fg)]" onChange={() => theme.setMode(mode.id)} />
               {mode.label}
@@ -59,6 +68,20 @@ export default function AppearanceSettings({ theme }: { theme: ReturnType<typeof
           onChange={(event) => theme.updateTheme({ fontSize: Number(event.target.value) })}
           className="mt-2 block w-full accent-[var(--accent-primary)]" />
       </label>
+
+      <fieldset role="radiogroup" aria-label="布局密度" className="min-w-0">
+        <legend className="mb-2 text-sm font-semibold">布局密度</legend>
+        <div className="flex flex-wrap gap-2">
+          {densities.map(({ id, label }) => (
+            <label key={id} className={optionClass(layoutDensity === id)}>
+              <input type="radio" name="layout-density" value={id} checked={layoutDensity === id}
+                className="accent-[var(--accent-soft-fg)]" onChange={() => theme.updateTheme({ layoutDensity: id })} />
+              {label}
+            </label>
+          ))}
+        </div>
+        <p className="settings-help mt-1">紧凑模式缩小卡片间距和行距，字号保持不变。</p>
+      </fieldset>
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="settings-upload-action focus-within:outline focus-within:outline-2 focus-within:outline-[var(--focus-outline)]">

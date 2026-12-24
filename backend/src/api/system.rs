@@ -74,6 +74,80 @@ fn health_response(database_healthy: bool) -> (StatusCode, HealthResponse) {
     )
 }
 
+// Keep a single CPU baseline across visible dashboard samples. The hardware
+// inventory, GPU query and process enumeration stay on the slower snapshot path.
+#[derive(Serialize, Clone)]
+struct LoadSample {
+    at: i64,
+    cpu_pct: Option<f32>,
+    per_core: Vec<f32>,
+    memory_pct: Option<f64>,
+    used_gb: String,
+    available_gb: String,
+    total_gb: String,
+}
+
+fn sample_load() -> LoadSample {
+    use std::time::{Duration, Instant};
+    type Sampler = (System, Instant, LoadSample);
+    static SAMPLER: OnceLock<std::sync::Mutex<Option<Sampler>>> = OnceLock::new();
+    let mut state = SAMPLER
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    if let Some((_, last, prior)) = state.as_ref() {
+        if last.elapsed() < sysinfo::MINIMUM_CPU_UPDATE_INTERVAL {
+            return prior.clone();
+        }
+    }
+    let mut sys = match state.take() {
+        Some((sys, last, _)) if last.elapsed() < Duration::from_secs(15) => sys,
+        _ => {
+            let mut sys = System::new();
+            sys.refresh_cpu_usage();
+            std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+            sys
+        }
+    };
+    sys.refresh_cpu_usage();
+    sys.refresh_memory();
+    let per_core: Vec<_> = sys
+        .cpus()
+        .iter()
+        .map(|c| c.cpu_usage().clamp(0.0, 100.0))
+        .collect();
+    let total = sys.total_memory();
+    let used = sys.used_memory();
+    let sample = LoadSample {
+        at: chrono::Utc::now().timestamp_millis(),
+        cpu_pct: (!per_core.is_empty())
+            .then(|| per_core.iter().sum::<f32>() / per_core.len() as f32),
+        per_core,
+        memory_pct: (total > 0).then(|| 100.0 * used as f64 / total as f64),
+        used_gb: memory_gib(used),
+        available_gb: memory_gib(sys.available_memory()),
+        total_gb: memory_gib(total),
+    };
+    *state = Some((sys, Instant::now(), sample.clone()));
+    sample
+}
+
+/// GET /api/system/pulse — on-demand samples only, with no process names or conversation data.
+pub async fn pulse(
+    State(server): State<Arc<AppServer>>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let sample = tokio::task::spawn_blocking(sample_load)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let active = server.active_tasks.lock().len();
+    let pressure = server
+        .memory_pressure
+        .load(std::sync::atomic::Ordering::Acquire);
+    Ok(Json(
+        serde_json::json!({"sample":sample,"active_tasks":active,"memory_pressure":pressure}),
+    ))
+}
+
 /// GET /api/system — full system snapshot
 pub async fn system_info(State(_server): State<Arc<AppServer>>) -> Json<serde_json::Value> {
     Json(
@@ -339,6 +413,19 @@ mod health_tests {
     fn memory_bytes_are_reported_in_gibibytes() {
         assert_eq!(memory_gib(1_073_741_824), "1.00");
         assert_eq!(memory_gib(16 * 1_073_741_824), "16.00");
+    }
+
+    #[test]
+    fn lightweight_samples_are_bounded_and_exclude_inventory() {
+        let sample = sample_load();
+        assert!(sample.at > 0);
+        assert!(sample.per_core.iter().all(|v| (0.0..=100.0).contains(v)));
+        assert_eq!(sample.cpu_pct.is_some(), !sample.per_core.is_empty());
+        assert!(sample.memory_pct.is_none_or(|m| (0.0..=100.0).contains(&m)));
+        let json = serde_json::to_value(sample).unwrap();
+        for key in ["hostname", "processes", "disks", "gpu", "messages"] {
+            assert!(json.get(key).is_none());
+        }
     }
 
     #[test]

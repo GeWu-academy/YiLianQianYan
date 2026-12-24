@@ -13,7 +13,7 @@ describe("workbench home responsive composition", () => {
     expect(workbenchHomeSource).toContain('"打开当前任务"');
     expect(workbenchHomeSource).toContain('"打开任务工作流"');
     expect(workbenchHomeSource).not.toContain('aria-label="打开连接器"');
-    expect(workbenchHomeSource).toContain("/favicon.png");
+    expect(workbenchHomeSource).toContain("<PaperBoat");
     expect(workbenchHomeSource).toContain("home-quick-actions");
     expect(workbenchHomeSource).toContain("home-quick-action");
     expect(chatInputSource).toContain("composer-actions");

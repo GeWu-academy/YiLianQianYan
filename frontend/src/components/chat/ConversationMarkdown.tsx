@@ -1,32 +1,57 @@
-import { memo, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useMemo, useState, type ReactNode } from "react";
+import type {ChatContext} from "../../features/today/deadline";
 import type { Element, ElementContent, Root } from "hast";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import {mathMarkdown} from "./mathMarkdown";
+import {structureLesson} from "./lessonStructure";
+import "./lessonMarkdown.css";
 import { Link } from "react-router-dom";
 import { markdownLineTailPlugins } from "../../utils/markdownLineTail";
 import { readKnowledgeAnchor } from "../../features/knowledge/knowledgeAnchor";
 import { isExternalHttpUrl, openExternalUrl } from "./externalLink";
 import { ReplyWebSource, type WebSource } from "./ReplyWebSources";
 
-import { HtmlCodePreview, OnlinePreview } from "../../features/resources/InteractivePreview";
+import { HtmlCodePreview, OfflinePage, OnlinePreview, isHtmlSnippet } from "../../features/resources/InteractivePreview";
 
-const markdownPlugins = [remarkGfm];
-export function CodeActions({ language, source }: { language: string; source: string }) {
+const DeadlineTable = lazy(()=>import("../../features/today/DeadlineTable"));
+const markdownPlugins:Options["remarkPlugins"] = [remarkGfm,[remarkMath,{singleDollarTextMath:false}]];
+const TexFormula=lazy(()=>import("./TexFormula"));
+function formula(node:Element, block:boolean, streaming:boolean){
+  const source=node.children.map(n=>n.type==="text"?n.value:"").join("").trimEnd();
+  return <Suspense fallback={<span className="lesson-tex-raw" aria-busy="true">{source}</span>}>
+    <TexFormula source={source} block={block} streaming={streaming}/>
+  </Suspense>;
+}
+export function ReplyCode({ language, source, children, streaming }: { language: string; source: string; children:ReactNode; streaming?:boolean }) {
+  const [inline, showInline] = useState(false);
+  const runnable=!streaming&&isHtmlSnippet(language,source);
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const copyCode = async () => {
     try { await navigator.clipboard.writeText(source); setCopied("copied"); }
     catch { setCopied("failed"); }
   };
-  return <div>
-    {language.toLowerCase() === "html" && <HtmlCodePreview html={source}/>}
-    <button type="button" className="reply-preview-action" onClick={() => void copyCode()}>{copied === "copied" ? "已复制" : copied === "failed" ? "复制失败，重试" : "复制代码"}</button>
-  </div>;
+  return <>
+    <div className="reply-code-heading"><span>{language || "代码"}</span>
+      {!streaming&&<div>
+        {runnable&&<button type="button" className="reply-preview-action" aria-pressed={inline}
+          onClick={()=>showInline(value=>!value)}>{inline?"停止并查看源码":"就地运行"}</button>}
+        {runnable&&!inline&&<HtmlCodePreview html={source}/>}
+        <button type="button" className="reply-preview-action" onClick={() => void copyCode()}>{copied === "copied" ? "已复制" : copied === "failed" ? "复制失败，重试" : "复制代码"}</button>
+      </div>}
+    </div>
+    {runnable&&inline?<OfflinePage html={source} title="回答内交互网页"/>:children}
+  </>;
 }
 
-function renderComponents(sources: ReadonlyMap<string, WebSource> | undefined, streaming: boolean): Components {
+function renderComponents(sources: ReadonlyMap<string, WebSource> | undefined, streaming: boolean, origin?:ChatContext, directLinks?:ReadonlySet<string>): Components {
   return {
   span: ({ node, ...props }) => <span key={node?.properties.dataStreamOffset?.toString()} {...props} />,
   a: ({ node: _node, href, children, ...props }) => {
+    if (href && /^\/chat\/[a-zA-Z0-9_-]+\?message=[a-zA-Z0-9_-]+$/.test(href)) {
+      return <Link to={href}>{children}</Link>;
+    }
     if (href?.startsWith("/knowledge?") && readKnowledgeAnchor(new URLSearchParams(href.slice(11)))) {
       return <Link to={href}>{children}</Link>;
     }
@@ -34,7 +59,7 @@ function renderComponents(sources: ReadonlyMap<string, WebSource> | undefined, s
     const source = external && sources ? sources.get(new URL(href!).href) : undefined;
     return (
       <>
-        {external && !streaming ? <OnlinePreview href={href!} title={props.title}>{children}</OnlinePreview> : <a
+        {external && !streaming && !directLinks?.has(new URL(href!).href) ? <OnlinePreview href={href!} title={props.title}>{children}</OnlinePreview> : <a
           {...props}
           href={href}
           target={external ? "_blank" : undefined}
@@ -57,22 +82,29 @@ function renderComponents(sources: ReadonlyMap<string, WebSource> | undefined, s
       {alt ? `打开图片 · ${alt}` : "打开外部图片"}
     </button>;
   },
-  table: ({ node: _node, children, ...props }) => (
-    <div className="table-scroll-container my-3 max-w-full overflow-x-auto">
-      <table className="min-w-full divide-y border border-[var(--border-soft)]" {...props}>
-        {children}
-      </table>
-    </div>
-  ),
+  table: ({ node, children, ...props }) => {
+    const original=<div className="table-scroll-container my-3 max-w-full overflow-x-auto">
+      <table className="min-w-full divide-y border border-[var(--border-soft)]" {...props}>{children}</table>
+    </div>;
+    if(!origin || !node || streaming)return original;
+    return <Suspense fallback={original}>
+      <DeadlineTable table={node} origin={origin}>{original}</DeadlineTable>
+    </Suspense>;
+  },
+  code: ({ node, children, ...props }) => {
+    if(node&&props.className?.split(" ").includes("math-inline"))return formula(node,false,streaming);
+    return <code {...props}>{children}</code>;
+  },
   pre: ({ node, children, ...props }) => {
     const code = node?.children[0];
+    if(code?.type==="element"&&Array.isArray(code.properties.className)&&code.properties.className.includes("math-display"))return formula(code,true,streaming);
     const language = code?.type === "element" && Array.isArray(code.properties.className)
       ? code.properties.className.find(name => typeof name === "string" && name.startsWith("language-"))?.toString().slice(9) : undefined;
     const source = code?.type === "element" ? code.children.map(child => child.type === "text" ? child.value : "").join("") : "";
     return <div className="my-3 min-w-0">
-      <div className="reply-code-heading"><span>{language || "代码"}</span>
-        {!streaming && <CodeActions language={language ?? ""} source={source}/>}</div>
-      <pre {...props} className="code-scroll-container max-w-full overflow-x-auto rounded-lg border border-[var(--border-soft)] bg-[var(--surface-muted)] p-3 text-xs">{children}</pre>
+      <ReplyCode language={language??""} source={source} streaming={streaming}>
+        <pre {...props} className="code-scroll-container max-w-full overflow-x-auto rounded-lg border border-[var(--border-soft)] bg-[var(--surface-muted)] p-3 text-xs">{children}</pre>
+      </ReplyCode>
     </div>;
   },
   };
@@ -129,15 +161,18 @@ function revealStreamingTail(source: string, revealFrom: number) {
   };
 }
 
-export default memo(function ConversationMarkdown({ text, revealFrom, sources, streaming = false }: { text: string; revealFrom?: number; streaming?: boolean; sources?: ReadonlyMap<string, WebSource> }) {
-  const components = useMemo(() => renderComponents(sources, streaming), [sources, streaming]);
+export default memo(function ConversationMarkdown({ text, revealFrom, sources, streaming = false, origin, directLinks }: { directLinks?:ReadonlySet<string>; origin?:ChatContext; text: string; revealFrom?: number; streaming?: boolean; sources?: ReadonlyMap<string, WebSource> }) {
+  const components = useMemo(() => renderComponents(sources, streaming, origin, directLinks), [sources, streaming, origin, directLinks]);
+  const rendered=useMemo(()=>mathMarkdown(structureLesson(text,streaming)),[text,streaming]);
+  const showLesson=rendered!==text||/(?:^|\n)#{1,3}\s|\$\$/.test(rendered);
+  const cursor=revealFrom===undefined?undefined:Math.max(0,rendered.length-(text.length-revealFrom));
   return (
-    <div className="conversation-markdown prose prose-sm min-w-0 max-w-none">
+    <div className={"conversation-markdown prose prose-sm min-w-0 max-w-none"+(showLesson?" lesson-prose":"")}>
       <ReactMarkdown
         remarkPlugins={markdownPlugins}
-        rehypePlugins={revealFrom === undefined ? markdownLineTailPlugins : [revealStreamingTail(text, revealFrom), ...markdownLineTailPlugins]}
+        rehypePlugins={cursor === undefined ? markdownLineTailPlugins : [revealStreamingTail(rendered, cursor), ...markdownLineTailPlugins]}
         components={components}
-      >{text}</ReactMarkdown>
+      >{rendered}</ReactMarkdown>
     </div>
   );
 });

@@ -1,0 +1,47 @@
+.companion-opt-in, .companion-opening button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  min-height: 32px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-control);
+  cursor: pointer;
+}
+.companion-opt-in svg, .companion-opening-body > svg { color: var(--chat-on-tint); }
+.companion-opening {
+  width: min(100%, 680px);
+  padding: 15px 18px;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--chat-tint) 62%, var(--surface-solid));
+  font-size: var(--font-size-body);
+  color: var(--text-primary);
+  line-height: 1.58;
+  overflow-wrap: anywhere;
+}
+.companion-opening-body { display: grid; align-items: start; gap: 12px; grid-template-columns: auto minmax(0,1fr) auto; }
+.companion-opening-body > svg { margin-top: 4px; }
+.companion-opening-body h2 { font-weight: 630; margin-bottom: 4px; }
+.companion-opening-body p + p { margin-top: 5px; }
+.companion-opening-body button { padding: 6px; }
+.companion-options { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 12px 0 0 33px; }
+.companion-options > button:first-child { background: var(--surface-solid); color: var(--chat-on-tint); font-weight: 600; }
+.companion-opt-in:hover, .companion-opening button:enabled:is(:hover,:focus-visible) { background: var(--chat-tint); color: var(--chat-on-tint); }
+.companion-opening button:disabled { opacity: .55; cursor: default; }
+.companion-opening [role=alert] { color: var(--danger-fg); margin-top: 8px; }
+@container welcome (max-width: 520px) {
+  .companion-opening { padding: 12px; }
+  .companion-opening-body { gap: 6px; grid-template-columns: minmax(0,1fr) auto; }
+  .companion-opening-body > svg { display: none; }
+  .companion-options { margin-left: 0; }
+  .companion-options button { padding-inline: 7px; }
+}
+@container welcome (max-height: 650px) {
+  .chat-welcome .home-content:has(.companion-opening) { padding-block: 14px; gap: 14px; }
+  .chat-welcome .home-content:has(.companion-opening) .home-hero { flex-direction: row; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .companion-opt-in, .companion-opening button { transition: background-color var(--motion-fast), color var(--motion-fast); }
+}

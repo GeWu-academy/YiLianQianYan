@@ -6,10 +6,10 @@ import DesktopWorkbench from "./DesktopWorkbench";
 import SoftwareDesktopPreview from "./SoftwareDesktopPreview";
 import { useDesktopShortcuts } from "./useDesktopShortcuts";
 import { useDesktopRegions } from "./useDesktopRegions";
-import { useWorkbenchSnapshot } from "./useWorkbenchSnapshot";
+import { AgendaSaved, useWorkbenchSnapshot } from "./useWorkbenchSnapshot";
 
 export default function DesktopWidget() {
-  const { snapshot, windowState, accept, refresh, error } = useWorkbenchSnapshot();
+  const { snapshot, windowState, accept, acceptAgenda, refresh, error } = useWorkbenchSnapshot();
   const { shortcuts, shortcutError, loadShortcuts } = useDesktopShortcuts(!!windowState?.visible);
   const surface = useRef<HTMLDivElement>(null);
   useDesktopRegions(surface, !!windowState?.visible);
@@ -18,18 +18,20 @@ export default function DesktopWidget() {
       {windowState?.visible && <DesktopDayTab/>}
       {snapshot && windowState && <SoftwareDesktopPreview key={`preview:${snapshot.scope}`} scope={snapshot.scope} visible={windowState.visible}/>}
       {snapshot && windowState ? (
-        <DesktopWorkbench
-          key={snapshot.scope}
-          snapshot={{ ...snapshot, catalog: { ...snapshot.catalog, shortcuts } }}
-          loadShortcuts={loadShortcuts}
-          shortcutError={shortcutError}
-          visible={windowState.visible}
-          monitorId={windowState.monitor_id}
-          monitors={windowState.monitors}
-          transportError={error}
-          accept={accept}
-          refresh={refresh}
-        />
+        <AgendaSaved.Provider value={acceptAgenda}>
+          <DesktopWorkbench
+            key={snapshot.scope}
+            snapshot={{ ...snapshot, catalog: { ...snapshot.catalog, shortcuts } }}
+            loadShortcuts={loadShortcuts}
+            shortcutError={shortcutError}
+            visible={windowState.visible}
+            monitorId={windowState.monitor_id}
+            monitors={windowState.monitors}
+            transportError={error}
+            accept={accept}
+            refresh={refresh}
+          />
+        </AgendaSaved.Provider>
       ) : (
         <main className="dw-bootstrap" data-desktop-region="">
           <Clock3 size={16} />

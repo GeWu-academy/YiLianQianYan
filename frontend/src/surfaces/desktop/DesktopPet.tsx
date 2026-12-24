@@ -6,6 +6,9 @@ import { useDesktopPetMotion } from "./useDesktopPetMotion";
 import type { PetCanvasControl } from "./Live2DPetCanvas";
 import { loadPetModel, type PetModelPackage } from "./petModel";
 import { PET_ACTIVITY_LABELS, PET_MODEL_CHANGE, PET_PREFERENCES, readPetPreferences } from "./petPreferences";
+import {usePetIllustration} from "./usePetIllustration";
+import {usePetShape} from "./usePetShape";
+import PetArtwork from "./PetArtwork";
 import "./desktopPet.css";
 
 const Live2DPetCanvas = lazy(() => import("./Live2DPetCanvas"));
@@ -15,14 +18,30 @@ export default function DesktopPet() {
   const [companion, setCompanion] = useState<{display_name: string; avatar: string | null}>({display_name: "小涟", avatar: null});
   const [preferences, setPreferences] = useState(readPetPreferences);
   const [lowMemory, setLowMemory] = useState(false);
+  const surface=useRef<HTMLElement>(null);
+  usePetShape(surface,setError);
+  const illustration=usePetIllustration();
+  const source=preferences.source??"automatic";
+  const artwork=source==="illustration"?illustration.src:source==="automatic"?companion.avatar:null;
+  const pose=preferences.pose??"full";
+  const portrait=source==="illustration"&&!!artwork&&pose==="full";
+  const [reveal,setReveal]=useState(false);
+  const closeTimer=useRef(0);
+  useEffect(()=>()=>clearTimeout(closeTimer.current),[]);
   const renderPreferences=useMemo(()=>lowMemory ? {...preferences,reducedMotion:true} : preferences,[preferences,lowMemory]);
   const [modelPackage, setModelPackage] = useState<PetModelPackage | null>(null);
   const [live2DReady, setLive2DReady] = useState(false);
   const [modelError, setModelError] = useState("");
   const [taskNotice, setTaskNotice] = useState<TaskNotice | null>(null);
   const canvas = useRef<PetCanvasControl | null>(null);
-  const motion = useDesktopPetMotion(!companion.avatar || Boolean(modelPackage), renderPreferences.reducedMotion);
-  const onTask = useCallback((notice: TaskNotice) => setTaskNotice(notice), []);
+  const motion = useDesktopPetMotion(!artwork || Boolean(modelPackage), renderPreferences.reducedMotion);
+  const onTask = useCallback((notice:TaskNotice)=>{
+    if(notice.reminder&&preferences.fullscreenReminders&&preferences.hideOnFullscreen&&navigator.userAgent.includes("Windows")){
+      void import("@tauri-apps/api/core").then(({invoke})=>invoke<boolean>("desktop_pet_reminder")).then(peeking=>{
+        if(peeking||!notice.fullscreenOnly)setTaskNotice(notice);
+      }).catch(()=>{if(!notice.fullscreenOnly)setTaskNotice(notice);});
+    }else if(!notice.fullscreenOnly)setTaskNotice(notice);
+  },[preferences.fullscreenReminders,preferences.hideOnFullscreen]);
   useDesktopPetChatActivity(motion.onChatActivity, onTask,setLowMemory);
   useEffect(() => {
     if (!taskNotice) return;
@@ -43,6 +62,9 @@ export default function DesktopPet() {
     let request = 0;
     function reloadModel() {
       const id = ++request;
+      if(source==="illustration"||source==="builtin"){
+        setModelPackage(null);setModelError("");setLive2DReady(false);return;
+      }
       void loadPetModel().then(next => {
         if (!active || id !== request) return;
         setLive2DReady(false);
@@ -57,14 +79,14 @@ export default function DesktopPet() {
     reloadModel();
     window.addEventListener("storage", refresh);
     return () => { active = false; window.removeEventListener("storage", refresh); };
-  }, []);
+  }, [source]);
 
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__) return;
     void import("@tauri-apps/api/core")
-      .then(({ invoke }) => invoke("desktop_pet_resize", { scale: preferences.scale }))
+      .then(({ invoke }) => invoke("desktop_pet_resize", { scale: preferences.scale,portrait }))
       .catch(() => setError("无法调整桌宠大小。"));
-  }, [preferences.scale]);
+  }, [preferences.scale,portrait]);
 
   useEffect(() => {
     if (!window.__TAURI_INTERNALS__ || !navigator.userAgent.includes("Windows")) return;
@@ -127,7 +149,13 @@ export default function DesktopPet() {
 
   const activity = taskNotice?.label ?? PET_ACTIVITY_LABELS[motion.clip as keyof typeof PET_ACTIVITY_LABELS];
   return (
-    <main className="desktop-pet" aria-label={`${companion.display_name}桌宠`} onContextMenu={event => {
+    <main ref={surface} className="desktop-pet" data-motion={!renderPreferences.reducedMotion} data-reveal={reveal}
+      onPointerEnter={()=>{clearTimeout(closeTimer.current);setReveal(true);}}
+      onPointerLeave={()=>{
+        clearTimeout(closeTimer.current);closeTimer.current=window.setTimeout(()=>setReveal(false),800);
+        surface.current?.style.removeProperty("--pet-dx");surface.current?.style.removeProperty("--pet-dy");
+      }}
+      aria-label={`${companion.display_name}桌宠`} onContextMenu={event => {
       event.preventDefault();
       void openMenu();
     }} onKeyDown={event => {
@@ -144,20 +172,20 @@ export default function DesktopPet() {
         {...drag}
         onPointerMove={event => {
           const bounds = event.currentTarget.getBoundingClientRect();
+          if(event.pointerType==="mouse"&&!event.buttons&&!renderPreferences.reducedMotion){
+            surface.current?.style.setProperty("--pet-dx",((event.clientX-bounds.left)/bounds.width-.5)*6+"px");
+            surface.current?.style.setProperty("--pet-dy",((event.clientY-bounds.top)/bounds.height-.5)*4+"px");
+          }
           canvas.current?.point(event.clientX - bounds.left, event.clientY - bounds.top);
           drag.onPointerMove(event);
         }}
       >
-        {!live2DReady && <img
-          key={companion.avatar ? "avatar" : motion.sequence}
-          src={companion.avatar ?? motion.src}
-          data-pet-clip={companion.avatar ? undefined : motion.clip}
-          onLoad={companion.avatar ? undefined : motion.loaded}
-          alt=""
-          draggable={false}
-        />}
+        {!live2DReady && <PetArtwork key={artwork||motion.sequence}
+          src={artwork??motion.src} clip={artwork?undefined:motion.clip}
+          pose={pose} onLoad={artwork?undefined:motion.loaded}
+          onError={()=>setError("桌宠图片无法加载")}/>}
         {modelPackage && !modelError && <Suspense fallback={null}>
-          <Live2DPetCanvas modelPackage={modelPackage} preferences={renderPreferences}
+          <Live2DPetCanvas key={pose} modelPackage={modelPackage} preferences={renderPreferences}
             clip={motion.clip} sequence={motion.sequence} onReady={() => setLive2DReady(true)}
             onLoadClip={motion.loaded} onControl={control => { canvas.current = control; }}
             onFailure={message => { setLive2DReady(false); setModelError(message); }} />
@@ -167,12 +195,12 @@ export default function DesktopPet() {
         <X size={14} aria-hidden="true" />
       </button>
       {activity && !error && !modelError && (taskNotice?.open
-        ? <button type="button" aria-label="有新进展，打开主动对话" className="desktop-pet-bubble pet-progress" onClick={()=>{
+        ? <button type="button" aria-label={taskNotice.reminder?taskNotice.label+"，点击查看":"有新进展，打开主动对话"} className="desktop-pet-bubble pet-progress" onClick={()=>{
             taskNotice.open?.();
             setTaskNotice(null);
           }}>{activity}</button>
         : <p role="status" className="desktop-pet-bubble">{activity}</p>)}
-      {(error || modelError) && <p role="alert" title={error || modelError} className="desktop-pet-error">{error || "Live2D 无法加载"}</p>}
+      {(error || modelError || illustration.error) && <p role="alert" title={error || modelError || illustration.error} className="desktop-pet-error">{error || illustration.error || "Live2D 无法加载"}</p>}
     </main>
   );
 }

@@ -15,7 +15,21 @@ export interface SkillCompatibility {
   reason: string;
 }
 
+export type SkillTrigger={id:string; label:string; active:boolean; current:string|null; keyword?:string};
+export type TriggerPreview={
+  status:"ready"|"approval"|"denied"|"unavailable"|"no_match";
+  reason:string;
+  name?:string;
+  matched:string|null;
+  role:string;
+  previous:string|null;
+};
+export function previewSkillTrigger(input:{message:string;workspace_mode:string;agent_id?:string;draft?:{name:string;keyword:string}}){
+  return requestResult<TriggerPreview>("POST","/api/skills/trigger-preview",input);
+}
+
 export interface SkillSummary {
+  triggers?: SkillTrigger[];
   name: string;
   description: string;
   path: string;
@@ -26,6 +40,16 @@ export interface SkillSummary {
   source_kind?: string;
   source_root?: string;
   compatibility?: SkillCompatibility;
+  verification?: {
+    status: "tested" | "entry_checked" | "environment_checked" | "files_checked" | "missing_tools";
+    files: number;
+    dependencies: string[];
+    checks: { kind: "setup" | "check" | "entry" | "smoke"; label: string; script?: string; arguments?:string[]; exit_code: number }[];
+    verified_at: number;
+    notes: string[];
+    sha256: string;
+    source: string;
+  } | null;
 }
 
 export interface SkillDetail extends SkillSummary {

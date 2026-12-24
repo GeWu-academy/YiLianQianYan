@@ -296,3 +296,88 @@ fn close_wechat_rejects_unrelated_software() {
         original.generation
     );
 }
+
+#[test]
+fn restart_reconnects_only_pinned_independent_windows_without_replaying_actions() {
+    let (db, runtime, host, registration) = setup(true);
+    let s = attached(&runtime, &host, &registration);
+    let mut pins = runtime.checkpoint_windows("chat", &[s.id.clone()]).unwrap();
+    assert!(!pins.to_string().contains("hwnd"));
+    let mut old = s.target();
+    runtime.shutdown().unwrap();
+    for _ in 0..2 {
+        let restored = SoftwareRuntime::new(db.clone());
+        restored.install_host(host.clone());
+        assert!(restored.chat_sessions("chat").unwrap().is_empty());
+        assert!(restored.restore_windows("other", &pins).is_err());
+        host.lost.store(true, Ordering::Release);
+        assert!(restored.restore_windows("chat", &pins).is_err());
+        host.lost.store(false, Ordering::Release);
+        restored.restore_windows("chat", &pins).unwrap();
+        restored.restore_windows("chat", &pins).unwrap();
+        let current = restored.chat_target("chat", None, None).unwrap();
+        assert_eq!(old.session_id, current.session_id);
+        assert!(old.generation < current.generation);
+        assert!(restored.ensure_ai_allowed(&old, "observe").is_err());
+        assert!(restored.ensure_ai_allowed(&current, "observe").is_ok());
+        assert_eq!(host.actions.load(Ordering::Acquire), 0);
+        assert_eq!(host.launches.load(Ordering::Acquire), 0);
+        pins = restored
+            .checkpoint_windows("chat", &[current.session_id.clone()])
+            .unwrap();
+        old = current;
+        restored.shutdown().unwrap();
+    }
+}
+
+#[test]
+fn explicit_stop_permissions_and_pid_reuse_invalidate_restart_pin() {
+    for change in ["stop", "permissions", "start_time", "workspace", "embedded"] {
+        let (db, runtime, host, registration) = setup(true);
+        let s = attached(&runtime, &host, &registration);
+        let pins = runtime.checkpoint_windows("chat", &[s.id.clone()]).unwrap();
+        match change {
+            "stop" => {
+                runtime.stop(s.target()).unwrap();
+            }
+            "permissions" => {
+                let mut config = registration.config.clone();
+                config.allow_actions = false;
+                runtime
+                    .update(&registration.id, registration.revision, config)
+                    .unwrap();
+            }
+            "start_time" => {
+                runtime
+                    .mutate(|inventory| {
+                        inventory
+                            .sessions
+                            .get_mut(&s.id)
+                            .unwrap()
+                            .window
+                            .identity
+                            .process_started_at += 1;
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            "workspace" => {
+                db.conn().execute("INSERT INTO settings(key,value) VALUES('conversation_workspace:chat','other')",[]).unwrap();
+            }
+            "embedded" => {
+                runtime
+                    .mutate(|inventory| {
+                        inventory.sessions.get_mut(&s.id).unwrap().window.mode = "embedded".into();
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            _ => unreachable!(),
+        }
+        runtime.shutdown().unwrap();
+        let restored = SoftwareRuntime::new(db);
+        restored.install_host(host.clone());
+        assert!(restored.restore_windows("chat", &pins).is_err(), "{change}");
+        assert!(restored.chat_sessions("chat").unwrap().is_empty());
+    }
+}

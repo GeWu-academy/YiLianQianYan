@@ -73,6 +73,7 @@ impl AppServer {
         browser_runtime: Arc<crate::browser::BrowserRuntime>,
     ) -> Result<Self, String> {
         let db = Database::new(db_path).map_err(|e| e.to_string())?;
+        crate::api::chat::restart::init(&db)?;
         // v0.6 recovery: any execution left "running" by a previous process must
         // not pretend to keep running — mark interrupted and block its task.
         if let Ok(report) = crate::modules::task::recovery::recover_interrupted(&db) {
@@ -212,10 +213,13 @@ impl AppServer {
             settings_update_lock: tokio::sync::Mutex::new(()),
             memory_indexer: Default::default(),
             chat_context_cache: Arc::default(),
+            annotation_summaries: Arc::default(),
+            annotation_templates: Arc::default(),
             tool_registry,
             browser_runtime,
             managed_process_registry,
             skill_discovery,
+            skill_sources: Arc::default(),
             subagents,
             workspace_root: workspace_root.to_string(),
             active_tasks: Mutex::new(HashMap::new()),
@@ -376,9 +380,10 @@ pub(crate) async fn create_server_with_control_session_and_browser(
     // Migrate legacy plaintext secrets BEFORE registering MCP servers, so the
     // runtime manager sees the post-migration `env_secret_refs`.
     server.migrate_secrets().await;
-    match crate::modules::cloud::revocation::retry_registered_profile_revocations(
+    match crate::modules::cloud::revocation::retry_profiles(
         &data_dir,
         Arc::clone(&server.secret_store),
+        Some((&db_path, &server.db)),
     )
     .await
     {
@@ -388,14 +393,13 @@ pub(crate) async fn create_server_with_control_session_and_browser(
         Ok(_) => {}
         Err(error) => tracing::warn!(%error, "pending session revocation retry deferred"),
     }
-    tokio::spawn(
-        crate::modules::cloud::revocation::run_registered_profile_revocation_retry_loop(
-            data_dir.clone(),
-            Arc::clone(&server.secret_store),
-            std::time::Duration::from_secs(30),
-            server.cloud_revocation_retry_cancel.child_token(),
-        ),
-    );
+    tokio::spawn(crate::modules::cloud::revocation::run_profile_retries(
+        data_dir.clone(),
+        Arc::clone(&server.secret_store),
+        std::time::Duration::from_secs(30),
+        server.cloud_revocation_retry_cancel.child_token(),
+        Some((db_path.clone(), server.db.clone_connection())),
+    ));
     // Seed base resource grants (workspace read/write + denied paths) so the
     // grant-enforced gateway has a sane starting point.
     server.seed_default_grants();
@@ -420,5 +424,6 @@ pub(crate) async fn create_server_with_control_session_and_browser(
     let router = super::router::build_router(server.clone());
     crate::modules::channel::runtime::start_channels(server.clone()).await;
 
+    tokio::spawn(crate::api::chat::resume_interrupted(server.clone()));
     Ok((server, router))
 }

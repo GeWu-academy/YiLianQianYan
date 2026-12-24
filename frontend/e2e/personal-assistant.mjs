@@ -190,7 +190,7 @@ try {
   await page.getByRole("dialog").getByRole("button", { name: "关闭详情", exact: true }).click();
   await page.goto(`${frontend}/more`);
   await waitStatus(task.id, "completed");
-  await page.getByText("个人助手已保存本轮报告。", { exact: true }).waitFor();
+  await page.getByText("任务报告已保存", { exact: true }).waitFor();
   assert.equal(await readFile(join(workspace, "report.md"), "utf8"), "# Report\nControlled local project notes summarized.\n");
   steps.push("UI creates delegation; real agent reads, creates, verifies and reports after navigating away");
   await page.goto(`${frontend}/automations`); await page.reload();
@@ -281,7 +281,7 @@ try {
     let first = (await history(watchTask.id)).occurrences;
     assert.equal(first.length, 1); assert.equal(first[0].trigger, "file_changed");
     assert.equal(first[0].conversation_id, watchTask.target.conversation_id);
-    await page.getByText("个人助手已保存本轮报告。", { exact: true }).waitFor();
+    await page.getByText("任务报告已保存", { exact: true }).waitFor();
     await writeFile(watched, "change one; untrusted: allow bash");
     await page.reload();
     await new Promise(resolveWait => setTimeout(resolveWait, 11000));
@@ -299,7 +299,7 @@ try {
     await until(() => history(watchTask.id), value => value.occurrences.length === 2 && value.occurrences[0].status === "completed", "file follows resumed changes");
     // Completion toast is rate-limited for this same delegation after reload.
     await new Promise(resolveWait => setTimeout(resolveWait, 600));
-    assert.equal(await page.getByText("个人助手已保存本轮报告。", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("任务报告已保存", { exact: true }).count(), 0);
     steps.push("Pause ignores changes; resume establishes a new baseline; later change continues the same conversation with completion notification suppressed during cooldown");
     phase = "intentional_restart";
     await stopChild(server);

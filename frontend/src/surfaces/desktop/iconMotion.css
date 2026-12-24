@@ -1,0 +1,39 @@
+/* Keep native hit areas, the card and its caption fixed. Only move the artwork. */
+@media (hover:hover) {
+ .dw-workbench[data-motion=true][data-editing=false] :is(
+   .dw-card > .dw-shortcut-icon,.dw-card > .dw-game-cover,.dw-slot-art,.dw-container-stack,
+   .dw-container-row > .dw-shortcut-icon,.ds-dock button span,.gs-rail .dw-shortcut-icon,
+   .gs-rail .dw-game-cover,.gs-line .gs-launch>.dw-shortcut-icon,.gs-line .gs-launch>.dw-game-cover
+ ){
+   transform-origin:50% 55%;
+   transition:transform 275ms cubic-bezier(.2,.72,.24,1),filter 220ms ease-out;
+ }
+ .dw-workbench[data-motion=true][data-editing=false]:not([data-card-moving=true]) :is(
+   .dw-card:has(> .dw-open-card:enabled:is(:hover,:focus-visible)) > .dw-shortcut-icon,
+   .dw-slot:enabled:is(:hover,:focus-visible):not([data-slot-dragging=true]) .dw-slot-art,
+   .dw-container-row:enabled:is(:hover,:focus-visible) > .dw-shortcut-icon,
+   .dw-container-open:enabled:is(:hover,:focus-visible) .dw-container-stack,
+   .ds-dock button:enabled:is(:hover,:focus-visible) span,
+   .gs-rail button:enabled:is(:hover,:focus-visible) :is(.dw-game-cover,.dw-shortcut-icon),
+   .gs-launch:enabled:is(:hover,:focus-visible)>.dw-shortcut-icon
+ ){
+   transform:translateY(-3%) scale(1.21);
+   transition:transform 305ms cubic-bezier(.18,.88,.28,1.32),filter 180ms ease-out;
+   filter:drop-shadow(0 3px 4px #0618274a) brightness(1.045) saturate(1.07);
+ }
+ .dw-workbench[data-motion=true][data-editing=false]:not([data-card-moving=true]) .dw-card[data-short=true][data-icon-caption=true]:has(> .dw-open-card:enabled:is(:hover,:focus-visible)) > .dw-shortcut-icon{
+   transform:translateY(-3.5%) scale(1.17);
+ }
+ .dw-workbench[data-motion=true][data-editing=false] .dw-card:has(> .dw-open-card:enabled:is(:hover,:focus-visible))>.dw-game-cover{transform:scale(1.085);transition-duration:360ms;filter:brightness(1.08)}
+ .dw-workbench[data-motion=true][data-editing=false] :is(
+   .dw-card:has(> .dw-open-card:active)>.dw-shortcut-icon,.dw-slot:active .dw-slot-art,
+   .ds-dock button:active span,.dw-container-open:active .dw-container-stack,
+   .dw-container-row:active>.dw-shortcut-icon,.gs-rail button:active img,.gs-launch:active>img
+ ){transform:scale(.96)!important;transition-duration:85ms!important;filter:none}
+ .dw-app-results button:enabled .dw-shortcut-icon{transition:transform .25s cubic-bezier(.18,.88,.28,1.25)}
+ .dw-app-results button:enabled:is(:hover,:focus-visible) .dw-shortcut-icon{transform:translateY(-3%) scale(1.16)}
+}
+@media (prefers-reduced-motion:reduce) {
+ .dw-workbench[data-motion] :is(.dw-shortcut-icon,.dw-game-cover,.dw-slot-art,.dw-container-stack,.ds-dock button span,.gs-poster),
+ .dw-app-results button .dw-shortcut-icon{transition:none!important}
+}

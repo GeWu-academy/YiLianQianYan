@@ -1,13 +1,22 @@
+import {WidgetLight} from "./MotionWall";
+import {inShelf} from "./gameShelfLayout";
+import {MediaWidget} from "./MediaDesk";
+import {compactScene} from "./sceneLayout";
+import {SceneClock,SceneDock} from "./SceneWidgets";
+import {calendarSize,monthOnly,sameWidget,widgetLabel} from "./deskWidgets";
 import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import { AppWindow, Bell, Check, Clock3, FolderOpen, Gamepad2, MessageSquare, SlidersHorizontal } from "lucide-react";
+import {GlassLens} from "./LiquidGlass";
+import MinuteClock from "./MinuteClock";
+import WorkbenchAgenda from "./WorkbenchAgenda";
+import { AudioLines,Images,ListChecks, AppWindow, Bell, Check, Clock3, FolderOpen, Gamepad2, MessageSquare, SlidersHorizontal } from "lucide-react";
 import { IconTheme, iconLook } from "./iconStyle";
 import ShortcutArtwork from "./ShortcutArtwork";
 import { LaunchGrid } from "./WorkbenchLaunchGrid";
 import type { BeginMove } from "./useGridIconMove";
 import type { Card, DesktopPage, Snapshot } from "./desktopWorkbenchApi";
-import { commitScreenPlacement, describeCard, idleDefaultInbox, isShortcut, MAX_CARD_WIDTH, MAX_ROWS, placementError, projectCards, widgets } from "./workbenchGrid";
+import { commitScreenPlacement, describeCard, idleDefaultInbox, isShortcut, isMediaCard, maxCardWidth, mediaSizeIssue, MAX_ROWS, placementError, projectCards, widgets } from "./workbenchGrid";
 
-const icons = { workspace: FolderOpen, conversation: MessageSquare, approval: Bell, clock: Clock3, application: AppWindow, game: Gamepad2, folder: FolderOpen, grid: AppWindow };
+const icons = { game_shelf:Gamepad2,photo_wall:Images,music_visualizer:AudioLines,agenda: ListChecks, workspace: FolderOpen, conversation: MessageSquare, approval: Bell, clock: Clock3, application: AppWindow, game: Gamepad2, folder: FolderOpen, grid: AppWindow };
 const cellStyle = (card: Card, columns: number): CSSProperties => ({
   gridColumn: `${card.x + 1} / span ${card.w}`,
   gridRow: `${card.y + 1} / span ${card.h}`,
@@ -16,27 +25,7 @@ const cellStyle = (card: Card, columns: number): CSSProperties => ({
   top: card.y === 0 ? Math.max(0,card.display?.offset_y ?? 0) : card.display?.offset_y,
 });
 
-function MinuteClock({ visible }: { visible: boolean }) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    if (!visible) return;
-    let timer = 0;
-    const tick = () => {
-      const date = new Date();
-      setNow(date);
-      timer = window.setTimeout(tick, 60_000 - date.getSeconds() * 1000 - date.getMilliseconds());
-    };
-    tick();
-    return () => window.clearTimeout(timer);
-  }, [visible]);
-  return <time dateTime={now.toISOString()}>
-    <span className="dw-clock-time">{now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
-    <small className="dw-clock-date">
-      {now.toLocaleDateString("zh-CN", { month:"long", day:"numeric" })}
-      <span>{now.toLocaleDateString("zh-CN", {weekday:"short"})}</span>
-    </small>
-  </time>;
-}
+
 
 type DragMode = "move" | "resize";
 type Drag = { candidate: Card };
@@ -64,6 +53,7 @@ interface Props {
   columns: number;
   editing: boolean;
   visible: boolean;
+  motion: boolean;
   busy: boolean;
   avoidance?: IconOccupancy;
   onMove: (page: DesktopPage) => void;
@@ -85,6 +75,7 @@ export default function WorkbenchGridView({
   columns,
   editing,
   visible,
+  motion,
   busy,
   avoidance,
   onMove,
@@ -124,7 +115,7 @@ export default function WorkbenchGridView({
   }, []);
 
   const groupCards = useMemo(() => page.cards.filter(card => (card.group_id ?? null) === groupId), [page.cards, groupId]);
-  const cards = useMemo(() => projectCards(groupCards, columns), [groupCards, columns]);
+  const cards = useMemo(() => (!editing ? compactScene(page,groupCards,columns) : undefined) ?? projectCards(groupCards, columns), [page,groupCards,columns,editing]);
 
   function preview(active: DragPointer) {
     const element = grid.current;
@@ -137,7 +128,7 @@ export default function WorkbenchGridView({
     const columnsMoved = Math.round(dx / columnStep);
     const rowsMoved = Math.round(offsetY / rowStep);
     const next = { ...stored, x: display.x, y: display.y, w: display.w };
-    next.w = Math.max(1, Math.min(display.w + columnsMoved, columns - display.x, MAX_CARD_WIDTH));
+    next.w = Math.max(1, Math.min(display.w + columnsMoved, columns - display.x, maxCardWidth(stored.kind)));
     next.h = Math.max(1, Math.min(display.h + rowsMoved, MAX_ROWS - display.y));
     const previous = active.candidate;
     if (!previous || next.w !== previous.w || next.h !== previous.h) {
@@ -234,6 +225,9 @@ export default function WorkbenchGridView({
     onNotice(mode === "resize" ? `大小已调整为 ${card.w} × ${card.h} 格` : `已移到第 ${card.y + 1} 行、第 ${card.x + 1} 列`);
   }
   function placementIssue(card:Card,x:number,y:number) {
+    const sizeIssue=mediaSizeIssue(card,columns);
+    if(sizeIssue)return sizeIssue;
+    if(monthOnly(card)&&(card.w<Math.min(columns,3)||card.h<4))return "月历至少需要 3 × 4 格";
     const inGrid=placementError({ ...page, cards },card,{x,y},columns);
     const element=grid.current;
     if(inGrid || !avoidance || !element) return inGrid;
@@ -257,7 +251,7 @@ export default function WorkbenchGridView({
     } else {
       const w = position.w + delta[0];
       const h = position.h + delta[1];
-      if (w < 1 || h < 1 || w > MAX_CARD_WIDTH) return;
+      if (w < 1 || h < 1 || w > maxCardWidth(card.kind)) return;
       commit({ ...card, x: position.x, y: position.y, w, h }, mode);
     }
   }
@@ -274,14 +268,19 @@ export default function WorkbenchGridView({
       style={{ "--dw-columns": columns } as CSSProperties}
     >
       {cards.map((card, index) => {
-        if (!editing && idleDefaultInbox(card, snapshot)) return null;
+        if(card.id.startsWith("win-")&&!snapshot.desktopIcons)return null;
+        if(!editing&&(card.kind==="clock"||card.kind==="agenda")&&page.cards.find(c=>sameWidget(c,card))?.id!==card.id)return null;
+        if (!editing && (idleDefaultInbox(card,snapshot)||(page.id.startsWith("studio-arcade-")&&inShelf(card)))) return null;
         const storedCard = groupCards[index];
         const { title: original, status, target } = describeCard(card, snapshot);
         const icon = isShortcut(card.kind) ? iconLook(theme,card,original) : undefined;
-        const title=icon?.title ?? original;
+        const title=icon?.title ?? (card.kind==="clock"?widgetLabel(card):original);
         const Icon = icons[card.kind];
         const inbox = card.kind === "approval" && !card.resource_id && card.h > 1 && card.w > 1;
         const canOpen = !!target || (card.kind === "approval" && !card.resource_id);
+        const calendar=calendarSize(card)&&!editing;
+        const media=isMediaCard(card.kind)?card.kind:undefined;
+        const dock=card.kind==="grid" && card.id.startsWith("studio-") && !card.shortcuts?.length && !editing;
         const active = candidate?.id === card.id;
         const displayed = active ? { ...card, w: candidate.w, h: candidate.h } : card;
         return (
@@ -292,9 +291,13 @@ export default function WorkbenchGridView({
             role="listitem"
             className="dw-card"
             data-card={card.id}
-            data-icon-name={card.kind === "grid" || card.kind === "clock" ? undefined : title}
+            data-icon-name={media || card.kind === "grid" || card.kind === "clock" || card.kind === "agenda" ? undefined : title}
             data-desktop-region=""
             data-kind={card.kind}
+            data-calendar={calendar||undefined}
+            data-media-widget={media}
+            data-dock={dock||undefined}
+            data-collection={card.id.startsWith("collection-")||undefined}
             data-icon-tile={icon?.tile}
             data-icon-caption={icon?.visible}
             data-inbox={inbox || undefined}
@@ -309,10 +312,15 @@ export default function WorkbenchGridView({
             } : undefined}
             style={cellStyle(displayed,columns)}
           >
+            {!card.display?.no_background && !card.display?.no_glow && icon?.tile!=="none" && icon?.tile!=="mist" && <GlassLens/>}
+            {!editing&&!card.display?.no_background&&!isShortcut(card.kind)&&<WidgetLight/>}
             {(isShortcut(card.kind) || (card.kind === "folder" && card.cover_id)) && <ShortcutArtwork card={card} snapshot={snapshot} />}
-            {card.kind === "grid" && <LaunchGrid card={card} capacity={storedCard.w * storedCard.h} page={page} onBeginMove={onBeginMove}
+            {dock && <SceneDock card={card} snapshot={snapshot} busy={busy} onConfigure={()=>onConfigure(storedCard)} onOpen={onOpen}/>}
+            {card.kind === "grid" && !dock && <LaunchGrid card={card} capacity={storedCard.w * storedCard.h} page={page} onBeginMove={onBeginMove}
               snapshot={snapshot} editing={editing} busy={busy} onOpen={onOpen} onMove={onMove} onAdd={()=>onConfigure(storedCard)} onEdit={(id,event)=>onConfigure(storedCard,id,event)}/>}
-            {!isShortcut(card.kind) && card.kind !== "clock" && card.kind !== "grid" && !inbox && <div className="dw-card-top">
+            {media && <MediaWidget editing={editing} key={snapshot.scope} kind={media} page={page} card={storedCard}
+              snapshot={snapshot} busy={busy} onMove={onMove} onOpen={onOpen} visible={visible} motion={motion}/>}
+            {!media && !isShortcut(card.kind) && card.kind !== "clock" && card.kind !== "grid" && card.kind !== "agenda" && !inbox && <div className="dw-card-top">
               <span className="dw-card-kind">
                 <Icon size={17} aria-hidden="true" />
                 {editing && widgets[card.kind].name}
@@ -330,15 +338,16 @@ export default function WorkbenchGridView({
                   onPointerDown={event => onBeginMove(event, storedCard, card)}
                 />
             )}
-            {inbox ? <div className="dw-inbox">
+            {calendar ? <SceneClock visible={visible} monthOnly={monthOnly(card)}/> : card.kind === "agenda" && !editing ? <WorkbenchAgenda key={snapshot.scope} snapshot={snapshot} busy={busy} focus={page.id.startsWith("studio-focus-")}/> : inbox ? <div className="dw-inbox">
               <span className="dw-inbox-count" data-empty={!snapshot.catalog.approvals.length}>
                 {snapshot.catalog.approvals.length || <Check size={22} strokeWidth={2.3}/>}
               </span>
               <strong className="dw-card-title">{snapshot.catalog.approvals.length ? "项待确认" : "待确认"}</strong>
-            </div> : card.kind !== "grid" && <strong className="dw-card-title">
+            </div> : card.kind !== "grid" && !media && <strong className="dw-card-title">
               {card.kind === "clock" ? <MinuteClock visible={visible} /> : title}
             </strong>}
             {editing && !icon && <div className="dw-card-bottom">
+              {media&&<span><Icon size={15}/>{title}</span>}
               {!inbox && !isShortcut(card.kind) && card.kind !== "grid" && !target && status && <span>{status}</span>}
                 <button
                   type="button"

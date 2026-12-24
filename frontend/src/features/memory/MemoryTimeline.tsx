@@ -6,9 +6,12 @@ import {readMemoryGraph,type MemoryGraphSnapshot} from "./memoryGraphApi";
 import "./memoryTimeline.css";
 
 export function promotionLabel(memory:MemoryRecord){
-  if(memory.source!=="auto" || !memory.metadata)return "";
+  if(!memory.metadata)return "";
   try {
     const source=JSON.parse(memory.metadata)?.promotion;
+    if(memory.source==="manual"&&source==="reviewed_recent")return "近期提炼 · 已确认";
+    if(memory.source!=="auto")return "";
+    if(source==="repeated_fact")return "重复事实 · 自动保存";
     return source==="explicit"?"按要求记住":source==="repeated_preference"?"重复偏好 · 自动保存":"";
   }catch{return ""}
 }

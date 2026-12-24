@@ -388,7 +388,7 @@ impl Database {
         self.get_memory(id)
     }
 
-    fn apply_memory_correction_on(
+    pub(super) fn apply_memory_correction_on(
         tx: &Transaction<'_>,
         id: &str,
         req: &CorrectMemoryRequest,

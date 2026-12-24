@@ -3,6 +3,7 @@ import appShellSource from "./AppShell.tsx?raw";
 import chatPageSource from "../../pages/ChatPage.tsx?raw";
 import chatViewSource from "../chat/ChatView.tsx?raw";
 import messageListSource from "../chat/MessageList.tsx?raw";
+import recoverySource from "../chat/TurnRecovery.tsx?raw";
 import executionSidebarSource from "../../features/execution/ExecutionSidebar.tsx?raw";
 import * as workspaceLayout from "./workspaceLayout";
 
@@ -126,7 +127,9 @@ describe("history conversation viewport contract", () => {
     expect(chatViewSource).toContain("onScroll={handleMessageScroll}");
     expect(messageListSource).toContain("MessageProcess");
     expect(messageListSource).not.toContain("描述你的目标");
-    expect(messageListSource).toContain("任务没有成功完成");
+    expect(messageListSource).toContain("<TurnRecovery");
+    expect(messageListSource).toContain("error={error}");
+    expect(recoverySource).toContain("任务没有成功完成");
   });
 });
 

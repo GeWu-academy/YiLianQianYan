@@ -1,4 +1,11 @@
+export type PetPose = "full" | "half" | "head";
+export type PetSource = "automatic" | "illustration" | "model" | "builtin";
+export const petPoses = {full:"全身",half:"半身",head:"头像"} as const;
+export const poseRatio = {full:1,half:0.62,head:0.38} as const;
 export interface DesktopPetPreferences {
+  pose?: PetPose;
+  source?: PetSource;
+  fullscreenReminders?: boolean;
   locked: boolean;
   reducedMotion: boolean;
   hideOnFullscreen: boolean;
@@ -19,7 +26,10 @@ export const PET_ACTIVITY_LABELS = {
 const defaults: DesktopPetPreferences = {
   locked: false,
   reducedMotion: false,
-  hideOnFullscreen: false,
+  hideOnFullscreen: true,
+  fullscreenReminders: false,
+  pose: "full",
+  source: "automatic",
   scale: 1,
 };
 

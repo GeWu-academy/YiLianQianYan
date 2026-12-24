@@ -140,6 +140,11 @@ pub fn build_router(server: Arc<AppServer>) -> Router {
         .route("/api/chat/task-command", post(chat::task_commands::handle))
         .route("/api/chat/steer", post(chat::steering::handle))
         .merge(chat::lanes::router())
+        .merge(crate::api::chat_annotations::router())
+        .route(
+            "/api/conversations/:id/annotations/draft",
+            post(chat::annotation_draft::draft),
+        )
         .route("/api/cloud/identity", get(cloud::identity_handler))
         .route("/api/cloud/profile", get(cloud::profile_handler))
         .route(
@@ -268,6 +273,10 @@ pub fn build_router(server: Arc<AppServer>) -> Router {
             delete(conversations::delete_handler),
         )
         .route("/api/skills", get(skills_route::list_skills))
+        .route(
+            "/api/skills/trigger-preview",
+            post(chat::skill_routing::preview),
+        )
         .route("/api/skills", post(skills_route::create_skill))
         .route("/api/skills/:name", get(skills_route::load_skill))
         .route("/api/skills/:name", put(skills_route::update_skill))
@@ -309,6 +318,7 @@ pub fn build_router(server: Arc<AppServer>) -> Router {
             post(crate::api::harnesses::activate),
         )
         .route("/api/system", get(system::system_info))
+        .route("/api/system/pulse", get(system::pulse))
         .route("/api/system/cpu", get(system::cpu_info))
         .route("/api/system/memory", get(system::memory_info))
         .route(

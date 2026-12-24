@@ -1,8 +1,12 @@
+import DesktopIconMode from "./DesktopIconMode";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { WorkbenchAppearanceSettings } from "./WorkbenchAppearance";
+import {TaskbarSetting} from "./TaskbarSetting";
+import DesktopScenes from "./DesktopScenes";
 import "./desktopWorkbench.css";
-import { AppWindow, Monitor, RotateCcw } from "lucide-react";
+import {pageOnMonitor} from "./workbenchGrid";
+import WidgetLibrary from "./WidgetLibrary";
+import {AppWindow,Monitor,RotateCcw} from "lucide-react";
 import { Button, ConfirmDialog } from "../../components/ui";
 import {
   getSnapshot,
@@ -52,11 +56,14 @@ export default function DesktopWorkbenchSettings() {
         void sync();
       } else if (data?.kind === "saved") void sync();
     };
+    const selected=(event:StorageEvent)=>{if(event.key?.startsWith("yilian.desktop.page."))void sync();};
+    window.addEventListener("storage",selected);
     window.addEventListener("focus", sync);
     return () => {
       alive = false;
       current.current = false;
       channel.close();
+      window.removeEventListener("storage",selected);
       window.removeEventListener("focus", sync);
       void unsubscribe.then((fn) => fn()).catch(() => undefined);
     };
@@ -77,6 +84,9 @@ export default function DesktopWorkbenchSettings() {
       if (current.current) setBusy(false);
     }
   }
+  const pages=layout&&state?pageOnMonitor(layout.layout.pages,state.activeMonitorId,state.monitors.map(m=>m.id)):[];
+  const selected=layout&&localStorage.getItem("yilian.desktop.page."+layout.scope);
+  const page=pages.find(p=>p.id===selected)??pages[0];
   return (
     <section aria-label="桌面布局" className="space-y-4">
       <div className="flex items-center justify-between gap-3">
@@ -87,10 +97,10 @@ export default function DesktopWorkbenchSettings() {
           </h3>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
             {state ? (state.open ? "桌面卡片已显示" : "桌面卡片已关闭") : "正在读取桌面卡片状态"}
-            {layout && ` · ${layout.layout.pages.length} 个桌面页`}
+            {layout && ` · ${layout.layout.pages.length} 套布局`}
           </p>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            按 <kbd>Win+D</kbd> 返回 Windows 桌面。点击右侧「编辑」，拖动组件摆放，拖动右下角调整大小，再点「完成」。
+            <kbd>Win+D</kbd> 查看 Windows 桌面，右键空白处可添加组件、切换布局或进入编辑模式。
           </p>
         </div>
         {!state?.open && (
@@ -99,7 +109,11 @@ export default function DesktopWorkbenchSettings() {
           </Button>
         )}
       </div>
-      {layout && <WorkbenchAppearanceSettings key={layout.scope} scope={layout.scope}/>}
+      {layout && state && page && <DesktopScenes key={layout.scope} snapshot={layout} current={page} state={state}
+        pages={pages} busy={busy} run={update} onSaved={setLayout}/>}
+      {page&&layout&&state&&<WidgetLibrary page={page} snapshot={layout} busy={busy} open={state.open} run={update} onSaved={setLayout}/>}
+      {layout&&state&&<DesktopIconMode key={layout.scope} scope={layout.scope} open={state.open} busy={busy}/>}
+      <TaskbarSetting/>
       <details className="text-sm"><summary>显示位置设置</summary>
       <label className="mt-2 block text-sm">
         <span className="flex items-center gap-2">

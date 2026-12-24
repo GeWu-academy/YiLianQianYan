@@ -499,7 +499,8 @@ impl SoftwareRuntime {
                 let matches_label = |c: &SoftwareControl, label: &str| {
                     c.enabled
                         && !c.is_password
-                        && (c.name == label || c.visible_text.as_deref() == Some(label))
+                        && (c.name.trim() == label.trim()
+                            || c.visible_text.as_deref().map(str::trim) == Some(label.trim()))
                 };
                 if expected_label.is_some_and(|label| {
                     observation.controls.iter().any(|c| matches_label(c, label))

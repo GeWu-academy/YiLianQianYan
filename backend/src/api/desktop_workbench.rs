@@ -7,6 +7,7 @@ use crate::{
         catalog::{self, Catalog, Choice},
         Error, Kind, Layout, Revision, Template, TemplateInfo, Version, Write,
     },
+    modules::automation::proactive::day::desktop as agenda,
     safety::ApprovalStatus,
     shared::event::YiEvent,
 };
@@ -107,6 +108,8 @@ struct Snapshot {
     revision: i64,
     layout: Layout,
     catalog: Catalog,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agenda: Option<agenda::Agenda>,
     low_memory: bool,
 }
 #[derive(Serialize)]
@@ -146,6 +149,14 @@ fn pending(s: &AppServer) -> Vec<Choice> {
         .collect()
 }
 
+fn shows_agenda(layout: &Layout) -> bool {
+    layout
+        .pages
+        .iter()
+        .flat_map(|page| &page.cards)
+        .any(|card| card.kind == Kind::Agenda)
+}
+
 fn snapshot(
     s: &AppServer,
     scope: String,
@@ -183,6 +194,11 @@ fn snapshot(
     Ok(Snapshot {
         revision: version.info.revision,
         scope,
+        agenda: if shows_agenda(&version.layout) {
+            agenda::read(s).ok()
+        } else {
+            None
+        },
         layout: version.layout,
         catalog,
         low_memory: s.memory_pressure.load(Ordering::Acquire),
@@ -292,10 +308,55 @@ async fn create_template(
     })
 }
 
+// Taskbar calendar works independently of the optional wallpaper card.
+async fn calendar_agenda(State(s): State<Server>) -> Result<Json<serde_json::Value>, Error> {
+    in_profile(&s, None, |scope| {
+        let agenda = agenda::read(&s).map_err(Error::Storage)?;
+        Ok(Json(json!({"scope":scope,"agenda":agenda})))
+    })
+}
+
+async fn change_agenda(
+    State(s): State<Server>,
+    Json(body): Json<agenda::Change>,
+) -> Result<Json<agenda::Agenda>, Error> {
+    let _guard = agenda::lock(&s).await;
+    in_profile(&s, Some(&body.scope), |scope| {
+        let current = store::version(&s.db.conn(), None)?;
+        if !shows_agenda(&current.layout) {
+            return Err(Error::Missing);
+        }
+        let data = agenda::change(&s, &body)
+            .map_err(|_| Error::Invalid("未能更新待办，请刷新计划后重试"))?;
+        let _ = s.event_hub.publish(
+            YiEvent::new("desktop.agenda.updated", "desktop-workbench", json!({}))
+                .with_scope(&scope),
+        );
+        Ok(Json(data))
+    })
+}
+
 async fn open(State(s): State<Server>, Json(body): Json<Open>) -> Result<Json<Destination>, Error> {
     in_profile(&s, Some(&body.scope), |scope| {
         let approvals = pending(&s);
         let route = match body.resource_id {
+            id if body.kind == Kind::Agenda => {
+                let current = store::version(&s.db.conn(), None)?;
+                if !shows_agenda(&current.layout) {
+                    return Err(Error::Missing);
+                }
+                if let Some(id) = id {
+                    if !agenda::read(&s).map_err(Error::Storage)?.contains(&id) {
+                        return Err(Error::Missing);
+                    }
+                    let encoded = url::form_urlencoded::byte_serialize(id.as_bytes())
+                        .collect::<String>()
+                        .replace('+', "%20");
+                    format!("/today?item={encoded}")
+                } else {
+                    "/today?view=agenda".into()
+                }
+            }
             None if body.kind == Kind::Approval && !approvals.is_empty() => {
                 "/system?card=approvals".to_owned()
             }
@@ -307,9 +368,15 @@ async fn open(State(s): State<Server>, Json(body): Json<Open>) -> Result<Json<De
                     Kind::Workspace => format!("/workspaces/{encoded}"),
                     Kind::Conversation => format!("/chat/{encoded}"),
                     Kind::Approval => format!("/system?card=approvals&approval={encoded}"),
-                    Kind::Clock | Kind::Grid | Kind::Application | Kind::Game | Kind::Folder => {
-                        return Err(Error::Missing)
-                    }
+                    Kind::Clock
+                    | Kind::Agenda
+                    | Kind::Grid
+                    | Kind::GameShelf
+                    | Kind::PhotoWall
+                    | Kind::MusicVisualizer
+                    | Kind::Application
+                    | Kind::Game
+                    | Kind::Folder => return Err(Error::Missing),
                 }
             }
             _ => return Err(Error::Missing),
@@ -392,6 +459,8 @@ pub(crate) fn router() -> Router<Server> {
         )
         .route("/api/desktop/workbench/templates/:id", get(template))
         .route("/api/desktop/workbench/open", post(open))
+        .route("/api/desktop/workbench/agenda", post(change_agenda))
+        .route("/api/desktop/workbench/calendar", get(calendar_agenda))
         .route("/api/desktop/workbench/folders/:id", get(folder))
         .route("/api/desktop/workbench/cover/:id", get(cover))
 }

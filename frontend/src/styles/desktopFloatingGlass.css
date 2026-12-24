@@ -23,8 +23,6 @@
 .dw-desktop-surface .dw-bootstrap,
 .dw-workbench :is(.dw-finish, .dw-page-rail, .dw-status[data-desktop-region], .dw-empty, .dw-page-name, .dw-avoidance,
   .dw-mode-hint, .dw-edge-hint, .dw-scroll-controls, .dw-move-ghost, .dw-alert, .dw-card-tooltip, .dw-cover-status),
-.app-shell.desktop-shell :is(.desk-content-header, .desk-popover),
-.app-shell.desktop-shell .desktop-taskbar::before,
 .floating-orb-wrap :is(.floating-orb, .floating-orb-close),
 html body :is(.call-window, .monitor-window),
 .desktop-pet :is(.desktop-pet-close, .desktop-pet-bubble, .desktop-pet-error),
@@ -43,16 +41,6 @@ html[data-color-scheme] body:has(.dw-desktop-surface) .shared-dialog {
   --float-edge: rgb(89 136 181 / 26%);
   --float-color: rgb(156 210 247 / 19%);
 }
-.app-shell.desktop-shell .desktop-taskbar { background: transparent; }
-/* The taskbar has a fixed outside-click layer. Apply glass on a sibling of
-   that layer so its viewport positioning continues to work. */
-.app-shell.desktop-shell .desktop-taskbar::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  pointer-events: none;
-}
 .dw-workbench[data-pressure="true"] :is(.dw-finish, .dw-page-rail, .dw-status, .dw-empty, .dw-page-name, .dw-avoidance,
   .dw-mode-hint, .dw-edge-hint, .dw-scroll-controls, .dw-move-ghost, .dw-alert, .dw-card-tooltip, .dw-cover-status) {
   backdrop-filter: none;
@@ -62,8 +50,6 @@ html[data-color-scheme] body:has(.dw-desktop-surface) .shared-dialog {
   .dw-desktop-surface .dw-bootstrap,
   .dw-workbench :is(.dw-finish, .dw-page-rail, .dw-status[data-desktop-region], .dw-empty, .dw-page-name, .dw-avoidance,
     .dw-mode-hint, .dw-edge-hint, .dw-scroll-controls, .dw-move-ghost, .dw-alert, .dw-card-tooltip, .dw-cover-status),
-  .app-shell.desktop-shell :is(.desk-content-header, .desk-popover),
-  .app-shell.desktop-shell .desktop-taskbar::before,
   .floating-orb-wrap :is(.floating-orb, .floating-orb-close),
   html body :is(.call-window, .monitor-window),
   .desktop-pet :is(.desktop-pet-close, .desktop-pet-bubble, .desktop-pet-error),

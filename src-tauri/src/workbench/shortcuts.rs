@@ -31,6 +31,7 @@ use windows::{
 };
 
 mod drop_paths;
+mod playtime;
 mod steam;
 pub(super) use steam::steam_app_id;
 
@@ -39,6 +40,8 @@ pub(crate) struct Shortcut {
     pub(super) id: String,
     pub(super) title: String,
     pub(super) status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    playtime: Option<playtime::Playtime>,
 }
 
 fn known_folder(id: &GUID) -> Option<PathBuf> {
@@ -95,6 +98,7 @@ fn collect(
                 .into_owned();
             out.push((
                 Shortcut {
+                    playtime: None,
                     id: shortcut_id(source, relative),
                     title,
                     status: label,
@@ -362,9 +366,21 @@ fn widget(view: &Webview) -> Result<(), String> {
 pub(crate) async fn desktop_shortcuts(view: Webview) -> Result<Vec<Shortcut>, String> {
     widget(&view)?;
     tauri::async_runtime::spawn_blocking(|| {
+        let usage = playtime::current_games();
         catalog(false)
             .into_iter()
-            .map(|(shortcut, _)| shortcut)
+            .map(|(mut shortcut, path)| {
+                if !usage.is_empty()
+                    && (shortcut.id.starts_with(['0', '1'])
+                        || path
+                            .extension()
+                            .is_some_and(|s| s.eq_ignore_ascii_case("url")))
+                {
+                    shortcut.playtime =
+                        steam_app_id(&path).and_then(|app| usage.get(&app).copied());
+                }
+                shortcut
+            })
             .collect()
     })
     .await

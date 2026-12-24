@@ -1,15 +1,19 @@
+import {gameRoomShelf} from "./gameLibrary";
+import {Button} from "../../components/ui";
+import MediaDesk from "./MediaDesk";
+import {sceneForPage} from "./sceneLayout";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronRight, Pencil, Scan, Settings2 } from "lucide-react";
+import { ChevronRight, Scan, Settings2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Button } from "../../components/ui";
 import { getCover, type Card, type DesktopPage, type Group, type Snapshot } from "./desktopWorkbenchApi";
-import { DESKTOP_ROWS, desktopTracks, idleDefaultInbox } from "./workbenchGrid";
+import { DESKTOP_ROWS, desktopTracks, isMediaCard } from "./workbenchGrid";
 import { useIconHint } from "./useIconHint";
 import GridView, { type IconOccupancy } from "./WorkbenchGridView";
 import type { DropIntoGrid } from "./workbenchGridDrop";
 import { useWorkbenchCardMove } from "./useWorkbenchCardMove";
-import { pageBackdrops, type PageBackdrop } from "./desktopAppearance";
+import {WidgetMaterial} from "./MotionWall";
+import type {WallState} from "./motionWallModel";
 import WorkbenchScrollControls from "./WorkbenchScrollControls";
 import { toolbarPosition } from "./workbenchToolbar";
 
@@ -56,8 +60,9 @@ function PageCover({ scope, id }: { scope: string; id?: string }) {
 }
 
 interface PageViewProps {
+  motion:boolean;
   gap?: number;
-  backdrop?: PageBackdrop;
+  wall: WallState;
   page: DesktopPage | undefined;
   edgePages: DesktopPage[];
   onSelect: (id: string) => void;
@@ -69,7 +74,6 @@ interface PageViewProps {
   offline: boolean;
   columns: number;
   onColumns: (count: number) => void;
-  onEdit: () => void;
   onMove: (page: DesktopPage) => void;
   onPageDrop: (card: Card, pageId: string, sourceId: string, gridId?: string) => void;
   onCollect: DropIntoGrid;
@@ -81,7 +85,8 @@ interface PageViewProps {
 }
 export default function WorkbenchPageView({
   gap,
-  backdrop,
+  motion,
+  wall,
   page,
   edgePages,
   onSelect,
@@ -93,7 +98,6 @@ export default function WorkbenchPageView({
   offline,
   columns,
   onColumns,
-  onEdit,
   onMove,
   onPageDrop,
   onCollect,
@@ -110,6 +114,9 @@ export default function WorkbenchPageView({
   const scroll = useRef<HTMLDivElement>(null);
   const pageFocus = useRef(new Map<string, string>());
   const scrollPositions = useRef(new Map<string, number>());
+  const scene=sceneForPage(page)?.id;
+  const linkedShelf=editing?undefined:gameRoomShelf(page,edgePages);
+  const media=linkedShelf?"arcade":!editing && (scene==="album"||scene==="arcade"||scene==="music")?scene:undefined;
   const id = page?.id;
   const density = page?.density;
   const move = useWorkbenchCardMove({
@@ -190,6 +197,18 @@ export default function WorkbenchPageView({
     });
     return () => cancelAnimationFrame(frame);
   }, [id]);
+  // A crowded desktop can only fit a new widget below the fold. Reveal the
+  // addition without changing the scroll position on reload or on page switch.
+  const priorPage=useRef(page);
+  useLayoutEffect(()=>{
+    const before=priorPage.current;
+    priorPage.current=page;
+    if(!page||page.id!==before?.id||page.cards.length<=before.cards.length)return;
+    const added=page.cards.find(c=>(isMediaCard(c.kind)||c.id.startsWith("collection-"))&&!before.cards.some(old=>old.id===c.id));
+    if(!added)return;
+    const node=Array.from(scroll.current?.querySelectorAll<HTMLElement>("[data-card]")??[]).find(el=>el.dataset.card===added.id);
+    node?.scrollIntoView({block:"nearest",inline:"nearest"});
+  },[page]);
   const moveCard = useGridAction(onMove);
   const beginMove = useGridAction(move.begin);
   const configureCard = useGridAction(onConfigure);
@@ -204,6 +223,7 @@ export default function WorkbenchPageView({
         columns={columns}
         editing={editing}
         visible={visible}
+        motion={motion}
         busy={busy || offline}
         avoidance={systemIcons ? avoidance : undefined}
         onMove={moveCard}
@@ -213,15 +233,14 @@ export default function WorkbenchPageView({
         onNotice={onNotice}
       />
     );
-  const hasVisibleCards = page && (page.cards.some(card => !idleDefaultInbox(card, snapshot)) || page.groups.length || page.cover_id);
   const coverId = page?.cover_id && snapshot.catalog.covers.some(cover => cover.id === page.cover_id)
     ? page.cover_id : undefined;
   return (<>
-    {!systemIcons && backdrop && pageBackdrops[backdrop] && <div className="dw-page-wall" data-desktop-region=""
-      aria-hidden="true" style={{backgroundImage: `url("${pageBackdrops[backdrop].url}")`}}/>}
+    <WidgetMaterial.Provider value={wall}>
     <div
       key={id}
       ref={scroll}
+      data-media={media}
       data-page={page?.id}
       data-desktop-scroll=""
       tabIndex={-1}
@@ -241,17 +260,10 @@ export default function WorkbenchPageView({
       onBlurCapture={hint.clear}
     >
       {page?.cover_id && <PageCover key={snapshot.scope + ":" + coverId} scope={snapshot.scope} id={coverId} />}
-      {!hasVisibleCards && !editing && systemIcons && (
-        <div className="dw-empty" data-desktop-region="">
-          <Button size="sm" variant="ghost" disabled={busy || offline} onClick={onEdit}
-            title="编辑模式 · 也可以按鼠标中键" aria-label="编辑模式">
-            <Pencil size={15} aria-hidden="true"/>
-          </Button>
-        </div>
-      )}
       {page && (
         <>
-          {grid(null)}
+          {media&&<MediaDesk kind={media} page={linkedShelf??page} companion={linkedShelf?page:undefined} snapshot={snapshot} visible={visible} motion={motion} busy={busy||offline} onMove={moveCard} onOpen={openCard}/>}
+          {!linkedShelf&&grid(null)}
           {page.groups.map((group) => {
             const collapsed = !editing && closedGroups.has(group.id);
             return (
@@ -286,6 +298,7 @@ export default function WorkbenchPageView({
         </>
       )}
     </div>
+    </WidgetMaterial.Provider>
     <WorkbenchScrollControls key={`scroll-${id}`} panel={scroll} />
     {editing && systemIcons && navigator.userAgent.includes("Windows") && <details className="dw-avoidance" data-desktop-region="">
       <summary aria-label="摆放选项" title="摆放选项"><Scan size={16} aria-hidden="true" /></summary>

@@ -22,7 +22,8 @@ export default function HarnessProfileDetails({ profile, snapshot, onClose }: {
   const agent = catalog.agents.find(item => item.id === profile.agent_id);
   const pluginAllowed = (pluginId: string | null) => !pluginId || systemDefault || profile.plugin_ids.includes(pluginId);
   const agentReady = !profile.agent_id || Boolean(agent && pluginAllowed(agent.plugin_id));
-  const chatToolAllowed = (id: string) => agentReady && tools.has(id) && registered.has(id) && (!agent || agent.allowed_tools.includes(id));
+  const chatToolAllowed = (id: string) => agentReady && tools.has(id) && registered.has(id) &&
+    (!agent || agent.inherits_tool_groups || agent.allowed_tools.includes(id));
   const workflows = systemDefault ? catalog.workflows.map(item => item.id) : profile.workflow_ids;
   const skills = profile.skill_ids ?? catalog.skills.filter(skill => pluginAllowed(skill.plugin_id)).map(skill => skill.id);
 
@@ -42,6 +43,7 @@ export default function HarnessProfileDetails({ profile, snapshot, onClose }: {
       </section>
       <section className="space-y-2 border-t border-[var(--border-soft)] pt-3">
         <h4 className="font-medium">工具与权限</h4>
+        {agentReady && agent?.inherits_tool_groups && <p>通用工作智能体沿用本组合选中的工具组。每轮还会根据请求筛选工具。</p>}
         {!tools.size ? <p className="text-[var(--text-secondary)]">未选工具组，组合没有工具入口。</p> :
           <details>
             <summary className="focus-ring-token cursor-pointer">{[...tools].filter(id => registered.has(id)).length} 个已注册 · {[...tools].filter(chatToolAllowed).length} 个在组合对话范围内</summary>

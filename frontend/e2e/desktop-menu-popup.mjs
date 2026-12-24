@@ -108,8 +108,8 @@ try {
     await widget.evaluate(()=>window.exitPopup(true));
     await root.waitFor({state:"hidden"});
     await openDesktopMenu(widget,{x,y});
-    await root.getByRole("menuitem",{name:"切换页面",exact:true}).click();
-    const pages=widget.getByRole("menu",{name:"切换页面",exact:true});
+    await root.getByRole("menuitem",{name:"切换布局",exact:true}).click();
+    const pages=widget.getByRole("menu",{name:"切换布局",exact:true});
     const last=pages.getByRole("menuitemradio",{name:"页面 42",exact:true});
     const choices=pages.locator(".dw-menu-list");
     await choices.hover();

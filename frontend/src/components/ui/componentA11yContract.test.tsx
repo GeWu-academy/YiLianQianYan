@@ -15,6 +15,7 @@ import CodeBlock from "./CodeBlock";
 import Section from "./Section";
 import { RiskBadge, StatusBadge } from "./Badge";
 import Button from "./Button";
+import Modal from "./Modal";
 import EmptyState from "./EmptyState";
 import ErrorState from "./ErrorState";
 import Skeleton from "./Skeleton";
@@ -290,6 +291,14 @@ describe("W2 Component Library Accessibility and Structure Contract", () => {
       expect(html).toContain("运行中");
       expect(html).toContain("animate-pulse");
     });
+  });
+
+  it("renders dialog close as an icon-only control with the dialog name and disabled state", () => {
+    const html = renderToStaticMarkup(<Modal open title="提醒" closeDisabled onClose={() => {}}>正文</Modal>);
+    expect(html).toContain('aria-label="关闭提醒"');
+    expect(html).toContain("ui-dialog-close");
+    expect(html).not.toContain("处理中");
+    expect(html).toContain('disabled=""');
   });
 
   describe("Button", () => {

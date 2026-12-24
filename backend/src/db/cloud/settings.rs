@@ -84,7 +84,18 @@ impl Database {
         ),
         rusqlite::Error,
     > {
-        let conn = self.conn();
+        Self::cloud_search_config_on(&self.conn())
+    }
+    pub(crate) fn cloud_search_config_on(
+        conn: &rusqlite::Connection,
+    ) -> Result<
+        (
+            String,
+            String,
+            Option<crate::integrations::secret::SecretRef>,
+        ),
+        rusqlite::Error,
+    > {
         let row: Option<(String, String, Option<String>)> = conn
             .query_row(
                 "SELECT provider, base_url, api_key_ref_json FROM cloud_search_config WHERE singleton=1",

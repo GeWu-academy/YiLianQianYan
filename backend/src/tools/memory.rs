@@ -5,12 +5,121 @@ use serde_json::{json, Value};
 use crate::{
     agent::memory::MemoryCategory,
     db::{
-        memory_governance::{CorrectMemoryRequest, WithdrawMemoryRequest},
+        memory_governance::{
+            content_hash, normalize_memory, CorrectMemoryRequest, WithdrawMemoryRequest,
+        },
         CreateMemoryRequest, Database, MemoryScope,
     },
 };
 
 use super::{RiskLevel, Tool, ToolExecutionContext, ToolResult};
+
+const UNVERIFIED: &str = "未能核对保存后的记忆状态，请在记忆库中检查。";
+
+fn receipt(
+    db: &Database,
+    id: &str,
+    action: &str,
+    duplicate: bool,
+    text: Option<&str>,
+    category: Option<&str>,
+    target: Option<MemoryScope>,
+    conversation: Option<&str>,
+) -> ToolResult {
+    let Ok(stored) = db.memory_governance(id) else {
+        return ToolResult::error(UNVERIFIED);
+    };
+    let scope = if stored.scope == "profile" {
+        MemoryScope::Profile
+    } else if stored.scope.starts_with("conversation:") {
+        MemoryScope::Conversation
+    } else {
+        MemoryScope::Workspace
+    };
+    let workspace = conversation.and_then(|chat| db.conversation_workspace(chat).ok().flatten());
+    let expected = if action == "withdraw" {
+        "withdrawn"
+    } else {
+        "active"
+    };
+    if stored.status != expected
+        || target.is_some_and(|s| s != scope)
+        || (expected == "active"
+            && !db
+                .memory_is_available_in_workspace(id, conversation, workspace.as_deref())
+                .unwrap_or(false))
+    {
+        return ToolResult::error(UNVERIFIED);
+    }
+    if let Some(text) = text {
+        let Ok(memory) = db.get_memory(id) else {
+            return ToolResult::error(UNVERIFIED);
+        };
+        if normalize_memory(&memory.content) != normalize_memory(text)
+            || category.is_some_and(|c| c != memory.category)
+            || content_hash(&memory.content) != stored.content_hash
+        {
+            return ToolResult::error(UNVERIFIED);
+        }
+    }
+    let message = match action {
+        "withdraw" => "已撤回原记忆".to_string(),
+        "correct" => "已纠正原记忆".to_string(),
+        _ if duplicate => format!("{}已有相同记忆，未重复保存", scope.label()),
+        _ => format!("已保存为{}记忆", scope.label()),
+    };
+    ToolResult::success_with_structured(
+        format!("{message}（ID：{id}）"),
+        Some(json!({
+            "state":"verified","verification_scope":"chat_memory","action":action,"memory_id":id,
+            "scope":stored.scope.split(':').next(),"status":stored.status,"revision":stored.revision,
+            "duplicate":duplicate,"message":message,"category":category,
+            "request_hash":text.map(|v|content_hash(v.trim()))
+        })),
+    )
+}
+
+pub(crate) fn verified(tool_name: &str, args: &Value, result: &ToolResult) -> bool {
+    let Some(data) = result.structured.as_ref() else {
+        return false;
+    };
+    if !result.ok
+        || data["state"] != "verified"
+        || data["verification_scope"] != "chat_memory"
+        || !data["memory_id"].as_str().is_some_and(|v| !v.is_empty())
+        || !data["revision"].as_i64().is_some_and(|v| v > 0)
+    {
+        return false;
+    }
+    let matches_text = || {
+        args["content"]
+            .as_str()
+            .is_some_and(|text| data["request_hash"] == content_hash(text.trim()))
+    };
+    match tool_name {
+        "save_memory" => {
+            data["action"] == "save"
+                && data["status"] == "active"
+                && matches_text()
+                && data["category"] == args["category"]
+                && data["scope"] == args["scope"].as_str().unwrap_or("profile")
+        }
+        "update_memory" => {
+            data["memory_id"] == args["memory_id"]
+                && data["action"] == args["action"]
+                && args["expected_revision"].as_i64().is_some_and(|v| {
+                    data["revision"]
+                        == v.saturating_add(if data["duplicate"] == true { 0 } else { 1 })
+                })
+                && match args["action"].as_str() {
+                    Some("correct") => data["status"] == "active" && matches_text(),
+                    Some("withdraw") => data["status"] == "withdrawn",
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
+}
 
 pub(crate) struct SaveMemoryTool(pub(crate) Database, pub(crate) Option<String>);
 
@@ -73,7 +182,7 @@ impl Tool for SaveMemoryTool {
         let Ok(args) = serde_json::from_value::<SaveMemoryArgs>(args) else {
             return ToolResult::error("请提供要保存的内容和有效的记忆分类");
         };
-        match self.0.create_memory_with_scope(
+        match self.0.save_memory_with_receipt(
             &CreateMemoryRequest {
                 content: args.content.trim().to_string(),
                 category: args.category.as_str().to_string(),
@@ -83,11 +192,16 @@ impl Tool for SaveMemoryTool {
             },
             args.scope,
         ) {
-            Ok(memory) => ToolResult::success(format!(
-                "已保存为{}记忆（ID：{}）",
-                args.scope.label(),
-                memory.id
-            )),
+            Ok((memory, inserted)) => receipt(
+                &self.0,
+                &memory.id,
+                "save",
+                !inserted,
+                Some(&args.content),
+                Some(args.category.as_str()),
+                Some(args.scope),
+                context.conversation_id(),
+            ),
             Err(error) => ToolResult::error(match error.as_str() {
                 "memory_conversation_required" => "仅本对话的记忆需要当前会话",
                 "memory_workspace_required" => "当前对话未绑定可用的工作空间，无法保存工作空间记忆",
@@ -183,7 +297,7 @@ impl Tool for UpdateMemoryTool {
                 .correct_memory_scoped(
                     &memory_id,
                     &CorrectMemoryRequest {
-                        content,
+                        content: content.clone(),
                         expected_revision,
                         reason: "用户在聊天中纠正".into(),
                         scope: None,
@@ -191,7 +305,22 @@ impl Tool for UpdateMemoryTool {
                     },
                     Some(conversation_id),
                 )
-                .map(|_| "已纠正原记忆"),
+                .map(|m| {
+                    receipt(
+                        &self.0,
+                        &memory_id,
+                        "correct",
+                        m.content == content
+                            && self
+                                .0
+                                .memory_governance(&memory_id)
+                                .is_ok_and(|g| g.revision == expected_revision),
+                        Some(&content),
+                        None,
+                        None,
+                        Some(conversation_id),
+                    )
+                }),
             UpdateMemoryArgs::Withdraw {
                 memory_id,
                 expected_revision,
@@ -205,10 +334,21 @@ impl Tool for UpdateMemoryTool {
                     },
                     Some(conversation_id),
                 )
-                .map(|_| "已撤回原记忆"),
+                .map(|_| {
+                    receipt(
+                        &self.0,
+                        &memory_id,
+                        "withdraw",
+                        false,
+                        None,
+                        None,
+                        None,
+                        Some(conversation_id),
+                    )
+                }),
         };
         match result {
-            Ok(message) => ToolResult::success(message),
+            Ok(result) => result,
             Err(error) => ToolResult::error(match error.as_str() {
                 "memory_not_in_scope" => "这条记忆当前已无法在本会话中更新",
                 "memory_revision_conflict" => "这条记忆已被更新，请按当前版本重新确认",

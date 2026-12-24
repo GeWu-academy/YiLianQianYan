@@ -1,3 +1,10 @@
+:root {
+  --desk-accent: #684ad2;
+  --desk-wash: color-mix(in srgb, var(--desk-accent) 9%, var(--surface-solid));
+  --desk-line: color-mix(in srgb, var(--text-primary) 9%, transparent);
+}
+:root[data-color-scheme="dark"] { --desk-accent: #c4aaff; }
+
 /* The desktop shell shares one content surface, title bar and navigation rail. */
 .app-shell {
   background: var(--bg-app) var(--bg-image) center / cover no-repeat;
@@ -6,6 +13,39 @@
   --desktop-header-height: 46px;
 }
 
+/* Neutral work surface for the default desktop. A selected image or gradient
+   continues to use the background and translucency set by the theme. */
+.app-shell.desktop-shell[data-background-mode="solid"] {
+  background: color-mix(in srgb, var(--surface-solid) 96%, var(--desk-accent));
+  --frost-card-tint: var(--surface-solid);
+  --frost-card-opacity: 98%;
+  --frost-card-filter: none;
+  --frost-rim: inset 0 0 0 1px var(--desk-line);
+  --frost-reflection: transparent;
+  --frost-border-gradient: none;
+  --frost-shadow: rgb(53 34 92 / 3%);
+}
+.desktop-shell .desktop-page-area {
+  --accent-primary: var(--desk-accent);
+  --accent-primary-hover: color-mix(in srgb,var(--desk-accent) 90%,var(--text-primary));
+  --accent-contrast: var(--surface-solid);
+  --accent-fg: var(--surface-solid);
+  --accent: var(--desk-accent);
+  --accent-soft: var(--desk-wash);
+  --accent-border: color-mix(in srgb,var(--desk-accent) 26%,transparent);
+  --accent-soft-fg: var(--desk-accent);
+  --focus-outline: var(--desk-accent);
+  --focus-ring: var(--desk-accent);
+  --focus-ring-soft: color-mix(in srgb,var(--desk-accent) 18%,transparent);
+}
+.desktop-shell .desktop-page-area .page-header { background: var(--surface-solid); padding-block: 7px; }
+.desktop-shell .desktop-page-area .page-header h1 { font-size: var(--font-size-title-sm); }
+.desktop-shell :is(.knowledge-collections,.knowledge-documents,.settings-overview-list) { border-radius: 14px; }
+.desktop-shell .knowledge-collections { padding: 10px; }
+.desktop-shell .desktop-page-area .ui-button[data-variant="primary"] { color: var(--accent-fg); }
+@media (prefers-reduced-motion:no-preference) {
+  .desktop-shell .desktop-page-area .ui-button:enabled:active { transform:scale(.97); }
+}
 .app-shell .nav-rail {
   width: 62px;
   padding-block: 10px;
@@ -58,13 +98,12 @@
 }
 .app-shell .workbench-grid .glass-header .titlebar-brand { flex: 0 1 auto; max-width: min(34vw, 400px); }
 .app-shell .workbench-grid .glass-header .titlebar-brand h1 { font-size: var(--font-size-body); font-weight: 650; }
-.chat-shell-header .chat-header-workflow { flex: 0 0 auto; max-width: 142px; }
 .chat-header-actions :is(button, a) { white-space: nowrap; }
 .chat-header-actions svg { flex-shrink: 0; }
 @media (max-width: 700px) {
   .chat-shell-header { gap: 4px; padding-inline: 8px; }
   .chat-header-actions { gap: 3px; }
-  .chat-shell-header :is(.chat-header-workflow, .chat-header-workspace, .chat-header-outputs, .chat-header-canvas, .chat-topbar-panels button) {
+  .chat-shell-header :is(.chat-header-workspace, .chat-header-outputs, .chat-header-canvas, .chat-topbar-panels button) {
     display: inline-grid; place-items: center; inline-size: 28px; block-size: 30px; padding: 0; border-radius: var(--radius-sm);
   }
   .chat-shell-header .chat-header-action-label, .chat-shell-header .chat-topbar-panels button > span { display: none; }

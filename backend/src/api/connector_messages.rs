@@ -26,6 +26,7 @@ fn bad(message: String) -> (StatusCode, Json<Value>) {
 pub fn router() -> Router<Arc<AppServer>> {
     Router::new()
         .route("/api/conversations/history", get(history))
+        .route("/api/conversations/history/search", post(search_history))
         .route("/api/message-canvas", get(overview))
         .route("/api/message-canvas/layout", put(overview_layout))
         .route("/api/message-canvas/branches", post(overview_branch))
@@ -41,6 +42,29 @@ pub fn router() -> Router<Arc<AppServer>> {
         )
         .route("/api/connectors/:canvas/messages/:root/layout", put(layout))
         .route("/api/connectors/:canvas/messages/:root/turns", post(turn))
+}
+
+#[derive(Deserialize)]
+struct HistorySearch {
+    query: String,
+}
+
+// Use a body so private search phrases stay out of URLs and access logs.
+async fn search_history(
+    State(server): State<Arc<AppServer>>,
+    Json(input): Json<HistorySearch>,
+) -> ApiResult<Json<Value>> {
+    let phrase = input.query.trim().to_owned();
+    if !(1..=120).contains(&phrase.chars().count()) {
+        return Err(bad("搜索内容应为 1 至 120 个字".into()));
+    }
+    let mut rows = tokio::task::spawn_blocking(move || server.db.search_chat_text(&phrase))
+        .await
+        .map_err(|_| bad("搜索未完成，请重试".into()))?
+        .map_err(|_| bad("无法读取对话记录".into()))?;
+    let more = rows.len() > 30;
+    rows.truncate(30);
+    Ok(Json(json!({"matches": rows, "more": more})))
 }
 
 async fn history(State(server): State<Arc<AppServer>>) -> ApiResult<Json<Value>> {

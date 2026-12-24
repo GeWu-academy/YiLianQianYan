@@ -52,8 +52,12 @@ pub enum PermissionId {
     DesktopInteract,
     #[serde(rename = "skill.load")]
     SkillLoad,
+    #[serde(rename = "skill.configure")]
+    SkillConfigure,
     #[serde(rename = "agent.plan")]
     AgentPlan,
+    #[serde(rename = "agent.output.write")]
+    AgentOutputWrite,
     #[serde(rename = "agent.memory.write")]
     AgentMemoryWrite,
     #[serde(rename = "mcp.invoke")]
@@ -67,7 +71,7 @@ pub enum PermissionId {
 }
 
 impl PermissionId {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::FilesystemRead,
         Self::FilesystemWrite,
         Self::ShellExecute,
@@ -77,8 +81,10 @@ impl PermissionId {
         Self::DesktopObserve,
         Self::DesktopInteract,
         Self::SkillLoad,
+        Self::SkillConfigure,
         Self::AgentPlan,
         Self::AgentMemoryWrite,
+        Self::AgentOutputWrite,
         Self::McpInvoke,
         Self::AgentDelegate,
         Self::MessagingRead,
@@ -96,8 +102,10 @@ impl PermissionId {
             Self::DesktopObserve => "desktop.observe",
             Self::DesktopInteract => "desktop.interact",
             Self::SkillLoad => "skill.load",
+            Self::SkillConfigure => "skill.configure",
             Self::AgentPlan => "agent.plan",
             Self::AgentMemoryWrite => "agent.memory.write",
+            Self::AgentOutputWrite => "agent.output.write",
             Self::McpInvoke => "mcp.invoke",
             Self::AgentDelegate => "agent.delegate",
             Self::MessagingRead => "messaging.read",
@@ -112,8 +120,11 @@ impl PermissionId {
             Self::ProcessInspect | Self::ProcessControl => Capability::Process,
             Self::NetworkRequest => Capability::Network,
             Self::DesktopObserve | Self::DesktopInteract => Capability::Desktop,
-            Self::SkillLoad => Capability::Skill,
-            Self::AgentPlan | Self::AgentMemoryWrite | Self::AgentDelegate => Capability::Agent,
+            Self::SkillLoad | Self::SkillConfigure => Capability::Skill,
+            Self::AgentPlan
+            | Self::AgentOutputWrite
+            | Self::AgentMemoryWrite
+            | Self::AgentDelegate => Capability::Agent,
             Self::McpInvoke => Capability::Mcp,
             Self::MessagingRead | Self::MessagingSend => Capability::Messaging,
         }
@@ -130,8 +141,9 @@ impl PermissionId {
             Self::DesktopObserve => Action::Observe,
             Self::DesktopInteract => Action::Interact,
             Self::SkillLoad => Action::Load,
+            Self::SkillConfigure => Action::Write,
             Self::AgentPlan => Action::Plan,
-            Self::AgentMemoryWrite => Action::Write,
+            Self::AgentMemoryWrite | Self::AgentOutputWrite => Action::Write,
             Self::McpInvoke => Action::Invoke,
             Self::AgentDelegate => Action::Delegate,
             Self::MessagingRead => Action::Read,

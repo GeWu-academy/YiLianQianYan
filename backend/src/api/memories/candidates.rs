@@ -47,6 +47,7 @@ enum ExtractMode {
     #[default]
     Memories,
     Relationships,
+    Recent,
 }
 
 #[derive(Deserialize)]
@@ -149,6 +150,29 @@ pub async fn extract(
             StatusCode::FORBIDDEN,
             Json(json!({"code":"memory_disabled","error":"当前资料档案已关闭记忆提取"})),
         ));
+    }
+    if input.mode == ExtractMode::Recent {
+        if input.conversation_id.is_some()
+            || input.memory_id.is_some()
+            || input.relation_id.is_some()
+        {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "本地整理仅使用当前档案的近期消息",
+            ));
+        }
+        let candidate_ids = server
+            .db
+            .stage_recent_memories()
+            .map_err(|e| storage_error(e.to_string()))?;
+        return Ok(Json(ExtractResponse {
+            ok: true,
+            created: 0,
+            skipped: 0,
+            memories: vec![],
+            candidate_ids,
+        }));
     }
     if !crate::modules::onboarding::allowed(&server.db, "external_model")
         && !server.config.read().model.uses_local_chat()

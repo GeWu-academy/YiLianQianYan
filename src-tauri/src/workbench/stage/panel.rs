@@ -51,6 +51,42 @@ fn position(panel: &WebviewWindow, expanded: bool, count: usize) -> Result<(), S
     Ok(())
 }
 
+// Keep both the pinned rail and its collapsed hover target out of fullscreen apps.
+// F11 changes geometry without a foreground event. Check before the first show and
+// keep watching while the WebView is hidden (its own timers may be suspended).
+#[cfg(windows)]
+fn watch_fullscreen(panel: WebviewWindow) {
+    let stop = tokio_util::sync::CancellationToken::new();
+    let closed = stop.clone();
+    panel.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            closed.cancel();
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            IsWindowVisible, ShowWindowAsync, SW_HIDE, SW_SHOWNOACTIVATE,
+        };
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                biased;
+                _ = stop.cancelled() => break,
+                _ = tick.tick() => {
+                    let Ok(hwnd) = panel.hwnd() else { break };
+                    unsafe {
+                        let hide = super::native::fullscreen(hwnd);
+                        if hide == IsWindowVisible(hwnd).as_bool() {
+                            let _ = ShowWindowAsync(hwnd, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE });
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
 #[tauri::command]
 pub(crate) async fn stage_surface(
     view: tauri::Webview,
@@ -96,10 +132,7 @@ pub(crate) async fn stage_surface(
         let panel = builder.build().map_err(err)?;
         position(&panel, action == "open", 2)?;
         #[cfg(windows)]
-        unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::*;
-            let _ = ShowWindow(panel.hwnd().map_err(err)?, SW_SHOWNOACTIVATE);
-        }
+        watch_fullscreen(panel);
         #[cfg(not(windows))]
         panel.show().map_err(err)?;
         return Ok(vec![]);

@@ -1,12 +1,13 @@
 import type { Card, DesktopPage, Entry, Layout } from "./desktopWorkbenchApi";
 import { isShortcut, MAX_CARDS_PER_PAGE, projectCards, updatePage } from "./workbenchGrid";
+import {isCurated} from "./sceneLayout";
 import { gridSlots, withGridSlots } from "./workbenchGridDrop";
 
 export interface SurfaceIcon extends Entry { steam?: boolean }
 
 export function bindings(layout: Layout) {
   return new Set(layout.pages.flatMap(page => page.cards.flatMap(card =>
-    isShortcut(card.kind) && card.resource_id ? [card.resource_id] : card.shortcuts ?? [])));
+    isShortcut(card.kind) && card.resource_id ? [card.resource_id] : card.kind==="grid"?card.shortcuts??[]:[])));
 }
 
 export function removeIcon(layout: Layout, pageId: string, cardId: string, slot?: string): Layout {
@@ -22,15 +23,23 @@ export function removeIcon(layout: Layout, pageId: string, cardId: string, slot?
 // edge of the selected display, then continue on another page if needed.
 export function arrangeSurface(layout: Layout, firstId: string | undefined, entries: SurfaceIcon[],
   columns: number, rows: number, hidden: string[]): Layout {
-  if (!firstId || !entries.length) return layout;
+  if (!firstId || !entries.length || isCurated(layout.pages)) return layout;
   const available = new Set(entries.map(item => item.id));
-  const pages = layout.pages.map(page => ({...page, cards: page.cards.filter(card =>
-    !card.id.startsWith("win-") || !card.resource_id || available.has(card.resource_id))}));
+  // Existing explicit pins (including grid slots) win over old generated tiles.
+  const pages = layout.pages.map(page => {
+    const pinned=new Set(page.cards.flatMap(c=>
+    c.id.startsWith("win-")?[]:isShortcut(c.kind)&&c.resource_id?[c.resource_id]:c.kind==="grid"?c.shortcuts??[]:[]));
+    return {...page,cards:page.cards.filter(card=>{
+    if(!card.id.startsWith("win-")||!card.resource_id)return true;
+    if(!available.has(card.resource_id)||pinned.has(card.resource_id)||hidden.includes(card.resource_id))return false;
+    pinned.add(card.resource_id);
+    return true;
+  })};});
   const assigned = bindings({...layout,pages});
   const skipped = new Set(hidden);
   const first = pages.find(page => page.id === firstId)!;
   const candidates = [first, ...pages.filter(p => p.id.startsWith("surface-") && p.id !== firstId && p.monitor_id === first.monitor_id)];
-  const queue = entries.filter(entry => !assigned.has(entry.id) && !skipped.has(entry.id))
+  const queue = [...new Map(entries.map(e=>[e.id,e])).values()].filter(entry => !assigned.has(entry.id) && !skipped.has(entry.id))
     .sort((a,b) => Number(!!a.steam) - Number(!!b.steam) || a.title.localeCompare(b.title,"zh-CN",{numeric:true}));
   let serial = 1;
   for (let index=0; queue.length; index++) {

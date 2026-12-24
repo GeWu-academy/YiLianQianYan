@@ -4,10 +4,16 @@ import type { ConversationActivity } from "../../features/execution/conversation
 import { currentDesktopWindowModule, openDesktopWindow } from "./desktopWindows";
 import { showToast } from "../../components/ui/CyreneToast";
 import { subscribeToEvents, type ProductEvent } from "../../api/events";
+import {getProactive} from "../../api/proactive";
+import {enabled} from "../../features/notifications/local";
+import {readPetPreferences} from "./petPreferences";
 import { managementRequest } from "../../api/productManagement";
 
 const CHANNEL = "yilian-desktop-pet-chat";
-export type TaskNotice = { label: string; open?: () => void };
+export type TaskNotice = { label: string; open?: () => void; reminder?:boolean; fullscreenOnly?:boolean };
+export function withinQuietHours(hour:number,start:number,end:number){
+  return start<=end?hour>=start&&hour<end:hour>=start||hour<end;
+}
 export function relayToday(){return forward?.("today")??false;}
 let forward: ((conversation:string) => boolean) | undefined;
 
@@ -18,18 +24,18 @@ export function relayProactiveNotice(conversation:string): boolean {
 }
 type ChatMessage = ConversationActivity | "sync" | "sync-request" |
   { kind: "attach" | "detach"; id: string } | { kind: "work-activity"; activity: ConversationActivity } |
-  { kind: "progress" | "open-progress"; ticket: string; today?:boolean } |
+  { kind: "progress" | "open-progress"; ticket: string; today?:boolean; reminder?:string; fullscreenOnly?:boolean } |
   { kind: "task"; notice: TaskNotice } | {kind:"pressure"; lowMemory:boolean};
 
 function taskNotice(event: ProductEvent): TaskNotice | undefined {
-  if (event.type === "task.execution.waiting_approval") return { label: "工作流等待确认" };
+  if (event.type === "task.execution.waiting_approval") return { label: "工作流等待确认",reminder:true };
   if (event.type === "task.execution.succeeded") return { label: "工作流步骤完成" };
   if (event.type === "task.execution.failed") return { label: "工作流步骤未完成" };
   if (event.type !== "automation.personal.updated") return;
   if (event.payload.status === "completed") return { label: "个人助手任务完成" };
   if (event.payload.status === "failed") return { label: "个人助手任务未完成" };
   if (["waiting_input", "waiting_approval"].includes(String(event.payload.status))) {
-    return { label: "个人助手等待确认" };
+    return { label: "个人助手等待确认",reminder:true };
   }
 }
 
@@ -82,6 +88,32 @@ export function useDesktopPetChatBridge(mainSurface: boolean) {
       return true;
     };
     forward = send;
+    const alerts=new Set<string>();
+    async function alert(path:"/today"|"/system?card=approvals"|"/automations",label:string,fullscreenOnly=false){
+      if(!active||!subscribers.size)return;
+      const category=path==="/today"?"agenda":"tasks";
+      if(!enabled(category)||(fullscreenOnly&&!readPetPreferences().fullscreenReminders))return;
+      const key=path+"/"+label+"/"+Math.floor(Date.now()/60000);
+      if(alerts.has(key))return;
+      if(alerts.size>32)alerts.clear();
+      alerts.add(key);
+      try{
+        const view=await getProactive();
+        const {quiet_start,quiet_end,enabled:running,paused}=view.settings;
+        if(!active||!subscribers.size||!enabled(category)||paused||!running||
+          withinQuietHours(new Date().getHours(),quiet_start,quiet_end))return;
+        const only=fullscreenOnly||view.activity==="quiet";
+        if(only&&!readPetPreferences().fullscreenReminders)return;
+        const ticket=crypto.randomUUID();
+        progress={ticket,path,expires:Date.now()+15000};
+        channel.postMessage({kind:"progress",ticket,reminder:label,fullscreenOnly:only} satisfies ChatMessage);
+      }catch{alerts.delete(key);}
+    }
+    const agendaDue=(event:Event)=>{
+      const data=(event as CustomEvent<{message:string;fullscreenOnly:boolean}>).detail;
+      if(/^([01]\d|2[0-3]):[0-5]\d (待办提醒|日程即将开始)$/.test(data.message))void alert("/today",data.message,data.fullscreenOnly);
+    };
+    window.addEventListener("yilian:pet-agenda-due",agendaDue);
     const stopEvents = () => { progress=undefined; events?.abort(); events = undefined; };
     void import("@tauri-apps/api/event")
       .then(({ listen }) => listen<boolean>("desktop-pet:open-changed", event => {
@@ -109,7 +141,9 @@ export function useDesktopPetChatBridge(mainSurface: boolean) {
             channel.postMessage({kind:"pressure",lowMemory:event.payload.low_memory===true} satisfies ChatMessage);
           }
           const notice = taskNotice(event);
-          if (notice) channel.postMessage({ kind: "task", notice } satisfies ChatMessage);
+          if(notice?.reminder){
+            void alert(event.type==="task.execution.waiting_approval"?"/system?card=approvals":"/automations",notice.label);
+          }else if(notice) channel.postMessage({ kind: "task", notice } satisfies ChatMessage);
         },undefined,state=>{
           if(state!=="connected")return;
           void managementRequest<{low_memory:boolean}>("GET","/api/v1/resources/policy").then(policy=>{
@@ -129,6 +163,7 @@ export function useDesktopPetChatBridge(mainSurface: boolean) {
     };
     channel.postMessage("sync-request");
     return () => {
+      window.removeEventListener("yilian:pet-agenda-due",agendaDue);
       if (forward === send) forward=undefined;
       active=false;
       unlisten?.(); unsubscribe(); stopEvents(); channel.close();
@@ -150,7 +185,8 @@ export function useDesktopPetChatActivity(onActivity: (activity: ConversationAct
       if (data === "sync-request") attach();
       else if (typeof data === "string" && data !== "sync") onActivity(data);
       else if (typeof data === "object" && data?.kind === "progress") {
-        onTask?.({label:data.today?"今日计划已准备好":"有新进展",open:()=>{
+        onTask?.({label:data.reminder??(data.today?"今日计划已准备好":"有新进展"),
+          reminder:!!data.reminder,fullscreenOnly:data.fullscreenOnly,open:()=>{
           channel.postMessage({kind:"open-progress",ticket:data.ticket} satisfies ChatMessage);
         }});
       }

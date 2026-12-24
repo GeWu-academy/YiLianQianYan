@@ -33,8 +33,8 @@ export function AccessScopeDialog({rule,onClose,onSave,initialAgentId,initialAge
  }
  return <Modal open title={initialAgentId?`${initialAgentLabel??initialAgentId} 的权限范围`:"权限作用范围"} onClose={onClose} size="md" footer={<><Button onClick={onClose} disabled={busy}>取消</Button><Button variant="primary" onClick={()=>void save()} loading={busy}>保存规则</Button></>}>
  <div className="grid gap-4">
- <label>操作<select className="settings-select" value={draft.permission_id} onChange={e=>change({permission_id:e.target.value as PermissionId})}>{accessPermissions.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
- <label>权限<select className="settings-select" value={draft.mode} onChange={e=>change({mode:e.target.value as AccessMode})}><option value="full">完全权限</option><option value="approve">需批准</option><option value="deny">禁止</option></select></label>
+ <label>操作<select className="settings-select" value={draft.permission_id} onChange={e=>change({permission_id:e.target.value as PermissionId,...(e.target.value==="skill.configure"&&draft.mode==="full"?{mode:"approve" as const}:{})})}>{accessPermissions.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+ <label>权限<select className="settings-select" value={draft.mode} onChange={e=>change({mode:e.target.value as AccessMode})}><option value="full" disabled={draft.permission_id==="skill.configure"}>{draft.permission_id==="skill.configure"?"触发规则始终需确认":"完全权限"}</option><option value="approve">需批准</option><option value="deny">禁止</option></select></label>
  <label>作用范围<select className="settings-select" value={draft.scope} onChange={e=>{
   const scope = e.target.value as AccessRule["scope"];
   const keepAgent = draft.scope !== "capability" && scope !== "capability";

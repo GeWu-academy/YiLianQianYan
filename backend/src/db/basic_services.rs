@@ -221,12 +221,7 @@ impl Database {
         base: &str,
         key: Option<&crate::integrations::secret::SecretRef>,
     ) -> Result<(), String> {
-        let secret = key
-            .map(serde_json::to_string)
-            .transpose()
-            .map_err(|e| e.to_string())?;
-        self.conn().execute("INSERT INTO cloud_search_config(singleton,provider,base_url,api_key_ref_json,updated_at) VALUES(1,?1,?2,?3,?4) ON CONFLICT(singleton) DO UPDATE SET provider=excluded.provider,base_url=excluded.base_url,api_key_ref_json=excluded.api_key_ref_json,updated_at=excluded.updated_at",params![provider,base,secret,chrono::Utc::now().timestamp_millis()]).map_err(|e|e.to_string())?;
-        Ok(())
+        crate::modules::cloud::search::SearchPool::save(self, provider, base, key, None)
     }
 }
 impl Database {

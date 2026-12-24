@@ -73,6 +73,7 @@ export function normalizeStoredTheme(raw: unknown): ThemeConfig {
     panelOpacity: typeof raw.panelOpacity === "number" ? Math.max(.35,Math.min(1,raw.panelOpacity)) : DEFAULT_THEME.panelOpacity,
     blur: typeof raw.blur === "number" ? Math.max(0,Math.min(24,raw.blur)) : DEFAULT_THEME.blur,
     brightness: typeof raw.brightness === "number" ? Math.max(.5,Math.min(1.5,raw.brightness)) : DEFAULT_THEME.brightness,
+    layoutDensity: raw.layoutDensity === "compact" ? "compact" : DEFAULT_THEME.layoutDensity,
     fontSize: rawPresetId === "cyrene-ripple" && raw.fontSize === 14 && !raw.typeScaleVersion
       ? DEFAULT_THEME.fontSize : typeof raw.fontSize === "number" ? Math.max(12, Math.min(20, raw.fontSize)) : DEFAULT_THEME.fontSize,
   };
@@ -143,7 +144,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setPreset = useCallback((id: PresetId) => {
     if (id === "custom") return;
     const preset = PRESETS[id];
-    setTheme({ ...preset, colors: { ...preset.colors }, customVars: {} });
+    setTheme((current) => ({
+      ...preset,
+      fontSize: current.fontSize,
+      layoutDensity: current.layoutDensity,
+      colors: { ...preset.colors },
+      customVars: {},
+    }));
   }, []);
 
   const setMode = useCallback((mode: ThemeMode) => {

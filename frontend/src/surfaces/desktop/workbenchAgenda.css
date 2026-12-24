@@ -1,0 +1,89 @@
+.dw-workbench[data-editing="false"] .dw-card[data-kind="agenda"][data-card] {
+  padding:0;container:agenda / size;display:block;
+  --dwa-ink:var(--accent-soft-fg);
+}
+.dw-agenda {display:flex;flex-direction:column;height:100%;min-width:0;padding:12px;gap:8px;background:color-mix(in srgb,var(--surface-solid) 82%,transparent);font-size:13px;line-height:1.4;}
+.dw-card[data-no-background="true"] .dw-agenda {background:none;}
+.dw-agenda button {border-radius:8px;transition:background-color var(--motion-fast,140ms);}
+.dw-agenda button:enabled:hover {background:var(--dw-highlight);}
+.dw-agenda button:focus-visible {outline:2px solid var(--dwa-ink);outline-offset:-2px;}
+.dw-agenda button:disabled {opacity:.7;}
+.dwa-heading,.dwa-tabs,.dwa-row,.dwa-empty {display:flex;align-items:center;}
+.dwa-heading {flex:none;gap:7px;min-height:28px;padding:1px 4px;color:var(--dwa-ink);}
+.dwa-heading > strong {font-size:15px;white-space:nowrap;color:var(--text-primary);margin-right:auto;}
+.dwa-heading .dwa-total,.dwa-link small,.dwa-empty {font-size:12px;color:var(--text-secondary);}
+.dwa-tabs {padding:2px;background:color-mix(in srgb,var(--dwa-ink) 8%,transparent);border-radius:10px;gap:2px;}
+.dwa-tabs button {flex:1;min-height:27px;color:var(--text-secondary);font-size:12px;font-weight:550;white-space:nowrap;}
+.dwa-tabs b {font-variant-numeric:tabular-nums;}
+.dwa-tabs button[aria-pressed=true] {background:var(--surface-solid);box-shadow:0 1px 4px rgb(0 0 0/.08);color:var(--dwa-ink);}
+.dwa-list {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+.dwa-row {gap:3px;min-height:49px;}
+.dwa-row + .dwa-row {border-top:1px solid var(--border-soft);}
+.dwa-row .dwa-check {flex:none;display:grid;place-items:center;width:27px;height:32px;color:var(--dwa-ink);}
+.dwa-link {flex:1;min-width:0;text-align:left;padding:5px 3px;}
+.dwa-link b,.dwa-link small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.dwa-link b {font-weight:600;}
+.dwa-link small {margin-top:2px;font-variant-numeric:tabular-nums;}
+.dwa-sooner {flex:none;font-size:12px;padding:4px 6px;white-space:nowrap;}
+.dwa-error {color:var(--danger-fg);background:color-mix(in srgb,var(--danger-fg) 9%,transparent);border-radius:7px;}
+.dwa-sooner {color:var(--dwa-ink);}
+.dwa-empty {height:100%;justify-content:center;gap:6px;}
+.dwa-heading .dwa-mini {display:none;}
+@container agenda (width < 260px) {
+ .dw-agenda {padding:7px;gap:4px;}
+ .dwa-heading .dwa-total {display:none;}
+ .dwa-row .due-badge {padding-inline:5px;gap:2px;min-width:0;}
+ .dwa-row .due-badge strong {font-size:18px;}
+ .dwa-row .due-badge:is([data-when="today"],[data-when="tomorrow"]) strong {font-size:14px;}
+ .dwa-row .due-badge:not([data-when="overdue"]) .due-prefix {display:none;}
+ .dwa-tabs button {font-size:11px;}
+}
+@container agenda (height < 168px) {
+ .dw-agenda {padding:6px;gap:3px;}
+ .dwa-row {min-height:38px;}
+ .dwa-link {padding:2px;}
+}
+@container agenda (width < 225px) {
+ .dw-agenda {padding-inline:5px;}
+ .dwa-row {gap:1px;}
+ .dwa-row .dwa-check {width:21px;}
+ .dwa-link {padding-inline:2px;}
+ .dwa-row .due-badge[data-compact=true] {min-width:42px;gap:2px;padding-inline:4px;}
+ .dwa-row .due-badge[data-when=overdue] {min-width:0;display:grid;grid-template-columns:auto auto;line-height:1;}
+ .dwa-row .due-badge[data-when=overdue] .due-prefix {grid-column:1/-1;font-size:11px;}
+}
+@container agenda (width < 175px) or (height < 118px) {
+ .dw-agenda {justify-content:center;padding:2px;}
+ .dwa-list,.dwa-tabs,.dwa-error {display:none;}
+ .dwa-heading {height:100%;justify-content:center;gap:4px;}
+ .dwa-heading > strong {margin-right:0;font-size:13px;}
+ .dwa-heading:has(.dwa-mini) .dwa-total {display:none;}
+ .dwa-heading .dwa-mini {display:inline-flex;}
+}
+@container agenda (width < 175px) {
+ .dwa-heading {flex-direction:column;}
+ .dwa-heading svg:last-child {display:none;}
+}
+@container agenda (width < 175px) and (height < 90px) {
+ .dwa-heading:has(.dwa-mini) {flex-direction:row;}
+ .dwa-heading:has(.dwa-mini) > strong {display:none;}
+}
+@container agenda (width < 90px) {
+ .dwa-heading > strong {display:none;}
+ .dwa-heading:has(.dwa-mini) svg {display:none;}
+ .dwa-heading .dwa-mini {font-size:11px;padding:2px 3px;gap:1px;min-width:0;}
+ .dwa-heading .dwa-mini .due-prefix {display:none;}
+ .dwa-heading .dwa-mini strong {display:inline;margin:0;font-size:16px;}
+ .dwa-heading {padding:0;gap:1px;}
+ .dwa-heading .dwa-mini[data-when="overdue"] .due-prefix {display:block;flex-basis:100%;}
+ .dwa-heading .dwa-mini[data-when="overdue"] {flex-wrap:wrap;white-space:normal;}
+}
+@media (prefers-reduced-motion:reduce) {.dw-agenda button {transition:none;}}
+
+.dwa-list{scrollbar-color:color-mix(in srgb,var(--dw-ink) 26%,transparent) transparent}
+.dwa-list::-webkit-scrollbar{width:4px}
+.dwa-list::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text-primary) 25%,transparent);border-radius:8px}
+.dwa-list::-webkit-scrollbar-button{display:none}
+.dwa-row[data-due-now=true] .dwa-link small{font-weight:600}
+.dw-workbench .dwa-row .dwa-link b{display:-webkit-box;white-space:normal;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.28}
+@container agenda (height<350px){.dw-workbench .dwa-row .dwa-link b{-webkit-line-clamp:1}}

@@ -65,7 +65,8 @@ pub struct NativeSoftwareHost {
     dock_sync_pending: AtomicBool,
     embedding_paused: AtomicBool,
     #[cfg(all(debug_assertions, feature = "native-browser-fixture"))]
-    dispatch_pause: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
+    pub(crate) dispatch_pause:
+        Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
 }
 struct NativeChange<'a>(&'a AtomicUsize);
 impl Drop for NativeChange<'_> {
@@ -179,14 +180,6 @@ impl NativeSoftwareHost {
     pub fn suspend_embedding(&self) -> Result<(), String> {
         self.embedding_paused.store(true, Ordering::SeqCst);
         self.restore_embedded()
-    }
-    #[cfg(all(debug_assertions, feature = "native-browser-fixture"))]
-    pub fn fixture_pause_next_control(
-        &self,
-        reached: std::sync::mpsc::Sender<()>,
-        resume: std::sync::mpsc::Receiver<()>,
-    ) {
-        *self.dispatch_pause.lock().expect("fixture dispatch lock") = Some((reached, resume));
     }
     fn before_dispatch(&self) -> Result<(), SoftwareError> {
         #[cfg(all(debug_assertions, feature = "native-browser-fixture"))]

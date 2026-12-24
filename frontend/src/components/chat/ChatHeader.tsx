@@ -1,26 +1,20 @@
 import { Link, useParams } from "react-router-dom";
 import type { ReactNode, RefObject } from "react";
 import {
-  ChevronDown,
+  X,
   GitBranch,
-  ListTree,
-  Package,
   PanelLeft,
   PanelRight,
-  Workflow as WorkflowIcon,
 } from "lucide-react";
-import type { Workflow } from "../../api/client";
 import type { AgentRunState } from "../../features/execution/model";
 import { Badge } from "../ui";
-import { ComposerPopover } from "./ComposerPopover";
-import { ComposerOption } from "./ComposerOption";
 import { AGENT_STATUS_LABELS } from "./agentStatus";
 
 interface ChatHeaderProps {
   title: string;
   connection: AgentRunState["connection"];
-  activeWorkflow: Workflow | null;
-  workflows: Workflow[];
+  waiting?: "等你回答" | "待审批";
+  templateName?: string;
   executionCount: number;
   showConversationToggle: boolean;
   showExecutionToggle: boolean;
@@ -29,7 +23,7 @@ interface ChatHeaderProps {
   executionToggleRef?: RefObject<HTMLButtonElement>;
   onToggleConversations: () => void;
   onToggleExecution: () => void;
-  onSelectWorkflow: (workflow: Workflow | null) => void;
+  onClearTemplate: () => void;
   finished?: boolean;
   panelControls?: ReactNode;
   home?: boolean;
@@ -50,8 +44,8 @@ const CONNECTION_META: Record<
 export default function ChatHeader({
   title,
   connection,
-  activeWorkflow,
-  workflows,
+  waiting,
+  templateName,
   executionCount,
   showConversationToggle,
   showExecutionToggle,
@@ -60,7 +54,7 @@ export default function ChatHeader({
   executionToggleRef,
   onToggleConversations,
   onToggleExecution,
-  onSelectWorkflow,
+  onClearTemplate,
   finished = false,
   panelControls,
   home = false,
@@ -69,7 +63,7 @@ export default function ChatHeader({
   const {id: conversationId} = useParams();
   const connectionMeta = CONNECTION_META[connection];
   const connectionNeedsAttention = connection === "error" || connection === "interrupted" || connection === "connecting";
-  const statusMeta = finished && !connectionNeedsAttention
+  const statusMeta = waiting ? {label:waiting, color:"bg-[var(--accent)]"} : finished && !connectionNeedsAttention
     ? { label: AGENT_STATUS_LABELS.finished, color: "bg-[var(--text-faint)]" }
     : connectionMeta;
 
@@ -96,15 +90,10 @@ export default function ChatHeader({
         </h1>
       </div>
 
-      <ComposerPopover label="切换工作流" className={"chat-header-workflow"+(activeWorkflow?"":" chat-no-workflow")}
-        trigger={<><WorkflowIcon size={14} aria-hidden="true" /><span className="chat-header-action-label truncate">{activeWorkflow?.name || "无工作流"}</span><ChevronDown className="chat-header-action-label" size={13} aria-hidden="true" /></>}>
-        {close => <div className="composer-menu-options" role="group" aria-label="可用工作流">
-          <ComposerOption icon={ListTree} label="不使用工作流" description="直接在当前对话中执行" selected={!activeWorkflow} onClick={() => { onSelectWorkflow(null); close(); }} />
-          {workflows.map(workflow => <ComposerOption key={workflow.id} icon={workflow.is_builtin ? Package : WorkflowIcon}
-            label={workflow.name} description={workflow.nodes.length ? `${workflow.nodes.length} 个步骤` : "对话工作流"}
-            selected={activeWorkflow?.id === workflow.id} onClick={() => { onSelectWorkflow(workflow); close(); }} />)}
-        </div>}
-      </ComposerPopover>
+      {templateName && <button type="button" onClick={onClearTemplate} title="取消本次模板，恢复自动分配"
+        aria-label={`取消本次模板 ${templateName}`} className="inline-flex max-w-[38%] shrink-0 items-center gap-1 rounded-lg p-1.5 text-xs text-[var(--accent)] hover:bg-[var(--panel-hover)]">
+        <span className="truncate">仅本次 · {templateName}</span><X size={14} className="shrink-0" aria-hidden="true" />
+      </button>}
 
       <div className="chat-header-actions ml-auto flex shrink-0 items-center gap-2">
         {panelControls}

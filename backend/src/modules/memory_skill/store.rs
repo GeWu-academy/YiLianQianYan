@@ -127,7 +127,7 @@ impl ManagedSkillStore {
     }
 }
 
-fn validate_skill_name(name: &str) -> Result<(), SkillManagementError> {
+pub(crate) fn validate_skill_name(name: &str) -> Result<(), SkillManagementError> {
     if name.is_empty() {
         return Err(SkillManagementError::EmptyName);
     }

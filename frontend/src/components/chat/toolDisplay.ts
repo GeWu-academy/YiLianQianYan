@@ -1,6 +1,12 @@
 import type { ToolCallRecord } from "../../types";
 
 const TOOL_LABELS: Record<string, string> = {
+  ask_user: "询问补充信息",
+  create_document: "生成可预览附件",
+  subagent_interaction_research: "知澜 · 核对资料",
+  subagent_interaction_creative: "墨绫 · 审阅内容",
+  subagent_interaction_development: "星枢 · 复核技术方案",
+  ai_search: "联网搜索",
   software_sessions: "可用软件窗口",
   software_observe: "观察软件窗口",
   software_control: "操作软件控件",
@@ -15,6 +21,8 @@ const TOOL_LABELS: Record<string, string> = {
   grep: "搜索内容",
   glob: "查找文件",
   http_request: "网络请求",
+  web_fetch: "读取网页或仓库文件",
+  install_skill: "安装工作区技能",
   visible_browser_tabs: "查看浏览器标签",
   visible_browser_open: "打开内置网页",
   visible_browser_navigate: "前往网页",
@@ -23,10 +31,13 @@ const TOOL_LABELS: Record<string, string> = {
   visible_browser_fill: "填写网页内容",
   visible_browser_scroll: "滚动网页",
   visible_browser_capture: "截取当前网页",
-  open_url: "打开网站",
+  open_url: "网页预览",
   open_application: "打开应用",
   load_skill: "加载技能",
-  write_todos: "更新计划",
+  list_skills: "查看可用技能",
+  set_skill_trigger: "设置技能自动触发",
+  write_todos: "记录本轮进度",
+  schedule_todo: "保存到今日计划",
   save_memory: "保存长期记忆",
   update_memory: "纠正或撤回记忆",
   process: "进程管理",
@@ -103,6 +114,12 @@ export function formatToolActionSummary(
   const url = stringArg(args, "url", "uri", "href");
   const query = stringArg(args, "query", "pattern", "text");
   const application = stringArg(args, "application", "app");
+  const skill = stringArg(args, "name");
+  if (normalizedName === "load_skill" && skill) return oneLine(`加载技能 · ${skill}${args.part ? " / " + args.part : ""}`);
+  if (normalizedName === "list_skills") return query ? oneLine(`查找技能 · ${query}`) : "查看本轮可用技能";
+  if (normalizedName === "set_skill_trigger" && skill) return oneLine(`${args.enabled ? "启用" : "关闭"} · ${args.label}时自动加载 ${skill}`);
+  if (normalizedName === "web_fetch" && url) return oneLine(`读取 ${displayUrl(url)}`);
+  if (normalizedName === "install_skill" && path) return oneLine(`安装技能到 ${path}`);
 
   if (normalizedName === "software_wechat_send") return "核对微信收件人并仅发送一条消息";
   if (normalizedName === "software_wechat_draft") return "填写微信草稿，不发送";
@@ -137,7 +154,9 @@ export function formatToolActionSummary(
     return oneLine(`请求网络资源：${displayUrl(url)}`);
   }
   if (normalizedName === "open_url" && url) {
-    return oneLine(`打开网站：${displayUrl(url)}`);
+    const label=args.mode==="play"?"播放网页视频":args.mode==="pause"?"暂停视频":args.mode==="resume"?"继续播放":
+      args.mode==="external"?"在系统浏览器打开":"预览网页";
+    return oneLine(`${label}：${displayUrl(url)}`);
   }
   if (normalizedName === "open_application" && application) {
     return oneLine(`打开应用：${application}`);

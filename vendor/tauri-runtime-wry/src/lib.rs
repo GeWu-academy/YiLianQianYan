@@ -4370,6 +4370,36 @@ fn handle_event_loop<T: UserEvent>(
         on_close_requested(callback, id, windows);
       }
       Message::Window(id, WindowMessage::Destroy) => {
+        // A child of a different process can lose its HWND without receiving
+        // WM_DESTROY when that process exits. Dropping Tao's Window would post
+        // to the dead HWND and never release the label in Tauri's manager.
+        #[cfg(windows)]
+        {
+          let detached = windows.0.borrow().get(&id).and_then(|entry| {
+            let hwnd = HWND(entry.inner.as_ref()?.hwnd() as _);
+            let mut pid = 0;
+            unsafe {
+              windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+                hwnd,
+                Some(&mut pid),
+              );
+            }
+            (pid != std::process::id())
+              .then(|| (entry.label.clone(), entry.window_event_listeners.clone()))
+          });
+          if let Some((label, listeners)) = detached {
+            callback(RunEvent::WindowEvent {
+              label,
+              event: WindowEvent::Destroyed,
+            });
+            for handler in listeners.lock().unwrap().values() {
+              handler(&WindowEvent::Destroyed);
+            }
+            let old = windows.0.borrow_mut().remove(&id);
+            drop(old);
+            return;
+          }
+        }
         on_window_close(id, windows);
       }
       Message::UserEvent(t) => callback(RunEvent::UserEvent(t)),

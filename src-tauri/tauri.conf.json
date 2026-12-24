@@ -32,6 +32,11 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "windows": {
+      "nsis": {
+        "languages": ["SimpChinese"]
+      }
+    },
     "resources": {
       "../LICENSE": "LICENSE",
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
@@ -39,6 +44,7 @@
       "../vendor/tauri-runtime-wry/LICENSE_MIT": "licenses/tauri-runtime-wry/LICENSE_MIT",
       "../skills/code-reviewer/": "bundled-skills/code-reviewer/",
       "../skills/doc-writer/": "bundled-skills/doc-writer/",
+      "../skills/qq-history/": "bundled-skills/qq-history/",
       "../skills/python-expert/": "bundled-skills/python-expert/"
     },
     "icon": [

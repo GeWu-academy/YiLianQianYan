@@ -9,10 +9,23 @@ pub(crate) enum Kind {
     Conversation,
     Approval,
     Clock,
+    Agenda,
     Application,
     Game,
     Folder,
     Grid,
+    GameShelf,
+    PhotoWall,
+    MusicVisualizer,
+}
+
+impl Kind {
+    fn media(self) -> bool {
+        matches!(
+            self,
+            Self::GameShelf | Self::PhotoWall | Self::MusicVisualizer
+        )
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -114,7 +127,7 @@ pub(super) fn name_ok(s: &str) -> bool {
 
 impl Layout {
     pub fn validate(&self) -> Result<(), Error> {
-        if !matches!(self.version, 1..=4) {
+        if !matches!(self.version, 1..=5) {
             return Err(Error::Version);
         }
         if self.pages.is_empty() {
@@ -160,7 +173,9 @@ impl Layout {
                         .as_deref()
                         .is_some_and(|g| !local_groups.contains(g))
                     || card.resource_id.as_deref().is_some_and(|id| !id_ok(id))
-                    || (matches!(card.kind, Kind::Clock | Kind::Grid) && card.resource_id.is_some())
+                    || ((card.kind.media()
+                        || matches!(card.kind, Kind::Clock | Kind::Agenda | Kind::Grid))
+                        && card.resource_id.is_some())
                     || card.cover_id.as_deref().is_some_and(|id| {
                         !matches!(card.kind, Kind::Game | Kind::Folder) || !id_ok(id)
                     })
@@ -169,13 +184,19 @@ impl Layout {
                 }
                 let right = u32::from(card.x) + u32::from(card.w);
                 let bottom = u32::from(card.y) + u32::from(card.h);
-                if !(1..=6).contains(&card.w) || card.h == 0 || right > 48 || bottom > 256 {
+                let max_width = if card.kind.media() { 12 } else { 6 };
+                if !(1..=max_width).contains(&card.w) || card.h == 0 || right > 48 || bottom > 256 {
                     return Err(Error::Invalid("卡片超出可用网格"));
                 }
                 if !card.shortcuts.is_empty() {
                     let mut ids = HashSet::new();
-                    if card.kind != Kind::Grid
-                        || card.shortcuts.len() > usize::from(card.w) * usize::from(card.h)
+                    // A shelf scrolls horizontally. Resizing it never drops games.
+                    let capacity = match card.kind {
+                        Kind::GameShelf => 256,
+                        Kind::Grid => usize::from(card.w) * usize::from(card.h),
+                        _ => 0,
+                    };
+                    if card.shortcuts.len() > capacity
                         || card
                             .shortcuts
                             .iter()
@@ -224,6 +245,15 @@ impl Layout {
     }
 
     pub fn with_version(mut self) -> Self {
+        if self
+            .pages
+            .iter()
+            .flat_map(|p| &p.cards)
+            .any(|c| c.kind.media())
+        {
+            self.version = 5;
+            return self;
+        }
         if self
             .pages
             .iter()

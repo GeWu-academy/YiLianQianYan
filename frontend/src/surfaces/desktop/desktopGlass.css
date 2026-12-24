@@ -238,18 +238,7 @@
     transition:background-position 230ms ease-out;
   }
   .dw-workbench[data-motion="true"] .dw-card:is(:hover,:has(:focus-visible))::after { background-position:76% 72%; }
-  .dw-workbench[data-motion="true"][data-editing="false"] :is(.dw-card > .dw-shortcut-icon, .dw-slot-art) {
-    transition: transform 215ms cubic-bezier(.22,.86,.27,1.25);
-  }
-  .dw-workbench[data-motion="true"][data-editing="false"] .dw-card:has(.dw-open-card:is(:hover,:focus-visible)) > .dw-shortcut-icon,
-  .dw-workbench[data-motion="true"][data-editing="false"] .dw-slot:enabled:is(:hover,:focus-visible) .dw-slot-art {
-    transform: translateY(-2px) scale(1.065);
-  }
-  .dw-workbench[data-motion="true"][data-editing="false"] .dw-card:has(.dw-open-card:active) > .dw-shortcut-icon,
-  .dw-workbench[data-motion="true"][data-editing="false"] .dw-slot:enabled:active .dw-slot-art {
-    transform: scale(.93);
-    transition: transform 80ms ease-out;
-  }
+
 }
 .dw-workbench[data-editing="false"] .dw-slot:enabled:hover {
   background: radial-gradient(ellipse, color-mix(in srgb, var(--surface-solid) 42%, transparent), transparent 72%);

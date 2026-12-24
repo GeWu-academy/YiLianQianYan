@@ -115,6 +115,47 @@ async fn surface_icons_and_pixel_offsets_round_trip_in_one_revision() {
 }
 
 #[tokio::test]
+async fn media_widgets_keep_independent_bindings_when_resized_and_reopened() {
+    let fixture = Fixture::new();
+    let routes = build_router(fixture.server());
+    let initial = ok(&routes, "GET", "", Value::Null).await;
+    let scope = &initial["scope"];
+    let mut layout = initial["layout"].clone();
+    let games: Vec<_> = (0..40).map(|i| format!("0-{i:016x}")).collect();
+    layout["pages"][0]["cards"] = json!([
+        {"id":"games","kind":"game_shelf","x":0,"y":0,"w":8,"h":5,"shortcuts":games},
+        {"id":"photos","kind":"photo_wall","x":8,"y":0,"w":6,"h":5},
+        {"id":"music","kind":"music_visualizer","x":8,"y":5,"w":6,"h":4},
+        {"id":"collection-apps","kind":"grid","x":0,"y":5,"w":4,"h":4,"shortcuts":[games[0]]}
+    ]);
+    let saved = ok(&routes, "PUT", "", put(scope, 0, &layout)).await;
+    assert_eq!(saved["layout"]["version"], 5);
+    let mut resized = saved["layout"].clone();
+    resized["pages"][0]["cards"][0]["w"] = 5.into();
+    ok(&routes, "PUT", "", put(scope, 1, &resized)).await;
+    drop(routes);
+    let reopened = build_router(fixture.server());
+    let snapshot = ok(&reopened, "GET", "", Value::Null).await;
+    assert_eq!(snapshot["layout"], resized);
+    for (index, ids) in [
+        (0, json!([games[0], games[0]])),
+        (0, json!(["not-an-id"])),
+        (1, json!([games[0]])),
+        (3, json!(games)),
+    ] {
+        let mut bad = resized.clone();
+        bad["pages"][0]["cards"][index as usize]["shortcuts"] = ids;
+        assert!(
+            !call(&reopened, "PUT", "", put(&snapshot["scope"], 2, &bad))
+                .await
+                .0
+                .is_success()
+        );
+    }
+    assert_eq!(ok(&reopened, "GET", "", Value::Null).await["revision"], 2);
+}
+
+#[tokio::test]
 async fn editable_grids_round_trip_and_folder_creation_commits_with_the_layout() {
     let fixture = Fixture::new();
     let routes = build_router(fixture.server());

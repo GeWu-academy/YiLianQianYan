@@ -17,6 +17,7 @@
     "@tauri-apps/plugin-shell": "^2.3.5",
     "@xyflow/react": "12.11.6",
     "clsx": "^2.1.1",
+    "katex": "0.16.47",
     "lucide-react": "^0.400.0",
     "pixi-live2d-display": "0.5.0-beta",
     "pixi.js": "7.4.3",
@@ -25,6 +26,7 @@
     "react-markdown": "^9.0.1",
     "react-router-dom": "^6.30.6",
     "remark-gfm": "^4.0.1",
+    "remark-math": "6.0.0",
     "vosk-browser": "0.0.8",
     "zustand": "^4.5.4"
   },

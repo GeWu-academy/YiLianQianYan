@@ -3,11 +3,22 @@ import { areMessageBubblePropsEqual } from "./MessageBubble";
 import messageBubbleSource from "./MessageBubble.tsx?raw";
 import conversationMarkdownSource from "./ConversationMarkdown.tsx?raw";
 import messageListSource from "./MessageList.tsx?raw";
+import TurnRecovery from "./TurnRecovery";
 import type { Message } from "../../types";
 import { renderToStaticMarkup } from "react-dom/server";
 import MessageBubble from "./MessageBubble";
 import StreamingText from "./StreamingText";
 import { createElement } from "react";
+import { MemoryRouter } from "react-router-dom";
+
+it("links saved agenda receipts from both versions, including conversations without execution metadata", () => {
+  for (const result of ["已加入今日计划", "已加入待办", "这条待办已在清单中", "未能保存待办"]) {
+    const reply: Message = {id:"receipt", role:"assistant", content:result, created_at:1,
+      process:{tools:[{toolCallId:"agenda-1",name:"schedule_todo",result}]}};
+    const html=renderToStaticMarkup(createElement(MemoryRouter,{},createElement(MessageBubble,{message:reply})));
+    expect(html.includes("/today?view=agenda"),result).toBe(!result.startsWith("未能"));
+  }
+});
 
 const message: Message = {
   id: "assistant-1",
@@ -100,9 +111,15 @@ describe("MessageBubble render boundary", () => {
   });
 
   it("shows a readable error message and keeps raw fields in an error log", () => {
-    expect(messageListSource).toContain("presentExecutionError(error)");
-    expect(messageListSource).toContain("presentation.message");
-    expect(messageListSource).toContain("查看错误日志");
-    expect(messageListSource).toContain("presentation.technical");
+    expect(messageListSource).toContain("<TurnRecovery");
+    const markup = renderToStaticMarkup(createElement(TurnRecovery, {
+      messages: [], error: JSON.stringify({code:"ETIMEDOUT",message:"timeout on request 5012"}),
+    }));
+    const [notice, log] = markup.split("<details>");
+    expect(notice).toContain("操作等待超时");
+    expect(notice).not.toContain("timeout on request 5012");
+    expect(log).toContain("查看错误日志");
+    expect(log).toContain("ETIMEDOUT");
+    expect(log).toContain("timeout on request 5012");
   });
 });

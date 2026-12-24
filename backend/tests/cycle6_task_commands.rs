@@ -142,6 +142,46 @@ fn resume_uses_persisted_control_and_continues_pending_and_paused_work() {
 }
 
 #[test]
+fn resume_after_reload_preserves_verified_work_and_does_not_duplicate_attempts() {
+    let (database, events, runtime, graph) = setup();
+    let done = runtime
+        .start_execution(&graph, &id("done"), 1, 101)
+        .unwrap();
+    runtime
+        .complete_execution(
+            &graph,
+            &done.id,
+            json!({"verified": true}),
+            ValidationPolicy::StructuredResult,
+            102,
+        )
+        .unwrap();
+    let active = runtime
+        .start_execution(&graph, &id("active"), 1, 103)
+        .unwrap();
+    TaskCommandService::new(runtime).pause(&graph, 104).unwrap();
+
+    let reloaded = TaskWorldRuntime::new(&database, events).unwrap();
+    let service = TaskCommandService::new(reloaded);
+    service.resume(&graph, 105).unwrap();
+    service.resume(&graph, 106).unwrap();
+
+    let history = |node| database.load_node_executions(&graph, &id(node)).unwrap();
+    let verified = history("done");
+    assert_eq!(verified.len(), 1);
+    assert_eq!(verified[0].id, done.id);
+    assert_eq!(verified[0].status, NodeExecutionStatus::Succeeded);
+    let resumed = history("active");
+    assert_eq!(resumed.len(), 2);
+    assert_eq!(resumed[0].id, active.id);
+    assert_eq!(resumed[0].status, NodeExecutionStatus::Cancelled);
+    assert_eq!(resumed[1].status, NodeExecutionStatus::Dispatching);
+    let pending = history("pending");
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].status, NodeExecutionStatus::Dispatching);
+}
+
+#[test]
 fn resume_redrives_ready_work_even_when_control_is_already_running() {
     let (_database, _events, runtime, graph) = setup();
     let service = TaskCommandService::new(runtime.clone());

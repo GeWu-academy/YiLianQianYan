@@ -62,6 +62,9 @@ pub(super) fn install(
                     return Ok(());
                 };
                 args.SetHandled(true)?;
+                if !popup_host.tabs.lock().unwrap().get(&popup_tab).is_some_and(|s|s.ready) {
+                    return Ok(());
+                }
                 let mut uri = PWSTR::null();
                 args.Uri(&mut uri)?;
                 let url = webview2_com::take_pwstr(uri);

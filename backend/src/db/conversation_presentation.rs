@@ -200,6 +200,31 @@ mod tests {
     }
 
     #[test]
+    fn quoted_followups_preserve_initial_and_renamed_titles() {
+        let db = Database::new(std::path::Path::new(":memory:")).unwrap();
+        let id = db.create_conversation("新对话").unwrap().id;
+        db.accept_conversation_turn(&input(&id, "initial")).unwrap();
+        assert_eq!(db.get_conversation(&id).unwrap().title, "查看附件");
+        for (key, title) in [
+            ("quoted", "查看附件"),
+            ("named", "项目周报"),
+            ("reset", "新对话"),
+        ] {
+            if key != "quoted" {
+                db.update_conversation_title(&id, title).unwrap();
+            }
+            let mut followup = input(&id, key);
+            followup.content = "> 成本和风险\n\n请展开说明".into();
+            db.accept_conversation_turn(&followup).unwrap();
+            assert_eq!(db.get_conversation(&id).unwrap().title, title);
+        }
+        let custom = db.create_conversation("评审材料").unwrap().id;
+        db.accept_conversation_turn(&input(&custom, "custom"))
+            .unwrap();
+        assert_eq!(db.get_conversation(&custom).unwrap().title, "评审材料");
+    }
+
+    #[test]
     fn attachments_belong_to_the_exact_message_after_bindings_change() {
         let db = Database::new(std::path::Path::new(":memory:")).unwrap();
         let id = db.create_conversation("桌面附件").unwrap().id;

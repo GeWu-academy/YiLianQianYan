@@ -1,8 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { buildThemeVariables } from "./applyTheme";
+import { describe, expect, it, vi } from "vitest";
+import { applyThemeToDom, buildThemeVariables } from "./applyTheme";
 import { DEFAULT_THEME } from "./presets";
 
 describe("Cyrene semantic variables", () => {
+  it("switches layout density on the document without changing the selected text size", () => {
+    const root = { dataset: {} as DOMStringMap, classList: { toggle: vi.fn() }, style: { setProperty: vi.fn() } };
+    vi.stubGlobal("document", { documentElement: root });
+    try {
+      for (const layoutDensity of ["compact", "standard"] as const) {
+        root.style.setProperty.mockClear();
+        applyThemeToDom({ ...DEFAULT_THEME, fontSize: 17, layoutDensity }, "dark");
+        expect(root.dataset.layoutDensity).toBe(layoutDensity);
+        expect(root.style.setProperty).toHaveBeenCalledWith("--font-size-body", "17px");
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("selects the matching built-in background and uses a supplied custom image", () => {
     const custom = { ...DEFAULT_THEME, bgMode: "image" as const };
     const base = import.meta.env.BASE_URL;

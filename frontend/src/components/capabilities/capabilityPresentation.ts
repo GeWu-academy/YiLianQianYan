@@ -47,6 +47,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   "desktop.observe": "观察桌面",
   "desktop.interact": "操作桌面",
   "skill.load": "加载技能",
+  "skill.configure": "设置技能触发规则",
   "mcp.invoke": "调用 MCP 工具",
   "agent.delegate": "委派 Agent",
   "messaging.read": "读取渠道消息与联系人",

@@ -8,20 +8,7 @@ import SettingsDialogLayout from "./SettingsDialogLayout";
 type Kind="chat"|"stt"|"tts"|"search"|"vision"|"image"|"embedding";
 const cards=[{id:"chat",title:"对话模型",description:"选择厂商、模型和密钥，直接开始对话",icon:BrainCircuit},{id:"stt",title:"语音识别",description:"选择本地或云端识别模型",icon:Mic},{id:"tts",title:"语音合成",description:"配置朗读模型、音色与试听",icon:Volume2},{id:"search",title:"联网搜索",description:"查询公开信息并返回来源",icon:Search},{id:"vision",title:"图像识别",description:"上传图像，验证真实视觉理解",icon:ScanEye},{id:"image",title:"图像生成",description:"从提示词生成可查看的图像",icon:ImagePlus},{id:"embedding",title:"向量模型",description:"独立配置知识检索的向量空间",icon:Database}] as const;
 interface Props {modelPanel:ReactNode;renderVoice:(side:"stt"|"tts")=>ReactNode;embeddingPanel:ReactNode;onSave?:()=>Promise<void>;saving?:boolean;dirty?:boolean}
-const searchProviders = [
-  { value: "anysearch", label: "AnySearch", baseUrl: "https://api.anysearch.com" },
-  { value: "tavily", label: "Tavily", baseUrl: "https://api.tavily.com" },
-  { value: "brave", label: "Brave Search", baseUrl: "https://api.search.brave.com" },
-  { value: "bocha", label: "博查", baseUrl: "https://api.bochaai.com" },
-  { value: "deepseek", label: "DeepSeek 搜索 API", baseUrl: "https://api.deepseek.com/v1" },
-];
-
-interface SearchConfig {
-  provider: string;
-  base_url: string;
-  configured: boolean;
-  provider_account_id: string | null;
-}
+import {searchOrder,searchProviders,searchProviderName,type SearchConfig} from "../../../api/cloud";
 
 export function SearchPanel({ onClose }: { onClose?: () => void } = {}) {
   const [config, setConfig] = useState<SearchConfig | null>(null);
@@ -54,6 +41,7 @@ export function SearchPanel({ onClose }: { onClose?: () => void } = {}) {
     setBusy(operation);
     setError("");
     setNotice("");
+    setResults(null);
     try {
       await action();
     } catch (cause) {
@@ -68,6 +56,7 @@ export function SearchPanel({ onClose }: { onClose?: () => void } = {}) {
     await run("save", async () => {
       const saved = await managementRequest<SearchConfig>("PUT", "/api/search/config", {
         provider: config.provider,
+        auto_switch: config.auto_switch,
         base_url: config.base_url,
         provider_account_id: config.provider_account_id,
         credential_mode: config.provider_account_id ? "account" : "direct",
@@ -83,7 +72,7 @@ export function SearchPanel({ onClose }: { onClose?: () => void } = {}) {
   }
 
   const unsaved = Boolean(key || clear || (config && savedConfig && (
-    config.provider !== savedConfig.provider || config.base_url !== savedConfig.base_url || config.provider_account_id !== savedConfig.provider_account_id
+    config.auto_switch !== savedConfig.auto_switch || config.provider !== savedConfig.provider || config.base_url !== savedConfig.base_url || config.provider_account_id !== savedConfig.provider_account_id
   )));
   return (
     <SettingsDialogLayout title="联网搜索" onClose={onClose} closeDisabled={busy === "save"} unsaved={unsaved} error={error} notice={notice}
@@ -93,7 +82,9 @@ export function SearchPanel({ onClose }: { onClose?: () => void } = {}) {
           <Select label="搜索厂商" options={searchProviders} value={config.provider} onChange={(event) => {
             const provider = searchProviders.find((item) => item.value === event.target.value);
             if (!provider) return;
-            setConfig({ provider: provider.value, base_url: provider.baseUrl, configured: false, provider_account_id: null });
+            const known=config.providers?.find(p=>p.provider===provider.value);
+            setConfig({ ...config, ...(known ?? {provider:provider.value,base_url:provider.baseUrl,configured:false,official:true,provider_account_id:null}) });
+            setResults(null);
             setKey("");
             setClear(false);
             setNotice("");
@@ -112,6 +103,18 @@ export function SearchPanel({ onClose }: { onClose?: () => void } = {}) {
             onChange={(event) => { setKey(event.target.value); setNotice(""); }}
             hint={config.configured ? "密钥已配置，留空沿用。" : undefined} />}
 
+          <div className="rounded-xl border border-[var(--border-soft)] p-3 space-y-2">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={config.auto_switch} onChange={e=>setConfig({...config,auto_switch:e.target.checked})}/>
+              搜索失败时自动切换
+            </label>
+            <p className="settings-help break-words" aria-live="polite">{searchOrder(config).map(searchProviderName).join(" → ")}</p>
+            <p className="settings-help">{config.auto_switch
+              ? "保存后优先使用当前厂商。限流、额度不足、超时或无结果时，依次向已保存的备用服务发送同一查询，可能产生费用。"
+              : "仅使用当前厂商。其他已保存的配置会保留。"}</p>
+            {config.auto_switch && searchOrder(config).length===1 && <p className="settings-help">切换厂商并分别保存密钥，即可增加备用服务。</p>}
+            {config.providers?.some(p=>p.official===false) && <p className="settings-help">聊天工具仅支持官方地址。自定义地址可在搜索页使用。</p>}
+          </div>
           <details className="u2-disclosure">
             <summary>高级选项</summary>
             <div className="space-y-3 pt-2">
@@ -132,8 +135,11 @@ export function SearchPanel({ onClose }: { onClose?: () => void } = {}) {
               <Input label="测试查询" value={query} onChange={(event) => setQuery(event.target.value)} hint="使用已保存的搜索配置。" />
               <Button variant="secondary" size="sm" disabled={busy !== null || !query.trim()} onClick={() => void run("test", async () => {
                 setResults(null);
-                const response = await managementRequest<{ results: NonNullable<typeof results> }>("POST", "/api/search", { query, max_results: 3 });
+                const response = await managementRequest<{ results: NonNullable<typeof results>; provider?:string; attempts?:string[] }>("POST", "/api/search", { query, max_results: 3 });
                 setResults(response.results);
+                if(response.provider)setNotice((response.attempts?.length??0)>1
+                  ? "已自动切换 · "+response.attempts!.map(searchProviderName).join(" → ")
+                  : "本次使用 "+searchProviderName(response.provider));
               })}>{busy === "test" ? "正在搜索…" : "发送真实搜索请求"}</Button>
               {results?.length === 0 && <p className="settings-help" role="status">没有搜索结果。</p>}
               {results?.map((result) => <article key={result.url} className="glass-card break-words rounded-lg border border-[var(--border-soft)] p-3">

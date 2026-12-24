@@ -8,7 +8,8 @@ import { createInitialAgentRunState, createInitialAgentWorkspaceState, reduceAge
 import { createDecisionGate } from "./decisionGate";
 import { reconcilePersistedApproval } from "./approvalReconciliation";
 import type { AgentRunState } from "./model";
-import { projectConversationMessages } from "./conversationProcess";
+import type { AnswerSession } from "./answerSession";
+import { projectConversationMessages, questionReply, teamAnswer } from "./conversationProcess";
 
 export type ConversationActivity = "idle" | "thinking" | "speaking" | "waiting" | "succeeded" | "failed";
 
@@ -35,6 +36,8 @@ interface RuntimeDependencies {
   stopGeneration: (id: string) => Promise<unknown>;
   setWorkspaceMode: (id: string, mode: WorkspaceMode) => Promise<{ mode: WorkspaceMode }>;
   onApprovals?: (id: string, approvals: PendingApproval[]) => void;
+  onQuestionChange?: () => void;
+  answerSession?: () => Promise<AnswerSession|undefined>;
 }
 export interface SubmittedTurn {
   text: string;
@@ -54,20 +57,24 @@ export interface ConversationRuntimeSnapshot {
   historyMutation: string | null;
   affectedUserMessageId: string | null;
   modelRoute: AgentEvent | null;
+  recoveryNotice?: string;
   conversation: Conversation | null;
   pendingApprovals: PendingApproval[];
   pendingInputs: ConversationInput[];
+  answerDraft?: UserInputAnswer;
   resolving: Record<string, boolean>;
   workspaceMode: WorkspaceMode;
   modeChanging: boolean;
   modeError: string | null;
   modeNotice: { mode: WorkspaceMode; reason: string; automatic: boolean } | null;
-  interaction: Pick<AgentEvent, "exchange" | "scope"> | null;
+  interaction: import("../../api/chat").TurnTools | null;
   steeringTurnId: string | null;
   live: boolean;
 }
 interface RuntimeEntry {
   snapshot: ConversationRuntimeSnapshot;
+  drafts?: AnswerSession;
+  retiredQuestion?: string;
   listeners: Set<() => void>;
   revision: number;
   refreshVersion: number;
@@ -79,6 +86,28 @@ interface RuntimeEntry {
   requestRejected: boolean;
   optimisticMessageId: string | null;
   poll: ReturnType<typeof setTimeout> | null;
+}
+
+function sameQuestion(a?:ConversationInput,b?:ConversationInput) {
+  return a?.conversation_id===b?.conversation_id && a?.question_id===b?.question_id && a?.revision===b?.revision && a?.run_id===b?.run_id && a?.tool_call_id===b?.tool_call_id;
+}
+
+// A restored execution sidebar contains the whole conversation. A continuation
+// must retain the current question's earlier tools without replaying older ones.
+function resumeTurn(snapshot: ConversationRuntimeSnapshot): AgentRunState {
+  const { messages, run, pendingApprovals } = snapshot;
+  const owner = [...messages].reverse().find(message => message.role === "user");
+  const turn = messages.slice(owner ? messages.indexOf(owner) + 1 : 0);
+  const current = new Set(turn.flatMap(message => message.process?.tools.map(tool => tool.toolCallId) ?? []));
+  for (const approval of pendingApprovals) current.add(approval.tool_call_id);
+  const persisted = new Set(snapshot.conversation?.execution_history?.map(record => record.toolCallId));
+  const order = run.order.filter(id => run.records[id].name !== "ask_user" && (current.has(id) || !persisted.has(id)));
+  return {
+    ...createInitialAgentRunState(run.conversationId), connection:"connecting",
+    order, records: Object.fromEntries(order.map(id => [id,run.records[id]])),
+    nextSequence: run.nextSequence,
+    reasoning: run.reasoning || turn.find(message => message.process?.reasoning)?.process?.reasoning || "",
+  };
 }
 
 /** Conversation transports and execution outlive every page that observes them. */
@@ -99,7 +128,7 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
     if (!value) {
       value = {
         snapshot: { messages: [], run: createInitialAgentRunState(id), loading: false, error: null,
-          finished: false, lastSubmittedText: "", lastSubmission: null, retryMessageId: null, historyMutation: null, affectedUserMessageId: null, modelRoute: null, conversation: null, pendingApprovals: [], pendingInputs: [], resolving: {},
+          finished: false, lastSubmittedText: "", lastSubmission: null, retryMessageId: null, historyMutation: null, affectedUserMessageId: null, modelRoute: null, recoveryNotice: undefined, conversation: null, pendingApprovals: [], pendingInputs: [], resolving: {},
           workspaceMode: "auto", modeChanging: false, modeError: null, modeNotice: null, interaction: null, steeringTurnId: null, live: false },
         listeners: new Set(), revision: 0, refreshVersion: 0, streaming: false, streamError: null,
         submittedAt: null, previousRunStartedAt: null, accepted: false, requestRejected: false, optimisticMessageId: null, poll: null,
@@ -110,7 +139,27 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
   }
   function publish(id: string, patch: Partial<ConversationRuntimeSnapshot>) {
     const value = entry(id);
+    const previous = value.snapshot.pendingInputs[0];
+    const next = patch.pendingInputs?.[0];
+    const changed = patch.pendingInputs !== undefined && !sameQuestion(previous,next);
+    if (changed) {
+      if (previous) value.drafts?.save(previous, undefined);
+      patch.answerDraft = undefined;
+      if(next && dependencies.answerSession) {
+        void dependencies.answerSession().then(drafts => {
+          if (!drafts || !sameQuestion(value.snapshot.pendingInputs[0],next)) return;
+          value.drafts=drafts;
+          // This request can finish after the user has already started typing.
+          if(value.snapshot.answerDraft)drafts.save(next,value.snapshot.answerDraft);
+          else {
+            const restored=drafts.read(next);
+            if(restored)publish(id,{answerDraft:restored});
+          }
+        }).catch(()=>undefined);
+      }
+    } else if (previous && patch.answerDraft) value.drafts?.save(previous,patch.answerDraft);
     value.snapshot = { ...value.snapshot, ...patch };
+    if (changed) dependencies.onQuestionChange?.();
     if (patch.pendingApprovals) dependencies.onApprovals?.(id, patch.pendingApprovals);
     value.listeners.forEach((listener) => listener());
   }
@@ -129,7 +178,7 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
     const revision = value.revision;
     const version = ++value.refreshVersion;
     try {
-      const [conversation, approvals, pendingInputs] = await Promise.all([
+      const [conversation, approvals, inputs] = await Promise.all([
         dependencies.loadConversation(id), dependencies.listPendingApprovals(), dependencies.listConversationInputs(id),
       ]);
       if (value.streaming || revision !== value.revision || version !== value.refreshVersion) return;
@@ -156,11 +205,19 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
           approval_id: approval.approval_id, risk_level: approval.risk_level, reason: approval.reason });
       }
       const status = conversation.run_status;
+      const pendingInputs = inputs.filter(question=>question.conversation_id===id && question.status==="pending" && question.question_id!==value.retiredQuestion);
+      if (value.snapshot.pendingInputs.length && !pendingInputs.length && !value.streaming) {
+        // A different window may have answered while this request was in flight.
+        value.streamError = null;
+      }
       const failed = status === "failed" || status === "interrupted";
       const terminal = status === "completed" || failed || status === "cancelled";
       const persistedCurrentRun = value.submittedAt !== null && conversation.run_started_at != null
         && conversation.run_started_at >= value.submittedAt && conversation.run_started_at !== value.previousRunStartedAt;
       const latestUser = [...conversation.messages].reverse().find((message) => message.role === "user");
+      // A different window can start a new request without sending this runtime its route event.
+      const sameRequest = value.snapshot.interaction && latestUser
+        && latestUser.id === [...value.snapshot.messages].reverse().find(message => message.role === "user")?.id;
       const retryMessageId = failed && !value.requestRejected && (value.submittedAt === null || value.accepted || persistedCurrentRun)
         ? latestUser?.id ?? null : null;
       if (status === "completed" && !value.requestRejected && (value.accepted || persistedCurrentRun)) value.streamError = null;
@@ -171,6 +228,7 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
       const lastSubmission = completedCurrentRun ? null : pendingSubmission ? value.snapshot.lastSubmission : failed && latestUser && !value.snapshot.lastSubmission
         ? { text: latestUser.content, attachments: latestUser.attachments ?? [] } : value.snapshot.lastSubmission;
       publish(id, { conversation, run, messages: projectConversationMessages(conversation), live: false,
+        interaction: sameRequest ? value.snapshot.interaction : null,
         workspaceMode: conversation.workspace_mode ?? value.snapshot.workspaceMode,
         loading: status === "running", error: value.streamError || run.terminalError, pendingApprovals, pendingInputs, retryMessageId,
         lastSubmittedText: pendingSubmission ? value.snapshot.lastSubmittedText : latestUser?.content ?? value.snapshot.lastSubmittedText,
@@ -201,6 +259,16 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
     if (incoming.request_rejected) value.requestRejected = true;
     const run = reduceAgentEvent(previous.run, incoming);
     const patch: Partial<ConversationRuntimeSnapshot> = { run };
+    if (incoming.type === "recovery_scheduled") {
+      const { attempt, delay_seconds: seconds } = incoming.args ?? {};
+      if (typeof attempt === "number" && typeof seconds === "number") {
+        patch.recoveryNotice = `已保存进度，等待 ${seconds} 秒后自动续办（第 ${attempt} 次）`;
+      }
+    } else if (incoming.type === "recovery_resuming") {
+      patch.recoveryNotice = "正在从已保存的步骤继续执行…";
+    } else if (previous.recoveryNotice && ["done","error","tool_start","token","approval_required","user_input_required"].includes(incoming.type)) {
+      patch.recoveryNotice = undefined;
+    }
     if (incoming.type === "connected" && incoming.user_message_id && value.optimisticMessageId) {
       patch.messages = previous.messages.map((message) => message.id === value.optimisticMessageId ? { ...message, id: incoming.user_message_id! } : message);
       value.optimisticMessageId = null;
@@ -211,12 +279,29 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
         ...previous.messages, { id: incoming.message_id, role: "user", content: incoming.result, created_at: Date.now() },
       ];
     }
+    if (incoming.type === "tool_end" && incoming.tool_name==="schedule_todo" && incoming.status==="success" && typeof window!=="undefined") {
+      window.dispatchEvent(new Event("yilian:plan-changed"));
+      if(window.__TAURI_INTERNALS__){
+        const plan=new BroadcastChannel("yilian:plan-updates");
+        plan.postMessage("changed");
+        plan.close();
+      }
+    }
     if (incoming.type === "workspace_mode" && incoming.mode) {
       patch.workspaceMode = incoming.mode;
       patch.modeNotice = { mode: incoming.mode, reason: incoming.reason || "", automatic: incoming.automatic === true };
     }
     if (incoming.type === "interaction_route") {
-      patch.interaction = { exchange: incoming.exchange, scope: incoming.scope };
+      const {agent_id,exchange,scope,available_tools,unavailable_tool_reasons,role_label,workflow_id,workflow_label,workflow_source,skill_rule,reasons}=incoming;
+      if(reasons?.includes("steering_read_only") && previous.interaction){
+        const excluded={...previous.interaction.unavailable_tool_reasons};
+        for(const name of previous.interaction.available_tools??[]){
+          if(!available_tools?.includes(name))excluded[name]="你已补充只读要求，本轮不再提供此工具。";
+        }
+        patch.interaction={...previous.interaction,scope,available_tools,reasons,unavailable_tool_reasons:excluded};
+      }else{
+        patch.interaction = {agent_id,exchange,scope,available_tools,unavailable_tool_reasons,role_label,workflow_id,workflow_label,workflow_source,skill_rule,reasons};
+      }
     }
     if (incoming.type === "approval_required" && incoming.approval_id) {
       const risk = incoming.risk_level;
@@ -228,10 +313,25 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
     }
     if (incoming.type === "user_input_required" && incoming.args) {
       const question = incoming.args as unknown as ConversationInput;
-      patch.pendingInputs = [question]; patch.loading = false;
+      if (question.conversation_id !== id || question.status !== "pending" || question.question_id===value.retiredQuestion) return;
+      patch.pendingInputs = [question]; patch.loading = false; patch.resolving = {};
     }
     if (incoming.type === "user_input_resolved") {
-      patch.pendingInputs = previous.pendingInputs.filter((question) => question.question_id !== incoming.args?.question_id);
+      const question = previous.pendingInputs[0];
+      if (!question || question.question_id !== incoming.args?.question_id ||
+          (incoming.args?.run_id && incoming.args.run_id !== question.run_id) ||
+          (incoming.tool_call_id && incoming.tool_call_id !== question.tool_call_id)) return;
+      value.retiredQuestion=question.question_id;
+      if (previous.answerDraft && previous.resolving[question.question_id]) {
+        patch.messages = [...previous.messages, {
+          id: "reply:" + question.question_id, role: "tool", content: "", created_at: Date.now(),
+          tool_call_id: question.tool_call_id, tool_name: "ask_user",
+          reply: questionReply(question, previous.answerDraft),
+        }];
+      }
+      patch.pendingInputs = [];
+      patch.resolving = {};
+      patch.loading = true;
     }
     if (incoming.type === "approval_resolved") {
       patch.pendingApprovals = previous.pendingApprovals.filter((approval) => approval.approval_id !== incoming.approval_id);
@@ -242,9 +342,21 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
       patch.modelRoute = { ...incoming, interrupted_content: before && next && before !== next ? `${before}\n\n────────\n\n${next}` : next || before };
     }
     if (incoming.type === "done") {
-      const message: Message = { id: incoming.message_id || crypto.randomUUID(), role: "assistant", content: run.content,
-        created_at: Date.now(), process: { reasoning: run.reasoning || undefined, tools: toToolCallRecords(run).map(record => ({ ...record, execution: record })) } };
-      patch.messages = previous.messages.some((item) => item.id === message.id) ? previous.messages : [...previous.messages, message];
+      const tools = toToolCallRecords(run).map(record => ({ ...record, execution: record }));
+      const message: Message = { id: incoming.message_id || crypto.randomUUID(), role: "assistant", content: teamAnswer(run.content, tools, false, [...previous.messages].reverse().find(item => item.role === "user")?.content),
+        created_at: Date.now(), process: { reasoning: run.reasoning || undefined, tools } };
+      if (!previous.messages.some(item => item.id === message.id)) {
+        // A paused turn can already have an empty, process-only placeholder.
+        // Move its receipts to the completed reply, leaving earlier turns alone.
+        const owner = [...previous.messages].reverse().find(item => item.role === "user");
+        const boundary = owner ? previous.messages.indexOf(owner) : -1;
+        const messages = previous.messages.flatMap((item,index) => {
+          if (index <= boundary || item.role !== "assistant" || !item.process) return [item];
+          if (!item.process.tools.every(call => run.records[call.toolCallId])) return [item];
+          return item.content ? [{ ...item, process: undefined }] : [];
+        });
+        patch.messages = [...messages,message];
+      }
       patch.loading = false;
       patch.finished = true;
     }
@@ -313,7 +425,7 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
       const approvalIds = new Set(run.order.map((recordId) => run.records[recordId].approvalId));
       publish(id, {
         conversation, run, messages: projectConversationMessages(conversation),
-        loading: false, live: false, finished: false, modelRoute: null, retryMessageId: null, resolving: {},
+        loading: false, live: false, finished: false, modelRoute: null, recoveryNotice: undefined, interaction: null, retryMessageId: null, resolving: {},
         pendingApprovals: value.snapshot.pendingApprovals.filter((approval) => approvalIds.has(approval.approval_id)),
         pendingInputs: conversation.run_status === "waiting_input" ? value.snapshot.pendingInputs : [],
         lastSubmittedText: [...conversation.messages].reverse().find((message) => message.role === "user")?.content ?? "",
@@ -336,12 +448,13 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
     const [id, value] = match;
     if (value.snapshot.historyMutation) throw new Error("正在处理消息");
     const revision = start(id);
-    publish(id, { resolving: { ...value.snapshot.resolving, [approvalId]: true } });
+    publish(id, { run: resumeTurn(value.snapshot), resolving: { ...value.snapshot.resolving, [approvalId]: true } });
     try {
       const submit = decision === "approve" ? dependencies.approveAction : dependencies.rejectAction;
       await submit(approvalId, id, (incoming) => { if (revision === value.revision) event(id, incoming); });
       if (revision === value.revision) event(id, { type: "stream_end", conversation_id: id });
     } catch (error) {
+      if (revision !== value.revision) throw error;
       value.streaming = false;
       publish(id, { loading: false, resolving: {}, error: error instanceof Error ? error.message : "审批请求失败" });
       if (activityConversation === id && revision === value.revision) {
@@ -384,24 +497,47 @@ export function createConversationRuntime(dependencies: RuntimeDependencies) {
       const requestOptions = { ...options, workspace_mode: options?.workspace_mode ?? value.snapshot.workspaceMode };
       const messageId = crypto.randomUUID();
       value.optimisticMessageId = messageId;
-      publish(id, { run: { ...createInitialAgentRunState(id), connection: "connecting" }, modelRoute: null, interaction: null,
+      publish(id, { run: { ...createInitialAgentRunState(id), connection: "connecting" }, modelRoute: null, recoveryNotice: undefined, interaction: null,
         workspaceMode: requestOptions.workspace_mode,
         lastSubmittedText: text, lastSubmission: { text, workflowId, options: requestOptions, attachments: attachments ?? [] }, messages: [...value.snapshot.messages, { id: messageId, role: "user", content: text, created_at: Date.now(), attachments }] });
       dependencies.sendMessage(text, id, (incoming) => { if (revision === value.revision) event(id, incoming); }, workflowId, requestOptions);
       return true;
     },
+    editAnswer(id: string, question: ConversationInput, draft: UserInputAnswer) {
+      const { snapshot } = entry(id);
+      const current = snapshot.pendingInputs[0];
+      if (!sameQuestion(current,question) || question.conversation_id!==id || question.revision !== draft.revision || snapshot.resolving[question.question_id]) return;
+      publish(id, {answerDraft:draft});
+    },
     answer(id: string, question: ConversationInput, answer: UserInputAnswer) {
       const value = entry(id);
-      if (value.streaming || value.snapshot.historyMutation || question.conversation_id !== id || !value.snapshot.pendingInputs.some((item) => item.question_id === question.question_id)) return false;
+      const current = value.snapshot.pendingInputs[0];
+      if (value.streaming || value.snapshot.historyMutation || question.conversation_id !== id ||
+        !sameQuestion(current,question) || question.revision!==answer.revision) return false;
       const revision = start(id);
-      publish(id, { resolving: { ...value.snapshot.resolving, [question.question_id]: true } });
-      dependencies.answerConversationInput(question.question_id, answer, (incoming) => { if (revision === value.revision) event(id, incoming); }, id);
+      publish(id, { answerDraft:answer, resolving: { ...value.snapshot.resolving, [question.question_id]: true },
+        run: resumeTurn(value.snapshot) });
+      try {
+        dependencies.answerConversationInput(question.question_id, answer, (incoming) => { if (revision === value.revision) event(id, incoming); }, id);
+      } catch (error) {
+        if (revision === value.revision) {
+          event(id,{type:"error",conversation_id:id,error:error instanceof Error?error.message:"回答未发送，请重试。",request_rejected:true});
+          event(id,{type:"stream_end",conversation_id:id});
+        }
+        return false;
+      }
       return true;
     },
     decide(approval: PendingApproval, decision: "approve" | "reject") { return decisions.submit(approval.approval_id, decision); },
     async stop(id: string) {
       const revision = entry(id).revision;
-      await dependencies.stopGeneration(id);
+      const result = await dependencies.stopGeneration(id) as {status?:string;error?:string}|null;
+      if (revision !== entry(id).revision) return;
+      if (result === null || result?.status === "error") {
+        publish(id, {error: result?.error || "停止请求失败，请重试。"});
+        return;
+      }
+      entry(id).streamError = null;
       if (activityConversation === id && revision === entry(id).revision) {
         activityConversation = null;
         publishActivity("idle");

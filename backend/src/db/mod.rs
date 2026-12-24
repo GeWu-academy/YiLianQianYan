@@ -10,6 +10,7 @@ pub mod basic_services;
 pub mod browser_sites;
 pub mod channel_robot;
 pub mod channels;
+pub(crate) mod chat_annotations;
 pub mod cloud;
 pub mod connector_messages;
 pub mod connectors;
@@ -126,6 +127,9 @@ impl Database {
             include_str!("cli_chat_turns.sql"),
         ))?;
         db.initialize_conversation_lanes()?;
+        // Source discovery also runs before the first ordinary chat turn.
+        db.initialize_conversation_goal_bindings()
+            .map_err(rusqlite::Error::InvalidParameterName)?;
         db.initialize_conversation_inputs()?;
         db.initialize_conversation_outputs()?;
         db.initialize_rich_components()?;
@@ -150,6 +154,25 @@ impl Database {
         ))?;
         db.initialize_memory_activity()?;
         db.initialize_memory_graph_versions()?;
+        db.apply_product_migration(&migrations::MigrationSpec::new(
+            1191,
+            "1191_chat_annotations",
+            migrations::MigrationOwner::V1TaskWorld,
+            include_str!("chat_annotations.sql"),
+        ))?;
+        db.apply_product_migration(&migrations::MigrationSpec::new(
+            1192,
+            "1192_proactive_message_sources",
+            migrations::MigrationOwner::V1TaskWorld,
+            "CREATE TABLE proactive_message_sources(
+                 post_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+                 goal_id TEXT NOT NULL, source_chat TEXT NOT NULL, cue_id TEXT NOT NULL,
+                 subject_id TEXT NOT NULL, kind TEXT NOT NULL
+             );
+             CREATE TRIGGER proactive_source_post_deleted AFTER DELETE ON messages BEGIN
+                DELETE FROM proactive_message_sources WHERE post_id=OLD.id;
+             END;",
+        ))?;
         db.initialize_memory_candidates()?;
         db.initialize_memory_graph()?;
         db.initialize_knowledge_build_schema()?;

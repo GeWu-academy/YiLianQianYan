@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectConversationMessages } from "./conversationProcess";
+import { projectConversationMessages, teamAnswer } from "./conversationProcess";
 import type { Conversation } from "../../types";
 const conversation: Conversation = { id: "c", title: "test", created_at: 1, updated_at: 4, messages: [
   { id: "u", role: "user", content: "read", created_at: 1 },
@@ -8,6 +8,35 @@ const conversation: Conversation = { id: "c", title: "test", created_at: 1, upda
   { id: "answer", role: "assistant", content: "answer", created_at: 3 },
 ], message_reasoning: { call: "real provider thinking" }, execution_history: [{ toolCallId: "tool", name: "read_file", args: { path: "a.txt" }, executionStatus: "succeeded", approvalStatus: "not_required", verificationStatus: "passed", sequence: 1, result: "actual file" }] };
 describe("conversation process projection", () => {
+  it("shows a successful second opinion instead of a verbatim echo, without misrepresenting a failed review", () => {
+    const prompt="请解释这个变量，const name = 'Maria';";
+    const receipt={toolCallId:"team-code",name:"subagent_interaction_development",args:{task:prompt},status:"success" as const};
+    const call={...receipt,execution:receipt,result:"变量 name 的值是 Maria。"};
+    expect(teamAnswer(prompt,[call],false,prompt)).toBe("成员复核意见\n\n变量 name 的值是 Maria。");
+    expect(teamAnswer(prompt,[{...call,execution:{...receipt,status:"error"}}],false,prompt)).toContain("没有可用");
+    expect(teamAnswer(prompt,[{...call,result:prompt}],false,prompt)).toContain("没有可用");
+    expect(teamAnswer("回答："+prompt,[call],false,prompt)).toBe("回答："+prompt);
+    const task=prompt+"\n本机算术核对结果为 11 - 4 = 7。请核验问题中的数量关系，保留准确数值。";
+    expect(teamAnswer(prompt,[{...call,execution:{...receipt,args:{task}}}],false,prompt)).toBe("本机复算　11 - 4 = 7。");
+  });
+  it("keeps the original transcript but uses the team answer in the conversation and its actions", () => {
+    const tool = {toolCallId:"team-review",name:"subagent_interaction_research",args:{},status:"success" as const};
+    const raw = "<tool_response>\n本机算术核对结果为 81 ÷ 9 = 9。请核验问题中的数量关系，保留准确数值。</tool_response>";
+    const transcript = { ...conversation, messages: [
+      conversation.messages[0],
+      { ...conversation.messages[1], tool_calls:[tool] },
+      { ...conversation.messages[3], content:raw },
+    ]};
+    expect(projectConversationMessages(transcript)[1].content).toBe("81 ÷ 9 = 9。");
+    expect(transcript.messages[2].content).toBe(raw);
+    for (let i=1; i<=raw.length; i++) {
+      expect(teamAnswer(raw.slice(0,i),[tool],true)).not.toMatch(/<|请核验/);
+    }
+    expect(teamAnswer(raw,[])).toBe(raw);
+    expect(teamAnswer(raw,[{...tool, name:"read_file"}])).toBe(raw);
+    expect(teamAnswer("示例 "+raw,[tool])).toBe("示例 "+raw);
+    expect(teamAnswer("<tool_response>原文在附件中。</tool_response>",[tool])).toBe("原文在附件中。");
+  });
   it("restores actual reasoning and tool lifecycle onto the corresponding answer", () => {
     const messages = projectConversationMessages(conversation);
     expect(messages.map(message => message.id)).toEqual(["u", "answer"]);

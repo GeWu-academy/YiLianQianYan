@@ -31,6 +31,8 @@ export interface Message {
   tool_calls?: ToolCallRecord[];
   tool_call_id?: string;
   tool_name?: string;
+  /** A confirmed ask_user exchange, rendered separately from executable tools. */
+  reply?: { title: string; answer: string | null };
   created_at: number;
   process?: ConversationProcess;
   attachments?: AttachmentReference[];

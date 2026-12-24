@@ -90,6 +90,15 @@ async function saveModelRecord(key: string, record: PetModelPackage | Blob | nul
   }
 }
 
+export function loadPetIllustration() {
+  return readModelRecord<Blob>("illustration");
+}
+
+export async function savePetIllustration(blob: Blob | null) {
+  await saveModelRecord("illustration",blob);
+  localStorage.setItem(PET_MODEL_CHANGE,crypto.randomUUID());
+}
+
 export function loadPetModel(): Promise<PetModelPackage | null> {
   return readModelRecord<PetModelPackage>(MODEL_KEY);
 }

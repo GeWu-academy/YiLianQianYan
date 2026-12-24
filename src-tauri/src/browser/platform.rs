@@ -139,6 +139,15 @@ pub async fn evaluate(
     expression: String,
     cancel: tokio_util::sync::CancellationToken,
 ) -> Result<Value, String> {
+    evaluate_in_world(view, expression, cancel, false).await
+}
+
+pub(super) async fn evaluate_in_world(
+    view: &Webview,
+    expression: String,
+    cancel: tokio_util::sync::CancellationToken,
+    user_gesture: bool,
+) -> Result<Value, String> {
     let tree = cdp_cancellable(
         view,
         "Page.getFrameTree",
@@ -164,7 +173,7 @@ pub async fn evaluate(
     let value = cdp_cancellable(
         view,
         "Runtime.evaluate",
-        serde_json::json!({"contextId":id,"expression":expression,"returnByValue":true}),
+        serde_json::json!({"contextId":id,"expression":expression,"returnByValue":true,"userGesture":user_gesture}),
         Some(cancel),
     )
     .await?;
@@ -255,6 +264,7 @@ pub async fn harden(
     callback: std::sync::Arc<dyn Fn(NativeStatus) + Send + Sync>,
     host: super::NativeBrowserHost,
     target: super::BrowserTarget,
+    preview: bool,
 ) -> Result<(), String> {
     use webview2_com::{
         HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
@@ -311,7 +321,10 @@ pub async fn harden(
                 let settings = core.Settings()?;
                 settings.SetIsWebMessageEnabled(false)?;
                 settings.SetAreHostObjectsAllowed(false)?;
-                settings.SetAreDefaultScriptDialogsEnabled(true)?;
+                settings.SetAreDefaultScriptDialogsEnabled(!preview)?;
+                if preview {
+                    core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
+                }
                 settings.SetAreDevToolsEnabled(false)?;
                 settings.SetAreDefaultContextMenusEnabled(true)?;
                 settings.SetIsZoomControlEnabled(true)?;
@@ -402,6 +415,7 @@ pub async fn harden(
     _callback: std::sync::Arc<dyn Fn(NativeStatus) + Send + Sync>,
     _host: super::NativeBrowserHost,
     _target: super::BrowserTarget,
+    _preview: bool,
 ) -> Result<(), String> {
     Err("The isolated native browser is currently supported on Windows only".into())
 }

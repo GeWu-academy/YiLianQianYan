@@ -1,0 +1,31 @@
+.wp-list {display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;min-width:0;max-width:100%;}
+.wp-list .wp-link {
+  width:min(100%,520px);min-width:0;display:flex;flex-direction:column;align-items:stretch;
+  padding:0;border:1px solid var(--border-soft);background:var(--surface-solid);
+  border-radius:15px;text-align:left;overflow:hidden;cursor:pointer;
+  box-shadow:0 2px 5px #231c4710,0 7px 24px #20175108;container:wp / inline-size;
+}
+.wp-link .wp-frame {display:grid;place-items:center;aspect-ratio:8/5;background:var(--surface-muted);overflow:hidden;}
+.wp-frame img {display:block;width:100%;height:100%;object-fit:contain;max-height:none;margin:0;border-radius:0;}
+.wp-loading,.wp-unavailable {display:flex;gap:7px;align-items:center;color:var(--text-secondary);font-size:var(--font-size-meta);padding:12px;}
+.wp-caption,.wp-action {display:flex;align-items:center;}
+.wp-caption {gap:10px;padding:10px 13px;min-height:48px;color:var(--text-secondary);border-top:1px solid var(--border-soft);}
+.wp-caption:only-child {border:0;}
+.wp-text {flex:1;min-width:0;display:grid;gap:2px;line-height:1.35;}
+.wp-text b,.wp-text small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wp-text b {color:var(--text-primary);font-size:var(--font-size-control);font-weight:600;}
+.wp-text small {color:var(--text-secondary);font-size:var(--font-size-meta);}
+.wp-action {gap:3px;color:var(--accent-soft-fg);font-size:var(--font-size-meta);font-weight:600;white-space:nowrap;}
+.wp-list .wp-link:hover {border-color:var(--accent-primary);box-shadow:0 4px 15px #4533691f;}
+.wp-list .wp-link:hover .wp-caption {background:var(--accent-soft);}
+.wp-list .wp-link:focus-visible {outline:2px solid var(--accent-primary);outline-offset:3px;}
+@container wp (width < 340px) {
+  .wp-caption {gap:6px;padding:9px;}
+  .wp-caption>svg {display:none;}
+  .wp-action {font-size:13px;}
+}
+@media(prefers-reduced-motion:no-preference){
+  .wp-link,.wp-caption {transition:background-color 150ms ease,border-color 150ms ease,box-shadow 160ms ease;}
+  .wp-action svg {transition:transform 160ms ease;}
+  .wp-link:hover .wp-action svg {transform:translate(1px,-1px);}
+}

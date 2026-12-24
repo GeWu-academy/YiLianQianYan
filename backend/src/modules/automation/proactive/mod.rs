@@ -1,8 +1,12 @@
 //! Profile-local follow-up state. All writers take the same per-server lock.
+pub(crate) mod continuity;
 mod control;
 pub(crate) mod day;
 mod dialogue;
 mod discovery;
+mod initiative;
+#[cfg(test)]
+mod initiative_tests;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -26,6 +30,9 @@ const SOURCES: [&str; 8] = [
 ];
 #[derive(Default)]
 pub(crate) struct Runtime {
+    // Only the resolver can issue a correction. One pending binding per conversation.
+    pub(crate) agenda_requests:
+        parking_lot::Mutex<HashMap<String, crate::tools::schedule_todo::Pending>>,
     lock: tokio::sync::Mutex<()>,
     running: parking_lot::Mutex<Option<(String, CancellationToken)>>,
     wake: tokio::sync::Notify,
@@ -108,6 +115,10 @@ struct Goal {
     conversation_id: Option<String>,
     review: Option<String>,
     automation_id: Option<String>,
+    #[serde(default)]
+    later_until: i64,
+    #[serde(default)]
+    joined: bool,
 }
 impl Goal {
     fn open(&self) -> bool {
@@ -149,6 +160,12 @@ pub(crate) struct State {
     receipts: HashMap<String, String>,
     #[serde(skip)]
     present: std::collections::HashSet<String>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    invitation: Option<initiative::Invitation>,
+    #[serde(default)]
+    home_after: i64,
+    #[serde(default)]
+    last_personal_chat: String,
 }
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -222,6 +239,7 @@ impl State {
             g.finding = f;
             g.status = "tracking".into();
             g.review = None;
+            g.joined = false;
             self.record(i, "updated", "有新的依据，已合并到原目标", at);
             return Some(i);
         }
@@ -237,6 +255,8 @@ impl State {
             conversation_id: None,
             review: None,
             automation_id: None,
+            later_until: 0,
+            joined: false,
         });
         self.record(i, "created", summary, at);
         Some(i)

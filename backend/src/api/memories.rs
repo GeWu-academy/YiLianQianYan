@@ -670,7 +670,6 @@ mod companion_tests;
 mod tests {
     use super::*;
     use crate::app::state::AppServer;
-    use crate::db::MessageRow;
     use crate::safety::ControlSession;
 
     fn test_server(label: &str) -> (Arc<AppServer>, std::path::PathBuf, String) {
@@ -763,9 +762,10 @@ mod tests {
             server.db.get_memory(&manual.id).unwrap().content,
             "updated manual knowledge"
         );
-        delete_handler(State(server.clone()), Path(manual.id.clone()))
+        let Json(deleted) = delete_handler(State(server.clone()), Path(manual.id.clone()))
             .await
             .unwrap();
+        assert_eq!(deleted["status"], "deleted");
         assert!(server.db.find_memory(&manual.id).unwrap().is_none());
     }
 
@@ -1071,7 +1071,6 @@ mod tests {
     #[test]
     fn hybrid_retrieval_with_embedding_boosts_vector_match() {
         let (server, db_path, conv_id) = test_server("hybrid-vector");
-        let q_embed = vec![1.0_f32, 0.0, 0.0];
 
         // Memory A: high vector match, low lexical
         let id_a = seed_memory(&server.db, &conv_id, "knowledge", "完全不同的话题", 1);

@@ -80,6 +80,8 @@ impl RainmeterAction {
 #[cfg(windows)]
 #[path = "desktop_wallpaper_windows.rs"]
 mod platform;
+#[cfg(windows)]
+pub(crate) use platform::glass_source;
 
 #[cfg(not(windows))]
 mod platform {

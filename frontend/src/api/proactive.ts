@@ -40,6 +40,7 @@ export interface Activity {
   kind: string;
 }
 export interface Snapshot {
+  invitation?: Invitation;
   settings: Settings;
   goals: Goal[];
   events: Activity[];
@@ -47,15 +48,24 @@ export interface Snapshot {
   activity: "idle" | "busy" | "quiet" | "unknown";
   used_today: number;
 }
+export interface Invitation {
+  goal_id: string | null;
+  conversation_id: string | null;
+  subject: string;
+  thought: string;
+  question: string;
+}
 export type GoalAction = "mute" | "unmute" | "stop" | "reopen" | "done" | "review" | "chat" | "delegate";
 export type ProactiveInput =
+  | { action:"later"; id?: string }
+  | { action:"join"; id?: string; note: string }
   | { action:"configure"; settings:Settings }
   | { action:"pause" | "resume" | "scan" }
-  | { action:"create"; title:string; workspace_id?:string }
+  | { action:"create"; title:string; workspace_id?:string; source?: {conversation_id:string; message_id:string} }
   | { action:GoalAction; id:string }
   | { action:"feedback"; id:string; note:string };
 
-async function snapshot(input?: ProactiveInput): Promise<Snapshot> {
+async function snapshot(input?: ProactiveInput | {action:"check_in"}): Promise<Snapshot> {
   const reply = await requestResult<Snapshot>(input ? "POST" : "GET", "/api/proactive", input);
   if (!reply.ok) throw new Error(reply.error);
   if (!reply.data?.settings || !Array.isArray(reply.data.goals) || !Array.isArray(reply.data.events)) {
@@ -64,6 +74,7 @@ async function snapshot(input?: ProactiveInput): Promise<Snapshot> {
   return reply.data;
 }
 export const getProactive = () => snapshot();
+export const checkIn = () => snapshot({action:"check_in"});
 export async function updateProactive(input: ProactiveInput) {
   const state = await snapshot(input);
   window.dispatchEvent(new CustomEvent("proactive:changed", { detail: state }));

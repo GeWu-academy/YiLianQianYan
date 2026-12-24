@@ -18,6 +18,9 @@ pub(super) struct Inventory {
     pub rules: BTreeMap<String, super::MountRules>,
     pub registrations: BTreeMap<String, Registration>,
     pub sessions: BTreeMap<String, Session>,
+    // Only an independent active session can cross a host shutdown boundary.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub interrupted_from: BTreeMap<String, u64>,
     pub operations: BTreeMap<String, Receipt>,
 }
 impl Default for Inventory {
@@ -28,6 +31,7 @@ impl Default for Inventory {
             rules: BTreeMap::new(),
             registrations: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            interrupted_from: BTreeMap::new(),
             operations: BTreeMap::new(),
         }
     }

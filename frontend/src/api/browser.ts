@@ -4,6 +4,7 @@ export interface BrowserReply { state: string; data: unknown; message?: string; 
 export interface ProjectSite { id: string; workspace_id: string; title: string; purpose: string; url: string; origin: string; port: number; startup_hint: string; bookmarked: boolean; status: "active" | "archived"; revision: number; last_visited_at: number | null }
 export interface BrowserVisit { id: string; workspace_id?: string | null; site_id?: string | null; redacted_url: string; title: string; visited_at: number; service_identity?: string }
 export type SiteInput = Pick<ProjectSite, "workspace_id" | "title" | "purpose" | "url" | "startup_hint" | "bookmarked">;
+export {inlinePage,type InlineStatus,type InlineAction,type PageFrame} from "../surfaces/desktop/browserBridge";
 export { nativeBrowserAvailable, browserTabs, browserExecute, targetOf, listBrowserUnknown, acknowledgeBrowserUnknown, type UnknownBrowserOperation } from "../surfaces/desktop/browserBridge";
 export { browserUiState, resolveBrowserRequest, browserCommand, listenForBrowserShortcut, listenForBrowserOpened, type BrowserUiRequest, type BrowserUiState, type BrowserShortcut, type BrowserFindResult } from "../surfaces/desktop/browserBridge";
 /** Open results contain the authoritative native tab inside the result envelope. */

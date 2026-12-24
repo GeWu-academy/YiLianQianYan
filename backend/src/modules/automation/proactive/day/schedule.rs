@@ -1,5 +1,5 @@
 use super::*;
-#[derive(Serialize, Debug)]
+#[derive(Clone, Deserialize, Serialize, Debug)]
 pub(super) struct Slot {
     pub id: String,
     pub start: Option<u16>,
@@ -78,6 +78,13 @@ pub(super) fn build(book: &Book) -> (Vec<Slot>, String, String, String) {
             cut(&mut windows, start, start + item.minutes);
             fixed.push(item);
         } else {
+            // Keep each segment reserved for this edit without turning a
+            // movable task into a fixed appointment.
+            for saved in book.plan.preserved.iter().filter(|s| s.id == item.id) {
+                if let (Some(start), Some(end)) = (saved.start, saved.end) {
+                    cut(&mut windows, start, end);
+                }
+            }
             movable.push(item)
         }
     }
@@ -145,6 +152,31 @@ pub(super) fn build(book: &Book) -> (Vec<Slot>, String, String, String) {
             .after
             .as_deref()
             .map_or(Some(0), |id| ends.get(id).copied());
+        let mut kept = book
+            .plan
+            .preserved
+            .iter()
+            .filter(|s| s.id == t.id)
+            .peekable();
+        if let Some(first) = kept.peek() {
+            let invalid = first
+                .start
+                .is_some_and(|start| prerequisite.is_none_or(|end| end > start));
+            for saved in kept {
+                let mut slot = saved.clone();
+                if invalid {
+                    slot.issue = Some("前置任务未能在保留的时段前完成".into());
+                }
+                if let Some(end) = slot.end.filter(|_| !invalid) {
+                    ends.insert(&t.id, end);
+                }
+                if slot.issue.is_some() {
+                    blocked.insert(t.id.as_str());
+                }
+                out.push(slot);
+            }
+            continue;
+        }
         let issue = if prerequisite.is_none() {
             "先处理未排入的前置任务".into()
         } else if book.plan.light && rank[t.id.as_str()] == (1441, true) && t.started.is_none() {
@@ -224,6 +256,23 @@ pub(super) fn build(book: &Book) -> (Vec<Slot>, String, String, String) {
             "先做最早能开始的一步。完成后勾选它，剩余时间会重新安排。"
         };
         (format!("先做「{}」", title(s)), tip.to_owned())
+    } else if out.is_empty() && book.plan.upcoming.iter().any(|t| t.deadline_only) {
+        let first = book.plan.upcoming.iter().find(|t| t.deadline_only).unwrap();
+        let notice = if first.date < book.date {
+            "已过截止日"
+        } else if first.date == book.date {
+            "今天截止"
+        } else {
+            "最近截止"
+        };
+        (
+            format!(
+                "{} · {}",
+                notice,
+                first.title.chars().take(38).collect::<String>()
+            ),
+            "截止事项不占用时间。完成后可直接勾选，需要留出时间时再选择排期。".into(),
+        )
     } else if book.plan.items.is_empty() {
         (
             "今天还没有明确的安排".into(),

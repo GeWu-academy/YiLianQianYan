@@ -15,6 +15,36 @@ fn profile(id: &str, group: &str, level: Level) -> Profile {
 }
 
 #[test]
+fn general_inherits_only_selected_groups_and_other_empty_lists_stay_empty() {
+    use crate::interaction::chat_understanding::Role;
+    use crate::modules::task::AgentSource;
+
+    let mut general = crate::api::chat_presets::defaults(Role::General);
+    let selection = Selection {
+        revision: 1,
+        profile: profile("sample", "system-desktop", Level::User),
+        custom_tools: BTreeSet::new(),
+    };
+    let scope = |agent: &crate::modules::task::AgentDefinition| ToolScope {
+        selection: selection.clone(),
+        skill_names: HashSet::new(),
+        agent_tools: chat_agent_tools(agent).map(|names| names.iter().cloned().collect()),
+    };
+    assert!(scope(&general).allows("open_application"));
+    assert!(!scope(&general).allows("open_url"));
+    general.allowed_tools = vec!["screenshot".into(), "open_url".into()];
+    assert!(scope(&general).allows("screenshot"));
+    assert!(!scope(&general).allows("open_application"));
+    assert!(!scope(&general).allows("open_url"));
+    general.allowed_tools.clear();
+    general.source = AgentSource::Database;
+    assert!(!scope(&general).allows("open_application"));
+    let mut other = crate::api::chat_presets::defaults(Role::Daily);
+    other.allowed_tools.clear();
+    assert!(!scope(&other).allows("open_application"));
+}
+
+#[test]
 fn skill_selection_distinguishes_legacy_all_from_an_explicit_empty_list() {
     let legacy = serde_json::json!({
         "id": "profile", "name": "profile", "level": "user",

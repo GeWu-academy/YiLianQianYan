@@ -2,12 +2,14 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { initializeControlSession } from "./api/controlSession";
+import { bindDesktopBackend } from "./core/api/http";
 import "./index.css";
 
 async function bootstrap() {
   const root = document.getElementById("root") as HTMLElement;
   try {
-    if (window.location.pathname !== "/floating/pet" && window.location.pathname !== "/floating/desktop-widget" && window.location.pathname !== "/floating/desktop-stage") {
+    if (!["/floating/pet","/floating/desktop-widget","/floating/desktop-stage","/floating/taskbar-calendar"].includes(window.location.pathname)) {
+      await bindDesktopBackend();
       await initializeControlSession();
     }
     ReactDOM.createRoot(root).render(

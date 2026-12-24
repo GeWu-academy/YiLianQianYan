@@ -49,6 +49,9 @@ function findCode(value: unknown): string | undefined {
 
 function understandableMessage(reason: string, code?: string): string {
   const value = `${code || ""} ${reason}`.toLowerCase();
+  if (/invalid_request_error|provider request failed.*http 400/.test(value)) {
+    return "模型服务未接受本次请求。请检查所选模型是否支持当前输入和工具，再继续。";
+  }
   if (/no api key configured|basic_service_no_api_key/.test(value)) {
     return /\p{Script=Han}/u.test(reason) ? reason : "当前服务尚未配置 API 密钥，请检查所选厂商账户的凭据。";
   }
@@ -94,10 +97,26 @@ export function presentExecutionError(raw: unknown, toolName?: string): ErrorPre
   const code = findCode(parsed);
   const technical =
     typeof raw === "string" ? raw : JSON.stringify(raw ?? "", null, 2);
+  if (/tool not found in registry|本轮没有开放工具|不在本轮工具列表|unknown tool:/i.test(reason)) {
+    return {message:"本轮未提供这个工具。请检查聊天模式、所选智能体和能力组合。",technical,
+      action:{label:"检查能力组合",href:"/capabilities?category=harness"}};
+  }
+  if (/已保存的权限规则禁止|denied by explicit access rule/i.test(reason)) {
+    return {message:"操作被已保存的权限规则阻止。请检查全局和智能体的操作权限。",technical,action:{label:"查看权限规则",href:"/settings?section=permissions"}};
+  }
   const missingKey = /no api key configured|basic_service_no_api_key|没有可用 api key|尚未配置.*(?:api|密钥)/i.test(`${code || ""} ${reason}`);
   const unavailableStore = /secretunavailable|secret[ _-]*store[ _-]*unavailable|basic_service_secret_unavailable|系统凭据库.*不可用/i.test(`${code || ""} ${reason}`);
+  if (toolName === "open_url" && reason.includes("网页预览暂不可用")) {
+    return {message:"暂时无法显示预览。点「进入网页」可在内置浏览器中打开。",technical,code};
+  }
+  if (reason.includes("unknown_requires_review")) {
+    return {message:"上次操作的结果还不确定，请在浏览器中核对后再继续。",technical,code};
+  }
   const service = toolName === "vision_analysis" ? { label: "图像理解", section: "vision" }
     : toolName === "image_generation" ? { label: "图像生成", section: "image" } : null;
+  if (!toolName && (missingKey || unavailableStore || /模型未配置|未配置可用的聊天模型|invalid_request_error|provider request failed.*http 400/i.test(reason))) {
+    return {message:understandableMessage(reason,code),technical,code,action:{label:"检查模型配置",href:"/settings?section=model"}};
+  }
   const message = missingKey && service && !/\p{Script=Han}/u.test(reason)
     ? `${service.label}服务所选厂商账户尚未配置 API 密钥，请前往${service.label}设置检查账户凭据。`
     : understandableMessage(reason, code);

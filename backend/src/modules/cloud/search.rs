@@ -1,3 +1,5 @@
+mod routing;
+pub(crate) use routing::SearchPool;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -67,6 +69,10 @@ pub struct SearchResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchResponse {
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub attempts: Vec<String>,
     pub request_id: String,
     pub results: Vec<SearchResult>,
     pub total_results: u64,
@@ -89,17 +95,20 @@ pub struct AnySearchProvider {
     base_url: String,
     secret_store: Arc<dyn SecretStore>,
     client: reqwest::Client,
+    reference: Option<crate::integrations::secret::SecretRef>,
 }
 
 impl AnySearchProvider {
     pub fn new(base_url: impl Into<String>, secret_store: Arc<dyn SecretStore>) -> Self {
         let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .expect("valid AnySearch HTTP client");
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             secret_store,
+            reference: Some(anysearch_key_ref()),
             client,
         }
     }
@@ -131,8 +140,10 @@ impl SearchProvider for AnySearchProvider {
             .client
             .post(format!("{}/v1/search", self.base_url))
             .json(&request);
-        if let Ok(Some(key)) = self.secret_store.get(&anysearch_key_ref()).await {
-            builder = builder.bearer_auth(key.expose_secret());
+        if let Some(reference) = &self.reference {
+            if let Ok(Some(key)) = self.secret_store.get(reference).await {
+                builder = builder.bearer_auth(key.expose_secret());
+            }
         }
         let response = builder.send().await.map_err(|_| SearchError {
             kind: SearchFailureKind::Unavailable,
@@ -160,6 +171,8 @@ impl SearchProvider for AnySearchProvider {
             status: Some(status),
         })?;
         Ok(SearchResponse {
+            provider: "anysearch".into(),
+            attempts: vec![],
             request_id: envelope.request_id,
             results: data.results,
             total_results: data.metadata.total_results,
@@ -194,7 +207,9 @@ pub async fn search_configured(
     request: SearchRequest,
 ) -> Result<SearchResponse, SearchError> {
     if provider == "anysearch" {
-        return AnySearchProvider::new(base, store).search(request).await;
+        let mut provider = AnySearchProvider::new(base, store);
+        provider.reference = secret_ref;
+        return provider.search(request).await;
     }
     let fail = || SearchError {
         kind: SearchFailureKind::Provider,
@@ -219,6 +234,7 @@ pub async fn search_configured(
     }
     let (endpoint, method) = configured_search_endpoint(provider, &base)?;
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|_| fail())?;
@@ -298,6 +314,8 @@ pub async fn search_configured(
         });
     }
     Ok(SearchResponse {
+        provider: provider.into(),
+        attempts: vec![],
         request_id: value
             .get("request_id")
             .and_then(serde_json::Value::as_str)

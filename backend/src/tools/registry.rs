@@ -2,6 +2,7 @@
 // ToolRegistry — manages the collection of available tools
 // ============================================================
 
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -20,6 +21,15 @@ use super::upscale::UpscaleTool;
 /// Registry holding all available tools
 pub struct ToolRegistry {
     tools: HashMap<String, Arc<dyn Tool>>,
+    pub(crate) turn_intent: Option<&'static str>,
+    pub(crate) requirements: Vec<&'static [&'static str]>,
+    pub(crate) image_inputs: Vec<String>,
+    pub(crate) transfer_plan: Option<String>,
+    pub(crate) report_order: Option<(String, bool)>,
+    // The execution gateway sees the same role-scoped implementations as
+    // discovery. The model only sees schemas activated for its current step.
+    pub(crate) discoverable: BTreeSet<String>,
+    deferred: BTreeSet<String>,
     process_registry: crate::isolation::SharedManagedProcessRegistry,
 }
 
@@ -36,6 +46,13 @@ impl ToolRegistry {
     ) -> Self {
         Self {
             tools: HashMap::new(),
+            turn_intent: None,
+            requirements: Vec::new(),
+            image_inputs: Vec::new(),
+            transfer_plan: None,
+            report_order: None,
+            discoverable: BTreeSet::new(),
+            deferred: BTreeSet::new(),
             process_registry,
         }
     }
@@ -68,6 +85,9 @@ impl ToolRegistry {
 
         // HTTP and visible GUI launch tools
         registry.register(Arc::new(HttpRequestTool::new()));
+        registry.register(Arc::new(super::http_client::DownloadImage(
+            workspace_root.into(),
+        )));
         registry.register(Arc::new(OpenUrlTool::new()));
         registry.register(Arc::new(OpenApplicationTool::new()));
 
@@ -112,6 +132,19 @@ impl ToolRegistry {
         self.tools.insert(tool.name().to_string(), tool);
     }
 
+    pub(crate) fn offer_on_demand(&mut self, tool: Arc<dyn Tool>) {
+        let name = tool.name().to_owned();
+        if !self.tools.contains_key(&name) {
+            self.deferred.insert(name.clone());
+            self.register(tool);
+        }
+        self.discoverable.insert(name);
+    }
+
+    pub(crate) fn deferred(&self, name: &str) -> bool {
+        self.deferred.contains(name)
+    }
+
     /// Get a tool by name
     pub fn get(&self, name: &str) -> Option<&Arc<dyn Tool>> {
         self.tools.get(name)
@@ -123,12 +156,15 @@ impl ToolRegistry {
 
     /// List all registered tools
     pub fn all(&self) -> Vec<&Arc<dyn Tool>> {
-        self.tools.values().collect()
+        self.tools
+            .values()
+            .filter(|t| !self.deferred(t.name()))
+            .collect()
     }
 
     pub(crate) fn filtered(&self, allows: impl Fn(&str) -> bool) -> Self {
         let mut registry = Self::new_with_process_registry(self.process_registry());
-        for tool in self.tools.values().filter(|tool| allows(tool.name())) {
+        for tool in self.all().into_iter().filter(|tool| allows(tool.name())) {
             registry.register(tool.clone());
         }
         registry
@@ -136,7 +172,12 @@ impl ToolRegistry {
 
     /// Convert all tools to OpenAI-compatible function definitions
     pub fn to_openai_tools(&self) -> Vec<serde_json::Value> {
-        let mut names = self.tools.keys().map(String::as_str).collect::<Vec<_>>();
+        let mut names = self
+            .tools
+            .keys()
+            .map(String::as_str)
+            .filter(|n| !self.deferred(n))
+            .collect::<Vec<_>>();
         names.sort_unstable_by_key(|&name| {
             let priority = match name {
                 "http_request" | "process" => 1,
@@ -252,6 +293,7 @@ mod tests {
             names,
             [
                 "ask_user",
+                "download_image",
                 "edit_file",
                 "glob",
                 "grep",

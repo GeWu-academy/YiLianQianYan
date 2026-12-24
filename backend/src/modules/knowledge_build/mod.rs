@@ -100,10 +100,11 @@ async fn research(server: &AppServer, build: &mut KnowledgeBuild) -> Result<(), 
     .with_json_object_output();
     // Snapshot the configured provider for this job; a settings edit must not
     // splice different provider configuration into an in-flight research round.
-    let (provider, base, secret_ref) =
-        server.db.cloud_search_config().map_err(|e| e.to_string())?;
-    crate::modules::cloud::search::configured_search_endpoint(&provider, &base)
-        .map_err(|_| "请先在设置中配置搜索服务")?;
+    let pool = crate::modules::cloud::search::SearchPool::load(&server.db)
+        .map_err(|e| e.to_string())?
+        .enabled();
+    let primary = &pool.targets[0];
+    primary.endpoint().map_err(|_| "请先在设置中配置搜索服务")?;
     build.status = "researching".into();
     build.progress.stage = "规划检索问题".into();
     save(server, build)?;
@@ -120,6 +121,7 @@ async fn research(server: &AppServer, build: &mut KnowledgeBuild) -> Result<(), 
     let mut urls = HashSet::new();
     for round in 0..build.mode.rounds() {
         let new_source_start = build.sources.len();
+        let mut all_deepseek = true;
         build.status = "researching".into();
         for (query_index, query) in queries.iter().enumerate() {
             build.progress.stage = format!("第{}轮检索：{}", round + 1, query);
@@ -129,27 +131,25 @@ async fn research(server: &AppServer, build: &mut KnowledgeBuild) -> Result<(), 
             let request =
                 crate::modules::cloud::search::SearchRequest::new(query, source_budget as u8)
                     .map_err(str::to_string)?;
-            let response = crate::modules::cloud::search::search_configured(
-                &provider,
-                base.clone(),
-                Arc::clone(&server.secret_store),
-                secret_ref.clone(),
-                request,
-            )
-            .await
-            .map_err(|error| format!("搜索服务调用失败（{:?}），已保留此前检索材料", error.kind))?;
+            let response = pool
+                .search(server.secret_store.clone(), request)
+                .await
+                .map_err(|error| {
+                    format!("搜索服务调用失败（{:?}），已保留此前检索材料", error.kind)
+                })?;
+            all_deepseek &= response.provider == "deepseek";
             previous.push(query.clone());
             build.progress.queries_completed += 1;
             collect_sources(build, &mut urls, query, response.results, source_budget);
             build.progress.sources_collected = build.sources.len();
             save(server, build)?;
         }
-        if build.mode == BuildMode::Deep && provider == "deepseek" {
+        if build.mode == BuildMode::Deep && all_deepseek && primary.provider == "deepseek" {
             fetch_round_sources(
                 server,
                 build,
-                &base,
-                secret_ref.clone(),
+                &primary.base_url,
+                primary.key.clone(),
                 new_source_start,
                 round + 1,
             )

@@ -150,6 +150,53 @@ mod native {
         }
     }
 
+    // A video or slideshow can stay fullscreen while the user works on a second
+    // monitor. When focus is elsewhere, use the first visible app on the panel's
+    // screen. This check needs neither process access nor titles or thumbnails.
+    pub(super) fn fullscreen(panel: HWND) -> bool {
+        use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONULL};
+        struct Probe {
+            panel: HWND,
+            covered: bool,
+        }
+        unsafe extern "system" fn visit(h: HWND, data: LPARAM) -> BOOL {
+            let probe = &mut *(data.0 as *mut Probe);
+            if h == probe.panel
+                || !IsWindowVisible(h).as_bool()
+                || IsIconic(h).as_bool()
+                || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32
+                    & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0)
+                    != 0
+                || MonitorFromWindow(h, MONITOR_DEFAULTTONULL)
+                    != MonitorFromWindow(probe.panel, MONITOR_DEFAULTTONULL)
+            {
+                return true.into();
+            }
+            let mut cloaked = 0;
+            if DwmGetWindowAttribute(h, 14, &mut cloaked, 4) >= 0 && cloaked != 0 {
+                return true.into();
+            }
+            probe.covered = crate::floating::window_fills_monitor(probe.panel, h);
+            false.into()
+        }
+        unsafe {
+            let front = GetForegroundWindow();
+            if !front.is_invalid()
+                && front != panel
+                && MonitorFromWindow(front, MONITOR_DEFAULTTONULL)
+                    == MonitorFromWindow(panel, MONITOR_DEFAULTTONULL)
+            {
+                return crate::floating::window_fills_monitor(panel, front);
+            }
+            let mut probe = Probe {
+                panel,
+                covered: false,
+            };
+            let _ = EnumWindows(Some(visit), LPARAM(&mut probe as *mut _ as isize));
+            probe.covered
+        }
+    }
+
     pub(super) fn run(target: Option<String>, minimize: bool) -> Result<Vec<Task>, String> {
         unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> BOOL {
             (*(data.0 as *mut Vec<HWND>)).push(window);

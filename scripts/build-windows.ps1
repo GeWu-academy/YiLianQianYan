@@ -6,6 +6,8 @@ param(
     [Parameter(Mandatory = $false)]
     [switch]$SkipTests,
 
+    [switch]$LowMemory,
+
     [Parameter(Mandatory = $false)]
     [Alias('h')]
     [switch]$Help
@@ -21,6 +23,7 @@ if ($Help) {
     Write-Host '  npm run build:windows'
     Write-Host '  npm run build:windows -- -Version 1.2.0'
     Write-Host '  npm run build:windows -- -SkipTests'
+    Write-Host '  npm run build:windows:low-memory'
     exit 0
 }
 
@@ -91,7 +94,38 @@ try {
         Invoke-NativeStep 'Test Rust workspace' 'cargo.exe' @('test', '--workspace', '--locked')
     }
 
-    Invoke-NativeStep 'Build Tauri NSIS bundle' 'npm.cmd' @('run', 'tauri:build')
+    if ($LowMemory) {
+        # Keep dependency artifacts compatible with the existing Windows cache.
+        # Only the large backend uses the cheaper, unoptimized codegen profile.
+        $settings = @{
+            CARGO_BUILD_JOBS = '1'
+            CARGO_INCREMENTAL = '0'
+            CARGO_NET_OFFLINE = 'true'
+            CARGO_PROFILE_RELEASE_OPT_LEVEL = '1'
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '64'
+            npm_config_offline = 'true'
+        }
+        $previous = @{}
+        $cli = Join-Path $ProjectRoot 'node_modules\.bin\tauri.cmd'
+        try {
+            foreach ($key in $settings.Keys) {
+                $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
+                [Environment]::SetEnvironmentVariable($key, $settings[$key], 'Process')
+            }
+            Invoke-NativeStep 'Compile desktop without bundling' $cli @(
+                'build', '--no-bundle', '--', '--locked', '--offline', '-j', '1',
+                '--config', 'profile.release.package.yilian-backend.opt-level=0',
+                '--config', 'profile.release.package.yilian-backend.codegen-units=512'
+            )
+            Invoke-NativeStep 'Bundle the compiled desktop executable' $cli @('bundle', '--bundles', 'nsis')
+        } finally {
+            foreach ($key in $previous.Keys) {
+                [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process')
+            }
+        }
+    } else {
+        Invoke-NativeStep 'Build Tauri NSIS bundle' 'npm.cmd' @('run', 'tauri:build')
+    }
 
     $metadataJson = & cargo.exe metadata --no-deps --format-version 1
     if ($LASTEXITCODE -ne 0) {

@@ -26,6 +26,12 @@ import { connectorWorkbench } from "./connector-workbench.mjs";
 import { runRichWorkspace } from "./rich-workspace.mjs";
 import { runConversationSidebar } from "./conversation-sidebar.mjs";
 import { runDesktopShellBrowser } from "./desktop-shell-browser.mjs";
+import { runQuestionReplies } from "./question-replies.mjs";
+import { runNotificationInbox } from "./notification-inbox.mjs";
+import { runInitiative } from "./initiative.mjs";
+import { runSkillRoles } from "./skill-roles.mjs";
+import { runSkillRules } from "./skill-rules.mjs";
+import { runSkillPackages } from "./skill-packages.mjs";
 import { runDesktopProduct } from "./desktop-product.mjs";
 import { runLogDirectory } from "./log-directory.mjs";
 import { runAnswerQuality } from "./answer-quality.mjs";
@@ -70,7 +76,14 @@ const uiStage = process.env.YILIAN_E2E_UI_MATRIX;
 const workbenchRevision5Stage=process.argv.includes("--workbench-revision5");
 const workbenchRevision7Stage=process.argv.includes("--workbench-revision7");
 const richWorkspaceStage=process.argv.includes("--rich-workspace");
-const desktopShellBrowserStage = process.argv.includes("--desktop-shell-browser");
+const questionReplies = process.argv.includes("--question-replies") || process.argv.includes("--everyday");
+const skillRoles = process.argv.includes("--skill-roles");
+const skillPackages = process.argv.includes("--skill-packages");
+const skillRules = process.argv.includes("--skill-rules");
+const notifications = process.argv.includes("--notifications");
+const initiative = process.argv.includes("--initiative");
+const monitorDashboard = process.argv.includes("--system-monitor");
+const desktopShellBrowserStage = monitorDashboard || initiative || notifications || skillRules || questionReplies || skillRoles || skillPackages || process.argv.includes("--desktop-shell-browser");
 const desktopProductStage = process.argv.includes("--desktop-product");
 const logDirectoryStage = process.argv.includes("--log-directory");
 const answerQualityStage = process.argv.includes("--answer-quality");
@@ -153,6 +166,8 @@ try {
   await mkdir(workspace);
 
   const backendBinary = process.env.YILIAN_E2E_BACKEND_BINARY || join(repositoryRoot, "target", "debug", "yilian-server.exe");
+  if (questionReplies || initiative) childEnvironment.YILIAN_QUESTION_FIXTURE_KEY = "local-fixture";
+  if (skillRules || skillRoles || skillPackages) childEnvironment.YILIAN_SKILL_FIXTURE_KEY = "local-fixture";
   const startBackend = label => capture(spawn(backendBinary, [], {
     cwd: repositoryRoot,
     env: {
@@ -251,7 +266,8 @@ try {
     }
   }
   if (desktopShellBrowserStage) {
-    const result = await runDesktopShellBrowser({page, frontendPort, backendPort, controlToken, evidenceDir});
+    const scenario = monitorDashboard ? (await import("./system-monitor.mjs")).runDashboard : initiative ? runInitiative : notifications ? runNotificationInbox : skillRules ? runSkillRules : skillPackages ? runSkillPackages : skillRoles ? runSkillRoles : questionReplies ? runQuestionReplies : runDesktopShellBrowser;
+    const result = await scenario({page, frontendPort, backendPort, controlToken, evidenceDir, workspace, dataDir, restartBackend});
     if (browserErrors.length) throw new Error(browserErrors.join(" | "));
     await writeFile(join(evidenceDir, "result.json"), JSON.stringify({...result, browser: browser.version()}, null, 2));
     process.stdout.write(JSON.stringify(result) + "\n");

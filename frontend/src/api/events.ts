@@ -37,10 +37,50 @@ export function parseProductEventData(data: string): ProductEvent | null {
 
 export type EventConnectionState = "connecting" | "connected" | "reconnecting" | "unavailable";
 
+// All notice hosts in a window consume the same feed. Opening a separate
+// long-lived HTTP connection per host leaves no room for concurrent chats.
+const feed = new EventTarget();
+let connection: AbortController | undefined;
+let connectionState: EventConnectionState = "connecting";
+let owners = 0;
+
 export function subscribeToEvents(
   onEvent: (event: ProductEvent) => void,
   onError: (error: Error) => void = () => undefined,
   onConnection: (state: EventConnectionState) => void = () => undefined,
+): AbortController {
+  const owner = new AbortController();
+  const options = {signal: owner.signal};
+  feed.addEventListener("product", event => onEvent((event as CustomEvent<ProductEvent>).detail), options);
+  feed.addEventListener("failure", event => onError((event as CustomEvent<Error>).detail), options);
+  feed.addEventListener("state", () => onConnection(connectionState), options);
+  owners++;
+  owner.signal.addEventListener("abort", () => {
+    if (--owners === 0) {
+      connection?.abort();
+      connection = undefined;
+      connectionState = "connecting";
+    }
+  }, {once: true});
+  if (!connection) {
+    connection = openEventStream(
+      event => feed.dispatchEvent(new CustomEvent("product", {detail: event})),
+      error => feed.dispatchEvent(new CustomEvent("failure", {detail: error})),
+      state => {
+        connectionState = state;
+        feed.dispatchEvent(new Event("state"));
+      },
+    );
+  } else {
+    onConnection(connectionState);
+  }
+  return owner;
+}
+
+function openEventStream(
+  onEvent: (event: ProductEvent) => void,
+  onError: (error: Error) => void,
+  onConnection: (state: EventConnectionState) => void,
 ): AbortController {
   const controller = new AbortController();
   let retryTimer: ReturnType<typeof setTimeout> | undefined;

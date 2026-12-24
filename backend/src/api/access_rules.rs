@@ -50,6 +50,14 @@ fn access_rules_view(server: &AppServer, rules: Vec<AccessRule>) -> Value {
             })
         })
         .collect();
+    for role in super::chat_presets::SPECIALISTS {
+        let agent = role.agent_id();
+        if let Some(tool) = crate::tools::subagent::subagent_tool_name(&agent) {
+            if tool_names.insert(tool) {
+                subagents.push(json!({"subject_id":crate::safety::SecuritySubject::subagent(&agent).subject_id,"label":format!("忆涟协作组 · {}",role.name())}));
+            }
+        }
+    }
     let external = server.config.read().external_agents.clone();
     subagents.extend(external.into_iter().filter_map(|config| {
         let tool = crate::integrations::acp::AcpAgentTool::new(config, None).ok()?;

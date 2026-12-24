@@ -5,6 +5,7 @@ import { listOutputs, previewOutput, downloadOutput, type OutputRef, type Output
 import { Button, EmptyState, ErrorState, Modal } from "../../components/ui";
 import { formatTaskDate } from "../tasks/taskPresentation";
 import { workStatusLabels } from "../tasks/workIndexPresentation";
+import { ResourcePreviewPane } from "../resources/ResourcePreviewDialog";
 
 const sourceLabels: Record<string, string> = { artifact: "任务交付物", conversation: "对话成果", personal_file: "个人助手文件" };
 const verificationLabels: Record<string, string> = { passed: "核验通过", accepted: "核验通过", failed: "核验失败", pending: "待核验", not_requested: "未请求核验", unknown: "核验状态未知", resource_integrity_checked_on_read: "读取时检查资源完整性", not_applicable: "不适用", verified: "核验通过" };
@@ -59,9 +60,14 @@ function OutputPreviewContent({ output, workspaceId, onClose }: { output: Output
   return <div className="workspace-artifact-preview min-w-0 pt-3" data-testid="unified-output-preview">
     <div className="workspace-artifact-source flex-wrap"><strong className="break-words">{output.title}</strong><span>{sourceLabels[output.kind]}</span><Link to={output.source_href} onClick={onClose}>打开原始记录<ExternalLink size={13} /></Link></div>
     {error ? <ErrorState title="成果暂时无法预览" description={error} action={<Button size="sm" variant="secondary" onClick={() => setRevision(value => value + 1)}>重新检查权限与文件</Button>} /> : !preview ? <p role="status">正在核对来源与当前读取权限…</p> : <>
-      {preview.text !== null ? <pre className="workspace-text-preview whitespace-pre-wrap break-words" style={{ overflowWrap: "anywhere" }}>{preview.text}</pre> : <p className="workspace-tree-note">此成果没有可用的文本预览，请打开原始记录查看支持的格式。{preview.resource_preview?.status === "unsupported" ? "当前格式不支持预览。" : preview.resource_preview?.status === "ready" ? "资源读取与完整性已检查。" : ""}</p>}
+      {preview.resource_preview?.status === "ready" && output.download_url && (preview.resource_preview.kind!=="text" || /\.html?$/i.test(output.title) || /^\s*(?:<!doctype\s+html\b|<html[\s>])/i.test(preview.text??"")) ?
+        <div className="output-file-reader">
+          <ResourcePreviewPane file={{name:output.title}} source={{kind:"output",output:preview.output,workspaceId,preview:preview.resource_preview}}/>
+        </div> : <>
+      {preview.text !== null ? <pre className="workspace-text-preview whitespace-pre-wrap break-words" style={{ overflowWrap: "anywhere" }}>{preview.text}</pre> : <p className="workspace-tree-note">{preview.resource_preview?.error || "此格式暂不支持在线预览，请下载原文件查看。"}</p>}
       {preview.truncated && <p className="workspace-tree-note">内容超过预览上限，当前只显示部分文本。</p>}
       {output.download_url && <Button variant="secondary" size="sm" loading={downloading} onClick={() => void download()}><Download size={15} />下载原文件</Button>}
+      </>}
     </>}
     <details className="workspace-source-details break-words"><summary>来源与核验</summary><p>执行状态：{workStatusLabels[output.execution_status] ?? output.execution_status}</p><p>核验状态：{verificationLabels[output.verification_status] ?? output.verification_status}</p><p>来源空间：{output.source_workspace_id || "未绑定"}</p><p>导出空间：{output.destination_workspace_id || "未指定"}</p><pre className="whitespace-pre-wrap break-all">{JSON.stringify(output.source, null, 2)}</pre></details>
   </div>;

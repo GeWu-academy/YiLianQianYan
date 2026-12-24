@@ -36,8 +36,8 @@ export async function runConversationSidebar({page, frontendPort, backendPort, c
       return !!region && region.getBoundingClientRect().width >= 239 && !region.getAnimations().some(a => a.playState === "running");
     });
   };
-  const rail = page.getByRole("complementary", { name: "任务列表" });
-  const input = rail.getByRole("searchbox", { name: "搜索任务" });
+  const rail = page.getByRole("complementary", { name: "会话列表" });
+  const input = rail.getByRole("searchbox", { name: "搜索会话" });
   const source = rail.getByRole("tablist", { name: "会话来源" });
   const list = rail.getByRole("tabpanel");
   const desktopTab = source.getByRole("tab", { name: /桌面/ });
@@ -51,6 +51,7 @@ export async function runConversationSidebar({page, frontendPort, backendPort, c
 
   await open();
   await input.waitFor();
+  await findRow(longTitle).waitFor();
   const initial = await point(input);
   const desktopBounds = await point(desktopTab);
   const channelBounds = await point(channelTab);
@@ -70,7 +71,7 @@ export async function runConversationSidebar({page, frontendPort, backendPort, c
   assert.equal(await desktopTab.getAttribute("aria-selected"), "true");
   await page.waitForFunction(() => document.querySelector(".conversation-list").scrollTop >= 300);
 
-  const close = rail.getByRole("button", { name: "关闭任务列表" });
+  const close = rail.getByRole("button", { name: "关闭会话列表" });
   await close.click();
   assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
@@ -124,7 +125,7 @@ export async function runConversationSidebar({page, frontendPort, backendPort, c
 
   await page.setViewportSize({ width: 1024, height: 768 });
   await open();
-  assert.equal((await point(page.locator("#chat-history-panel")))[2], 240);
+  assert.equal((await point(page.locator("#chat-history-panel")))[2], 268);
   assert.equal(await input.inputValue(), longTitle.slice(0, 14));
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -142,7 +143,7 @@ export async function runConversationSidebar({page, frontendPort, backendPort, c
   assert.equal(await drawer.evaluate(el => getComputedStyle(el).transitionDuration), "0s");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   assert.ok(await drawer.evaluate(panel => panel.contains(document.elementFromPoint(16, 16))));
-  assert.ok(await drawer.getByRole("button", { name: "关闭任务列表" }).evaluate(button => {
+  assert.ok(await drawer.getByRole("button", { name: "关闭会话列表" }).evaluate(button => {
     const box = button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
   }));

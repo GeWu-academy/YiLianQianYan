@@ -1,6 +1,6 @@
-import type { Card } from "./desktopWorkbenchApi";
+import type { Card, CardKind, Group } from "./desktopWorkbenchApi";
 import type { Point } from "./WorkbenchMenu";
-import { isShortcut } from "./workbenchGrid";
+import { isShortcut, type PlacementAnchor } from "./workbenchGrid";
 
 export type ItemDialog =
   | { kind:"iconEditor"; pageId:string; id:string; slot?:string; from?:Point }
@@ -8,6 +8,15 @@ export type ItemDialog =
   | { kind:"cardSettings"; pageId:string; id:string; point:Point }
   | { kind:"gridContents"; pageId:string; id:string }
   | { kind:"card"; card:Card; pageId:string };
+
+export type Dialog =
+  | Exclude<ItemDialog,{kind:"card"}>
+  | { kind: "card"; card?: Card; initialKind?: CardKind; pageId?: string; at?: PlacementAnchor }
+  | { kind: "shortcuts"; pageId: string; at?: PlacementAnchor }
+  | { kind: "folder"; id: string }
+  | { kind: "page"; create: boolean }
+  | { kind: "group"; group?: Group }
+  | { kind: "preferences" | "history" | "templates" | "approvals" | "deletePage" | "discard" | "close" };
 
 function targetAt(target:EventTarget) {
   const el=target as Element;
@@ -36,7 +45,9 @@ export function desktopItemEvents({pageId,busy,editing,dialog,menu,closeMenu,ope
     if (slot || isShortcut(card.kind)) return editIcon(card.id,slot,click);
     if (card.kind==="grid") {
       loadShortcuts();
-      setDialog({kind:"gridContents",pageId,id:card.id});
+      const target:ItemDialog={kind:"gridContents",pageId,id:card.id};
+      if(editing)setDialog(target);
+      else void begin(target);
     } else setDialog({kind:"card",card,pageId});
   }
   return {editIcon,configure,bindings:{
